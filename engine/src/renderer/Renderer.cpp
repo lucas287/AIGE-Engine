@@ -1,0 +1,257 @@
+
+#include "aige/renderer/Renderer.hpp"
+#include "aige/platform/Window.hpp"
+#include "aige/core/Log.hpp"
+
+#include <glad/glad.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+namespace aige {
+
+static Window* activeWindow = nullptr;
+
+static void* getOpenGLProcAddress(const char* name) {
+    return activeWindow->glProcAddress(name);
+}
+
+static unsigned int compileShader(
+    unsigned int type,
+    const char* source
+) {
+    unsigned int shader = glCreateShader(type);
+
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+
+    int success = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+
+    if (!success) {
+        log(LogLevel::Error, "Failed to compile OpenGL shader.");
+        glDeleteShader(shader);
+        return 0;
+    }
+
+    return shader;
+}
+
+bool Renderer::initialize(Window& window) {
+    activeWindow = &window;
+
+    if (!gladLoadGLLoader(getOpenGLProcAddress)) {
+        log(LogLevel::Error, "Could not load OpenGL functions.");
+        activeWindow = nullptr;
+        return false;
+    }
+
+    const char* vertexShaderSource = R"(
+        #version 330 core
+
+        layout (location = 0) in vec3 aPosition;
+        layout (location = 1) in vec3 aColor;
+
+        uniform mat4 uMVP;
+
+        out vec3 vertexColor;
+
+        void main() {
+            gl_Position = uMVP * vec4(aPosition, 1.0);
+            vertexColor = aColor;
+        }
+    )";
+
+    const char* fragmentShaderSource = R"(
+        #version 330 core
+
+        in vec3 vertexColor;
+
+        out vec4 FragColor;
+
+        void main() {
+            FragColor = vec4(vertexColor, 1.0);
+        }
+    )";
+
+    unsigned int vertexShader =
+        compileShader(GL_VERTEX_SHADER, vertexShaderSource);
+
+    if (!vertexShader) {
+        activeWindow = nullptr;
+        return false;
+    }
+
+    unsigned int fragmentShader =
+        compileShader(GL_FRAGMENT_SHADER, fragmentShaderSource);
+
+    if (!fragmentShader) {
+        glDeleteShader(vertexShader);
+        activeWindow = nullptr;
+        return false;
+    }
+
+    shaderProgram_ = glCreateProgram();
+
+    glAttachShader(shaderProgram_, vertexShader);
+    glAttachShader(shaderProgram_, fragmentShader);
+    glLinkProgram(shaderProgram_);
+
+    glDeleteShader(vertexShader);
+    glDeleteShader(fragmentShader);
+
+    int success = 0;
+    glGetProgramiv(shaderProgram_, GL_LINK_STATUS, &success);
+
+    if (!success) {
+        log(LogLevel::Error, "Failed to link OpenGL shader program.");
+        glDeleteProgram(shaderProgram_);
+        shaderProgram_ = 0;
+        activeWindow = nullptr;
+        return false;
+    }
+
+    mvpLocation_ = glGetUniformLocation(shaderProgram_, "uMVP");
+
+    const float vertices[] = {
+        // Posição             // Cor
+        -1,-1,-1,              1,0,0,
+         1,-1,-1,              0,1,0,
+         1, 1,-1,              0,0,1,
+        -1, 1,-1,              1,1,0,
+
+        -1,-1, 1,              1,0,1,
+         1,-1, 1,              0,1,1,
+         1, 1, 1,              1,1,1,
+        -1, 1, 1,              1,0.5f,0
+    };
+
+    const unsigned int indices[] = {
+        0,1,2, 2,3,0,
+        4,5,6, 6,7,4,
+        0,4,7, 7,3,0,
+        1,5,6, 6,2,1,
+        3,2,6, 6,7,3,
+        0,1,5, 5,4,0
+    };
+
+    glGenVertexArrays(1, &vao_);
+    glGenBuffers(1, &vbo_);
+    glGenBuffers(1, &ebo_);
+
+    glBindVertexArray(vao_);
+
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        sizeof(vertices),
+        vertices,
+        GL_STATIC_DRAW
+    );
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_);
+    glBufferData(
+        GL_ELEMENT_ARRAY_BUFFER,
+        sizeof(indices),
+        indices,
+        GL_STATIC_DRAW
+    );
+
+    glVertexAttribPointer(
+        0, 3, GL_FLOAT, GL_FALSE,
+        6 * sizeof(float), (void*)0
+    );
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(
+        1, 3, GL_FLOAT, GL_FALSE,
+        6 * sizeof(float),
+        (void*)(3 * sizeof(float))
+    );
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+
+    glEnable(GL_DEPTH_TEST);
+
+    initialized_ = true;
+
+    log(LogLevel::Info, "AIGE 3D renderer initialized.");
+
+    return true;
+}
+
+void Renderer::beginFrame() {
+    if (!initialized_) return;
+
+    glViewport(0, 0, 1280, 720);
+
+    glClearColor(0.055f, 0.060f, 0.085f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    rotationAngle_ += 0.01f;
+
+    glm::mat4 model = glm::mat4(1.0f);
+
+    model = glm::rotate(
+        model,
+        rotationAngle_,
+        glm::vec3(0.5f, 1.0f, 0.0f)
+    );
+
+    glm::mat4 view = glm::lookAt(
+        glm::vec3(3.0f, 2.0f, 5.0f),
+        glm::vec3(0.0f, 0.0f, 0.0f),
+        glm::vec3(0.0f, 1.0f, 0.0f)
+    );
+
+    glm::mat4 projection = glm::perspective(
+        glm::radians(45.0f),
+        1280.0f / 720.0f,
+        0.1f,
+        100.0f
+    );
+
+    glm::mat4 mvp = projection * view * model;
+
+    glUseProgram(shaderProgram_);
+
+    glUniformMatrix4fv(
+        mvpLocation_,
+        1,
+        GL_FALSE,
+        glm::value_ptr(mvp)
+    );
+
+    glBindVertexArray(vao_);
+
+    glDrawElements(
+        GL_TRIANGLES,
+        36,
+        GL_UNSIGNED_INT,
+        nullptr
+    );
+
+    glBindVertexArray(0);
+}
+
+void Renderer::endFrame() {
+}
+
+void Renderer::shutdown() {
+    if (vao_) glDeleteVertexArrays(1, &vao_);
+    if (vbo_) glDeleteBuffers(1, &vbo_);
+    if (ebo_) glDeleteBuffers(1, &ebo_);
+    if (shaderProgram_) glDeleteProgram(shaderProgram_);
+
+    vao_ = 0;
+    vbo_ = 0;
+    ebo_ = 0;
+    shaderProgram_ = 0;
+
+    initialized_ = false;
+    activeWindow = nullptr;
+}
+
+}

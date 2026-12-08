@@ -1,0 +1,27 @@
+
+# Arquivos de compilacao
+build/
+**/build/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Arquivos temporarios
+*.log
+*.tmp
+
+# Arquivos compilados
+*.obj
+*.pdb
+*.ilk
+*.exe
+/deps/lua54/src/build-msvc/
+
+# Configuracoes locais
+imgui.ini
+
+# Sistema operacional
+Thumbs.db
+.DS_Store

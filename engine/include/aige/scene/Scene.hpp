@@ -1,0 +1,23 @@
+#pragma once
+#include "aige/core/Types.hpp"
+#include "aige/scene/Components.hpp"
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace aige {
+class Scene {
+public:
+    EntityId createEntity(const std::string& name);
+    bool destroyEntity(EntityId id);
+    bool exists(EntityId id) const;
+    std::vector<EntityId> entities() const;
+    TransformComponent* transform(EntityId id);
+    const NameComponent* name(EntityId id) const;
+private:
+    EntityId nextId_{1};
+    std::vector<EntityId> alive_;
+    std::unordered_map<EntityId, NameComponent> names_;
+    std::unordered_map<EntityId, TransformComponent> transforms_;
+};
+}

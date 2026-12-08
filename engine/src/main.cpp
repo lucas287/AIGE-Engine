@@ -1,0 +1,80 @@
+
+#include "aige/platform/Window.hpp"
+#include "aige/renderer/Renderer.hpp"
+#include "aige/scene/Scene.hpp"
+#include "aige/scripting/LuaRuntime.hpp"
+#include "aige/editor/Editor.hpp"
+#include "aige/core/Log.hpp"
+
+int main() {
+    // Inicializa a janela
+    aige::Window window;
+
+    if (!window.create("AIGE - AI Game Engine", 1280, 720)) {
+        return 1;
+    }
+
+    // Inicializa o renderizador 3D
+    aige::Renderer renderer;
+
+    if (!renderer.initialize(window)) {
+        window.destroy();
+        return 1;
+    }
+
+    // Cria a cena inicial
+    aige::Scene scene;
+
+    const auto cameraEntity = scene.createEntity("Main Camera");
+    const auto cubeEntity = scene.createEntity("First Entity");
+
+    (void)cameraEntity;
+    (void)cubeEntity;
+
+    // Inicializa Lua
+    aige::LuaRuntime lua;
+
+    if (!lua.initialize()) {
+        aige::log(
+            aige::LogLevel::Warning,
+            "Lua runtime unavailable."
+        );
+    }
+
+    // Inicializa o editor visual
+    aige::Editor editor;
+
+    if (!editor.initialize(window)) {
+        aige::log(
+            aige::LogLevel::Error,
+            "Could not initialize AIGE Editor."
+        );
+
+        renderer.shutdown();
+        window.destroy();
+        return 1;
+    }
+
+    // Loop principal
+    bool running = true;
+
+    while (running) {
+        window.pollEvents(running);
+
+        renderer.beginFrame();
+
+        editor.beginFrame();
+        editor.render();
+
+        renderer.endFrame();
+
+        window.swap();
+    }
+
+    // Finalização
+    editor.shutdown();
+    renderer.shutdown();
+    window.destroy();
+
+    return 0;
+}
