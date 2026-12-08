@@ -1,0 +1,41 @@
+name: Windows Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar CMake
+        run: cmake -S engine -B engine/build -A x64
+
+      - name: Compilar AIGE
+        run: cmake --build engine/build --config Release
+
+      - name: Preparar pacote Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item engine/build/Release/aige_runtime.exe package/
+          Copy-Item engine/build/Release/SDL3.dll package/
+          Compress-Archive -Path package/* -DestinationPath AIGE-Windows-x64.zip -Force
+
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIGE-Windows-x64
+          path: AIGE-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
