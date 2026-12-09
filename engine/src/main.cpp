@@ -76,6 +76,7 @@ int main() {
         editor.beginFrame();
         editor.setSelectedEntity(renderer.selectedEntity());
         editor.render(scene);
+        renderer.setSelectedEntity(editor.selectedEntity());
 
         renderer.endFrame();
 
