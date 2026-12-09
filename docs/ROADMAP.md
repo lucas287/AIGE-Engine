@@ -25,7 +25,8 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [ ] Build and manually validate the latest revision on the target Windows machine
 - [x] Add undo snapshots for hierarchy actions, Inspector edits, keyboard transforms and transform gizmo drags
 - [x] Confirm before discarding unsaved changes when opening another scene
-- [ ] Confirm before closing the editor when the current scene has unsaved changes
+- [x] Confirm before closing the editor, with save, discard and cancel choices
+- [ ] Manually validate save/discard/cancel behavior when closing the editor
 - [x] Use shared callback state to avoid accessing a destroyed editor from asynchronous file-dialog callbacks
 - [x] Preserve native file-dialog errors and distinguish them from user cancellation
 - [ ] Manually validate native open/save dialogs on the target Windows machine
