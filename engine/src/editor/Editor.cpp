@@ -188,7 +188,13 @@ void Editor::processFileDialogResult(Scene& scene) {
     if (action == DialogAction::SaveScene) {
         saveSceneToPath(scene, path);
     } else if (action == DialogAction::OpenScene) {
-        loadSceneFromPath(scene, path);
+        if (sceneDirty_) {
+            pendingOpenPath_ = path;
+            confirmOpenDiscard_ = true;
+            statusMessage_ = "A cena atual possui alteracoes nao salvas.";
+        } else {
+            loadSceneFromPath(scene, path);
+        }
     }
 }
 
@@ -234,6 +240,26 @@ void Editor::redo(Scene& scene) {
 
 void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
+
+    if (confirmOpenDiscard_) ImGui::OpenPopup("Alteracoes nao salvas");
+    if (ImGui::BeginPopupModal("Alteracoes nao salvas", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("A cena atual tem alteracoes que ainda nao foram salvas.");
+        ImGui::TextWrapped("Deseja descartar essas alteracoes e abrir outra cena?");
+        if (ImGui::Button("Descartar e abrir")) {
+            const std::string path = pendingOpenPath_;
+            pendingOpenPath_.clear();
+            confirmOpenDiscard_ = false;
+            ImGui::CloseCurrentPopup();
+            loadSceneFromPath(scene, path);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar")) {
+            pendingOpenPath_.clear();
+            confirmOpenDiscard_ = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false)) undo(scene);
