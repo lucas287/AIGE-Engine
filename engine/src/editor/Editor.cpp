@@ -6,6 +6,8 @@
 #include <glm/common.hpp>
 #include <string>
 #include <cstdio>
+#include <filesystem>
+#include <SDL3/SDL_dialog.h>
 
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -37,6 +39,7 @@ bool Editor::initialize(Window& window) {
         return false;
     }
 
+    nativeWindow_ = window.native();
     initialized_ = true;
     return true;
 }
@@ -46,6 +49,145 @@ void Editor::beginFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+}
+
+void SDLCALL Editor::onFileDialogResult(
+    void* userdata,
+    const char* const* filelist,
+    int filter
+) {
+    (void)filter;
+    auto* editor = static_cast<Editor*>(userdata);
+    if (!editor) return;
+
+    std::lock_guard<std::mutex> lock(editor->dialogMutex_);
+    editor->dialogError_ = (filelist == nullptr);
+    editor->pendingDialogPath_.clear();
+
+    if (filelist && filelist[0]) {
+        editor->pendingDialogPath_ = filelist[0];
+    }
+
+    editor->dialogResultReady_ = true;
+}
+
+void Editor::requestOpenSceneDialog() {
+    static const SDL_DialogFileFilter filters[] = {
+        {"AIGE Scene", "aige"}
+    };
+
+    {
+        std::lock_guard<std::mutex> lock(dialogMutex_);
+        pendingDialogAction_ = DialogAction::OpenScene;
+        dialogResultReady_ = false;
+        dialogError_ = false;
+        pendingDialogPath_.clear();
+    }
+
+    SDL_ShowOpenFileDialog(
+        onFileDialogResult,
+        this,
+        nativeWindow_,
+        filters,
+        1,
+        currentScenePath_.empty() ? nullptr : currentScenePath_.c_str(),
+        false
+    );
+    statusMessage_ = "Selecione uma cena .aige para abrir.";
+}
+
+void Editor::requestSaveSceneDialog() {
+    static const SDL_DialogFileFilter filters[] = {
+        {"AIGE Scene", "aige"}
+    };
+
+    {
+        std::lock_guard<std::mutex> lock(dialogMutex_);
+        pendingDialogAction_ = DialogAction::SaveScene;
+        dialogResultReady_ = false;
+        dialogError_ = false;
+        pendingDialogPath_.clear();
+    }
+
+    SDL_ShowSaveFileDialog(
+        onFileDialogResult,
+        this,
+        nativeWindow_,
+        filters,
+        1,
+        currentScenePath_.empty() ? nullptr : currentScenePath_.c_str()
+    );
+    statusMessage_ = "Escolha onde salvar a cena.";
+}
+
+bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
+    if (path.empty()) return false;
+
+    std::filesystem::path scenePath(path);
+    if (scenePath.extension().empty()) {
+        scenePath += ".aige";
+    }
+
+    const std::string normalizedPath = scenePath.string();
+    if (!scene.saveToFile(normalizedPath)) {
+        statusMessage_ = "Erro ao salvar a cena: " + normalizedPath;
+        return false;
+    }
+
+    currentScenePath_ = normalizedPath;
+    statusMessage_ = "Cena salva: " + currentScenePath_;
+    return true;
+}
+
+bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
+    if (path.empty()) return false;
+
+    if (!scene.loadFromFile(path)) {
+        statusMessage_ = "Nao foi possivel abrir: " + path;
+        return false;
+    }
+
+    currentScenePath_ = path;
+    selectedEntity_ = InvalidEntity;
+    undoHistory_.clear();
+    redoHistory_.clear();
+    statusMessage_ = "Cena carregada: " + currentScenePath_;
+    return true;
+}
+
+void Editor::processFileDialogResult(Scene& scene) {
+    DialogAction action = DialogAction::None;
+    std::string path;
+    bool failed = false;
+
+    {
+        std::lock_guard<std::mutex> lock(dialogMutex_);
+        if (!dialogResultReady_) return;
+
+        action = pendingDialogAction_;
+        path = pendingDialogPath_;
+        failed = dialogError_;
+        pendingDialogAction_ = DialogAction::None;
+        dialogResultReady_ = false;
+        pendingDialogPath_.clear();
+        dialogError_ = false;
+    }
+
+    if (failed) {
+        statusMessage_ = std::string("Erro no dialogo de arquivos: ") + SDL_GetError();
+        return;
+    }
+
+    if (path.empty()) {
+        statusMessage_ = "Operacao cancelada.";
+        return;
+    }
+
+    if (action == DialogAction::SaveScene) {
+        saveSceneToPath(scene, path);
+    } else if (action == DialogAction::OpenScene) {
+        loadSceneFromPath(scene, path);
+    }
 }
 
 void Editor::pushUndo(Scene& scene) {
@@ -87,23 +229,21 @@ void Editor::redo(Scene& scene) {
 }
 
 void Editor::drawMenuBar(Scene& scene) {
-    // Keyboard shortcuts use the same scene path as the File menu.
+    processFileDialogResult(scene);
+
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false)) undo(scene);
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Y, false)) redo(scene);
 
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
-        statusMessage_ = scene.saveToFile("scenes/untitled.aige")
-            ? "Cena salva em scenes/untitled.aige (Ctrl+S)"
-            : "Erro ao salvar a cena.";
+        if (currentScenePath_.empty()) {
+            requestSaveSceneDialog();
+        } else {
+            saveSceneToPath(scene, currentScenePath_);
+        }
     }
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_O, false)) {
-        if (scene.loadFromFile("scenes/untitled.aige")) {
-            selectedEntity_ = InvalidEntity;
-            statusMessage_ = "Cena carregada com sucesso (Ctrl+O).";
-        } else {
-            statusMessage_ = "Nao foi possivel abrir scenes/untitled.aige";
-        }
+        requestOpenSceneDialog();
     }
 
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_D, false) &&
@@ -125,20 +265,14 @@ void Editor::drawMenuBar(Scene& scene) {
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("Arquivo")) {
             if (ImGui::MenuItem("Salvar cena", "Ctrl+S")) {
-                if (scene.saveToFile("scenes/untitled.aige")) {
-                    statusMessage_ = "Cena salva em scenes/untitled.aige";
-                } else {
-                    statusMessage_ = "Erro ao salvar a cena.";
-                }
+                if (currentScenePath_.empty()) requestSaveSceneDialog();
+                else saveSceneToPath(scene, currentScenePath_);
             }
-
-            if (ImGui::MenuItem("Abrir cena", "Ctrl+O")) {
-                if (scene.loadFromFile("scenes/untitled.aige")) {
-                    selectedEntity_ = InvalidEntity;
-                    statusMessage_ = "Cena carregada com sucesso.";
-                } else {
-                    statusMessage_ = "Nao foi possivel abrir scenes/untitled.aige";
-                }
+            if (ImGui::MenuItem("Salvar cena como...")) {
+                requestSaveSceneDialog();
+            }
+            if (ImGui::MenuItem("Abrir cena...", "Ctrl+O")) {
+                requestOpenSceneDialog();
             }
 
             ImGui::Separator();
@@ -290,7 +424,7 @@ void Editor::drawConsole() {
     ImGui::Text("%s", statusMessage_.c_str());
     ImGui::Text("Renderer: OpenGL 3.3 Core");
     ImGui::Text("Interface: Dear ImGui");
-    ImGui::Text("Arquivo da cena: scenes/untitled.aige");
+    ImGui::TextWrapped("Arquivo da cena: %s", currentScenePath_.empty() ? "Nenhuma cena salva" : currentScenePath_.c_str());
     ImGui::End();
 }
 
