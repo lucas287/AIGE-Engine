@@ -205,6 +205,19 @@ void Editor::pushUndo(Scene& scene) {
     redoHistory_.clear();
 }
 
+void Editor::pushUndo(Scene& scene, EntityId entity, const Transform& previousTransform) {
+    SceneSnapshot snapshot = scene.createSnapshot();
+    for (SceneSnapshotEntity& item : snapshot.entities) {
+        if (item.id == entity) {
+            item.transform = previousTransform;
+            break;
+        }
+    }
+    undoHistory_.push_back(snapshot);
+    if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
+    redoHistory_.clear();
+}
+
 void Editor::undo(Scene& scene) {
     if (undoHistory_.empty()) {
         statusMessage_ = "Nada para desfazer.";
@@ -440,19 +453,22 @@ void Editor::drawInspector(Scene& scene) {
     if (transform) {
         ImGui::Separator();
         ImGui::Text("Transform");
+        const Transform previousPosition = transform->value;
         ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position), 0.05f);
-        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
 
+        const Transform previousRotation = transform->value;
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
         if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees), 0.5f)) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
-        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousRotation);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
 
+        const Transform previousScale = transform->value;
         ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale), 0.05f, 0.01f, 100.0f);
-        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
 
