@@ -5,6 +5,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/common.hpp>
 #include <string>
+#include <cstdio>
 
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -195,7 +196,17 @@ void Editor::drawInspector(Scene& scene) {
     const NameComponent* entityName = scene.name(selectedEntity_);
     TransformComponent* transform = scene.transform(selectedEntity_);
 
-    ImGui::Text("%s", entityName ? entityName->value.c_str() : "Entity");
+    ImGui::Text("Objeto selecionado");
+    char nameBuffer[128]{};
+    if (entityName) {
+        std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", entityName->value.c_str());
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("Nome", nameBuffer, sizeof(nameBuffer))) {
+        if (scene.renameEntity(selectedEntity_, nameBuffer)) {
+            statusMessage_ = std::string("Objeto renomeado para: ") + nameBuffer;
+        }
+    }
     ImGui::Separator();
 
     ImGui::Text("Ferramenta de transformacao");
