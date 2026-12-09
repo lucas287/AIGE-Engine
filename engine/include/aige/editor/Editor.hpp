@@ -26,6 +26,7 @@ private:
     };
 
     bool initialized_{false};
+    SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
@@ -43,8 +44,8 @@ private:
         const char* const* filelist,
         int filter
     );
-    void requestOpenSceneDialog(Window& window);
-    void requestSaveSceneDialog(Window& window);
+    void requestOpenSceneDialog();
+    void requestSaveSceneDialog();
     void processFileDialogResult(Scene& scene);
     bool saveSceneToPath(Scene& scene, const std::string& path);
     bool loadSceneFromPath(Scene& scene, const std::string& path);
