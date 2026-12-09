@@ -1,12 +1,34 @@
 #include "aige/scene/Scene.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <system_error>
 #include <utility>
 
 namespace aige {
+namespace {
+
+bool validName(const std::string& value) {
+    if (value.empty() || value.size() > 127) return false;
+    return !std::all_of(value.begin(), value.end(),
+        [](unsigned char ch) { return std::isspace(ch) != 0; });
+}
+
+bool finiteTransform(const Transform& value) {
+    const auto finiteVec3 = [](const glm::vec3& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    return finiteVec3(value.position) &&
+           finiteVec3(value.rotationEuler) &&
+           finiteVec3(value.scale) &&
+           value.scale.x > 0.0f && value.scale.y > 0.0f && value.scale.z > 0.0f;
+}
+
+} // namespace
+
 EntityId Scene::createEntity(const std::string& name) {
     const EntityId id = nextId_++;
     alive_.push_back(id);
@@ -24,12 +46,7 @@ bool Scene::destroyEntity(EntityId id) {
 }
 
 bool Scene::renameEntity(EntityId id, const std::string& newName) {
-    if (!exists(id) || newName.empty() || newName.size() > 127) return false;
-    if (std::all_of(newName.begin(), newName.end(),
-                    [](unsigned char ch) { return std::isspace(ch) != 0; })) {
-        return false;
-    }
-
+    if (!exists(id) || !validName(newName)) return false;
     auto it = names_.find(id);
     if (it == names_.end()) return false;
     it->second.value = newName;
@@ -63,7 +80,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
     restored.nextId_ = snapshot.nextId;
     for (const SceneSnapshotEntity& entity : snapshot.entities) {
         if (entity.id == InvalidEntity || entity.id >= snapshot.nextId ||
-            entity.name.empty() || entity.name.size() > 127 || restored.exists(entity.id)) {
+            !validName(entity.name) || !finiteTransform(entity.transform) ||
+            restored.exists(entity.id)) {
             return false;
         }
         restored.alive_.push_back(entity.id);
@@ -91,6 +109,8 @@ const NameComponent* Scene::name(EntityId id) const {
 }
 
 bool Scene::saveToFile(const std::string& path) const {
+    if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
+
     const std::filesystem::path filePath(path);
     std::error_code error;
     if (!filePath.parent_path().empty()) {
@@ -98,63 +118,134 @@ bool Scene::saveToFile(const std::string& path) const {
         if (error) return false;
     }
 
-    std::ofstream file(filePath, std::ios::out | std::ios::trunc);
-    if (!file.is_open()) return false;
+    const std::filesystem::path temporaryPath = filePath.string() + ".tmp";
+    const std::filesystem::path backupPath = filePath.string() + ".bak";
+    {
+        std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
+        if (!file.is_open()) return false;
 
-    file << "AIGE_SCENE 1\n";
-    file << alive_.size() << '\n';
-    file << std::setprecision(9);
+        // Version 2 preserves stable entity IDs and the next ID counter.
+        file << "AIGE_SCENE 2\n";
+        file << nextId_ << ' ' << alive_.size() << '\n';
+        file << std::setprecision(9);
 
-    for (const EntityId id : alive_) {
-        const NameComponent* entityName = name(id);
-        const TransformComponent* entityTransform = nullptr;
-        const auto transformIt = transforms_.find(id);
-        if (transformIt != transforms_.end()) entityTransform = &transformIt->second;
-        if (!entityName || !entityTransform) return false;
+        for (const EntityId id : alive_) {
+            const NameComponent* entityName = name(id);
+            const TransformComponent* entityTransform = transform(id);
+            if (!entityName || !entityTransform ||
+                !validName(entityName->value) ||
+                !finiteTransform(entityTransform->value)) {
+                file.close();
+                std::filesystem::remove(temporaryPath, error);
+                return false;
+            }
 
-        const Transform& value = entityTransform->value;
-        file << std::quoted(entityName->value) << ' '
-             << value.position.x << ' ' << value.position.y << ' ' << value.position.z << ' '
-             << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
-             << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << '\n';
+            const Transform& value = entityTransform->value;
+            file << id << ' ' << std::quoted(entityName->value) << ' '
+                 << value.position.x << ' ' << value.position.y << ' ' << value.position.z << ' '
+                 << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
+                 << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << '\n';
+        }
+
+        file.flush();
+        if (!file.good()) {
+            file.close();
+            std::filesystem::remove(temporaryPath, error);
+            return false;
+        }
     }
 
-    return file.good();
+    // Keep the previous file recoverable if replacing it fails.
+    error.clear();
+    const bool hadOriginal = std::filesystem::exists(filePath, error) && !error;
+    if (hadOriginal) {
+        std::filesystem::remove(backupPath, error);
+        error.clear();
+        std::filesystem::rename(filePath, backupPath, error);
+        if (error) {
+            std::filesystem::remove(temporaryPath, error);
+            return false;
+        }
+    }
+
+    error.clear();
+    std::filesystem::rename(temporaryPath, filePath, error);
+    if (error) {
+        if (hadOriginal) {
+            std::error_code restoreError;
+            std::filesystem::rename(backupPath, filePath, restoreError);
+        }
+        std::filesystem::remove(temporaryPath, error);
+        return false;
+    }
+
+    if (hadOriginal) std::filesystem::remove(backupPath, error);
+    return true;
 }
 
 bool Scene::loadFromFile(const std::string& path) {
+    if (path.empty()) return false;
     std::ifstream file(path);
     if (!file.is_open()) return false;
 
     std::string signature;
     int version = 0;
-    std::size_t count = 0;
-    if (!(file >> signature >> version) || signature != "AIGE_SCENE" || version != 1) {
+    if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
+        (version != 1 && version != 2)) {
         return false;
     }
-    if (!(file >> count) || count > 100000) return false;
+
+    std::size_t count = 0;
+    EntityId savedNextId = 1;
+    if (version == 1) {
+        if (!(file >> count) || count > 100000) return false;
+    } else {
+        if (!(file >> savedNextId >> count) || count > 100000 ||
+            savedNextId == InvalidEntity) {
+            return false;
+        }
+    }
 
     Scene loaded;
     for (std::size_t i = 0; i < count; ++i) {
+        EntityId id = InvalidEntity;
         std::string entityName;
-        glm::vec3 position{0.0f};
-        glm::vec3 rotation{0.0f};
-        glm::vec3 scale{1.0f};
+        Transform transformValue{};
 
-        if (!(file >> std::quoted(entityName)
-                  >> position.x >> position.y >> position.z
-                  >> rotation.x >> rotation.y >> rotation.z
-                  >> scale.x >> scale.y >> scale.z)) {
+        if (version == 1) {
+            if (!(file >> std::quoted(entityName)
+                      >> transformValue.position.x >> transformValue.position.y >> transformValue.position.z
+                      >> transformValue.rotationEuler.x >> transformValue.rotationEuler.y >> transformValue.rotationEuler.z
+                      >> transformValue.scale.x >> transformValue.scale.y >> transformValue.scale.z)) {
+                return false;
+            }
+            id = loaded.nextId_;
+        } else {
+            if (!(file >> id >> std::quoted(entityName)
+                      >> transformValue.position.x >> transformValue.position.y >> transformValue.position.z
+                      >> transformValue.rotationEuler.x >> transformValue.rotationEuler.y >> transformValue.rotationEuler.z
+                      >> transformValue.scale.x >> transformValue.scale.y >> transformValue.scale.z)) {
+                return false;
+            }
+        }
+
+        if (id == InvalidEntity || !validName(entityName) ||
+            !finiteTransform(transformValue) || loaded.exists(id) ||
+            (version == 2 && id >= savedNextId)) {
             return false;
         }
 
-        const EntityId id = loaded.createEntity(entityName);
-        TransformComponent* component = loaded.transform(id);
-        if (!component) return false;
-        component->value.position = position;
-        component->value.rotationEuler = rotation;
-        component->value.scale = scale;
+        loaded.alive_.push_back(id);
+        loaded.names_.emplace(id, NameComponent{entityName});
+        loaded.transforms_.emplace(id, TransformComponent{transformValue});
+        if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
+
+    if (version == 2) loaded.nextId_ = savedNextId;
+
+    // Reject truncated or malformed trailing data instead of partially accepting it.
+    file >> std::ws;
+    if (!file.eof()) return false;
 
     *this = std::move(loaded);
     return true;
