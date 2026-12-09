@@ -18,6 +18,7 @@ public:
 private:
     bool initialized_{false};
     EntityId selectedEntity_{InvalidEntity};
+    int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
 
     void drawMenuBar(Scene& scene);
