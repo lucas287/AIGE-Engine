@@ -191,6 +191,7 @@ void Editor::processFileDialogResult(Scene& scene) {
         if (sceneDirty_) {
             pendingOpenPath_ = path;
             confirmOpenDiscard_ = true;
+            ImGui::OpenPopup("Alteracoes nao salvas");
             statusMessage_ = "A cena atual possui alteracoes nao salvas.";
         } else {
             loadSceneFromPath(scene, path);
@@ -241,7 +242,6 @@ void Editor::redo(Scene& scene) {
 void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
 
-    if (confirmOpenDiscard_) ImGui::OpenPopup("Alteracoes nao salvas");
     if (ImGui::BeginPopupModal("Alteracoes nao salvas", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("A cena atual tem alteracoes que ainda nao foram salvas.");
         ImGui::TextWrapped("Deseja descartar essas alteracoes e abrir outra cena?");
