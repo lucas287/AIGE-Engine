@@ -81,7 +81,7 @@ void Editor::requestOpenSceneDialog() {
     const auto state = dialogState_;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
-        if (state->action != DialogAction::None && !state->ready) {
+        if (state->action != DialogAction::None) {
             statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
             return;
         }
