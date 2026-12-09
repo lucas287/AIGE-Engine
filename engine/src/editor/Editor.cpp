@@ -47,26 +47,41 @@ void Editor::beginFrame() {
     ImGui::NewFrame();
 }
 
-void Editor::drawMenuBar() {
+void Editor::drawMenuBar(Scene& scene) {
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("Arquivo")) {
-            ImGui::MenuItem("Novo projeto");
-            ImGui::MenuItem("Abrir projeto");
-            ImGui::MenuItem("Salvar cena");
+            if (ImGui::MenuItem("Salvar cena", "Ctrl+S")) {
+                if (scene.saveToFile("scenes/untitled.aige")) {
+                    statusMessage_ = "Cena salva em scenes/untitled.aige";
+                } else {
+                    statusMessage_ = "Erro ao salvar a cena.";
+                }
+            }
+
+            if (ImGui::MenuItem("Abrir cena", "Ctrl+O")) {
+                if (scene.loadFromFile("scenes/untitled.aige")) {
+                    selectedEntity_ = InvalidEntity;
+                    statusMessage_ = "Cena carregada com sucesso.";
+                } else {
+                    statusMessage_ = "Nao foi possivel abrir scenes/untitled.aige";
+                }
+            }
+
             ImGui::Separator();
-            ImGui::MenuItem("Sair");
+            ImGui::MenuItem("Novo projeto", nullptr, false, false);
+            ImGui::MenuItem("Sair", nullptr, false, false);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Editar")) {
-            ImGui::MenuItem("Desfazer");
-            ImGui::MenuItem("Refazer");
+            ImGui::MenuItem("Desfazer", nullptr, false, false);
+            ImGui::MenuItem("Refazer", nullptr, false, false);
             ImGui::Separator();
-            ImGui::MenuItem("Preferencias");
+            ImGui::MenuItem("Preferencias", nullptr, false, false);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Ajuda")) {
-            ImGui::MenuItem("Documentacao");
-            ImGui::MenuItem("Sobre a AIGE");
+            ImGui::MenuItem("Documentacao", nullptr, false, false);
+            ImGui::MenuItem("Sobre a AIGE", nullptr, false, false);
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
@@ -84,6 +99,7 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("+ Criar objeto", ImVec2(-1, 0))) {
         const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
         selectedEntity_ = scene.createEntity(newName);
+        statusMessage_ = "Objeto criado: " + newName;
     }
 
     const bool canDeleteSelection =
@@ -93,6 +109,7 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
         scene.destroyEntity(selectedEntity_);
         selectedEntity_ = InvalidEntity;
+        statusMessage_ = "Objeto excluido.";
     }
     if (!canDeleteSelection) ImGui::EndDisabled();
 
@@ -156,16 +173,17 @@ void Editor::drawConsole() {
     ImGui::SetNextWindowPos(ImVec2(260, 510), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(700, 180), ImGuiCond_FirstUseEver);
     ImGui::Begin("Console");
-    ImGui::Text("AIGE Engine iniciada.");
+    ImGui::Text("%s", statusMessage_.c_str());
     ImGui::Text("Renderer: OpenGL 3.3 Core");
     ImGui::Text("Interface: Dear ImGui");
+    ImGui::Text("Arquivo da cena: scenes/untitled.aige");
     ImGui::End();
 }
 
 void Editor::render(Scene& scene) {
     if (!initialized_) return;
 
-    drawMenuBar();
+    drawMenuBar(scene);
     ImGui::DockSpaceOverViewport(
         0,
         ImGui::GetMainViewport(),
