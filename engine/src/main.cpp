@@ -61,8 +61,8 @@ int main() {
     Uint64 previousTicks = SDL_GetPerformanceCounter();
 
     while (running) {
-        window.pollEvents(running, [&renderer](const SDL_Event& event) {
-            renderer.processEvent(event);
+        window.pollEvents(running, [&renderer, &scene](const SDL_Event& event) {
+            renderer.processEvent(event, scene);
         });
 
         const Uint64 currentTicks = SDL_GetPerformanceCounter();
@@ -74,6 +74,7 @@ int main() {
         renderer.beginFrame(scene);
 
         editor.beginFrame();
+        editor.setSelectedEntity(renderer.selectedEntity());
         editor.render(scene);
 
         renderer.endFrame();
