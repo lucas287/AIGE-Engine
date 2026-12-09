@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace {
@@ -35,6 +36,12 @@ int main() {
     fs::create_directories(testDir, ec);
     check(!ec, "create temporary test directory");
     if (ec) return 1;
+
+    Scene exhaustedScene;
+    aige::SceneSnapshot exhaustedSnapshot;
+    exhaustedSnapshot.nextId = std::numeric_limits<aige::EntityId>::max();
+    check(exhaustedScene.restoreSnapshot(exhaustedSnapshot), "restore scene near entity ID limit");
+    check(exhaustedScene.createEntity("Overflow") == aige::InvalidEntity, "prevent entity ID overflow");
 
     Scene scene;
     check(scene.createEntity("") == aige::InvalidEntity, "reject empty entity names");
