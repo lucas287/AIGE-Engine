@@ -227,6 +227,19 @@ bool Renderer::initialize(Window& window) {
     glEnableVertexAttribArray(1);
     glBindVertexArray(0);
 
+    // Dynamic line geometry used by the transform gizmo.
+    glGenVertexArrays(1, &gizmoVao_);
+    glGenBuffers(1, &gizmoVbo_);
+    glBindVertexArray(gizmoVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, gizmoVbo_);
+    glBufferData(GL_ARRAY_BUFFER, 36 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                          (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+
     glEnable(GL_DEPTH_TEST);
 
     initialized_ = true;
@@ -236,7 +249,7 @@ bool Renderer::initialize(Window& window) {
     return true;
 }
 
-void Renderer::processEvent(const SDL_Event& event, const Scene& scene) {
+void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
     if (!activeWindow) return;
 
     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
@@ -247,6 +260,63 @@ void Renderer::processEvent(const SDL_Event& event, const Scene& scene) {
         int height = 0;
         SDL_GetWindowSize(activeWindow->native(), &width, &height);
         if (width > 0 && height > 0) {
+            // Give the selected object's axis handles priority over scene picking.
+            const TransformComponent* selectedTransform = scene.transform(selectedEntity_);
+            if (selectedTransform) {
+                const glm::vec3 cameraOffset(
+                    std::cos(cameraPitch_) * std::sin(cameraYaw_),
+                    std::sin(cameraPitch_),
+                    std::cos(cameraPitch_) * std::cos(cameraYaw_)
+                );
+                const glm::vec3 cameraPosition = cameraTarget_ + cameraOffset * cameraDistance_;
+                const glm::mat4 view = glm::lookAt(
+                    cameraPosition, cameraTarget_, glm::vec3(0.0f, 1.0f, 0.0f)
+                );
+                const glm::mat4 projection = glm::perspective(
+                    glm::radians(45.0f), static_cast<float>(width) / static_cast<float>(height),
+                    0.1f, 100.0f
+                );
+                const glm::mat4 viewProjection = projection * view;
+                const auto toScreen = [&](const glm::vec3& world, glm::vec2& screen) {
+                    const glm::vec4 clip = viewProjection * glm::vec4(world, 1.0f);
+                    if (clip.w <= 0.001f) return false;
+                    const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                    screen = glm::vec2(
+                        (ndc.x + 1.0f) * 0.5f * static_cast<float>(width),
+                        (1.0f - ndc.y) * 0.5f * static_cast<float>(height)
+                    );
+                    return true;
+                };
+                const glm::vec3 origin = selectedTransform->value.position;
+                const glm::vec3 axes[] = {
+                    glm::vec3(1.0f, 0.0f, 0.0f),
+                    glm::vec3(0.0f, 1.0f, 0.0f),
+                    glm::vec3(0.0f, 0.0f, 1.0f)
+                };
+                const glm::vec2 mouse(event.button.x, event.button.y);
+                float closestHandle = 12.0f;
+                for (int axis = 0; axis < 3; ++axis) {
+                    glm::vec2 a, b;
+                    if (!toScreen(origin, a) || !toScreen(origin + axes[axis] * 1.5f, b)) continue;
+                    const glm::vec2 segment = b - a;
+                    const float lengthSquared = glm::dot(segment, segment);
+                    if (lengthSquared < 1.0f) continue;
+                    const float t = glm::clamp(glm::dot(mouse - a, segment) / lengthSquared, 0.0f, 1.0f);
+                    const float distance = glm::length(mouse - (a + segment * t));
+                    if (distance < closestHandle) {
+                        closestHandle = distance;
+                        draggingAxis_ = axis;
+                        gizmoScreenAxis_ = glm::normalize(segment);
+                        gizmoWorldUnitsPerPixel_ = 1.5f / std::sqrt(lengthSquared);
+                    }
+                }
+                if (draggingAxis_ >= 0) {
+                    gizmoStartMouse_ = mouse;
+                    gizmoStartPosition_ = selectedTransform->value.position;
+                    return;
+                }
+            }
+
             const float ndcX = (2.0f * event.button.x / static_cast<float>(width)) - 1.0f;
             const float ndcY = 1.0f - (2.0f * event.button.y / static_cast<float>(height));
             const glm::vec3 cameraOffset(
@@ -313,6 +383,18 @@ void Renderer::processEvent(const SDL_Event& event, const Scene& scene) {
                event.button.button == SDL_BUTTON_RIGHT) {
         rotatingCamera_ = false;
         SDL_SetWindowRelativeMouseMode(activeWindow->native(), false);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
+               event.button.button == SDL_BUTTON_LEFT) {
+        draggingAxis_ = -1;
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION && draggingAxis_ >= 0) {
+        TransformComponent* transform = scene.transform(selectedEntity_);
+        if (transform) {
+            const glm::vec2 mouse(event.motion.x, event.motion.y);
+            const float pixelDelta = glm::dot(mouse - gizmoStartMouse_, gizmoScreenAxis_);
+            const float worldDelta = pixelDelta * gizmoWorldUnitsPerPixel_;
+            transform->value.position = gizmoStartPosition_;
+            transform->value.position[draggingAxis_] += worldDelta;
+        }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION && rotatingCamera_) {
         mouseDeltaX_ += event.motion.xrel;
         mouseDeltaY_ += event.motion.yrel;
@@ -421,6 +503,30 @@ void Renderer::beginFrame(const Scene& scene) {
         );
     }
 
+    // Draw world-space X/Y/Z handles for the selected entity.
+    const TransformComponent* selectedTransform = scene.transform(selectedEntity_);
+    if (selectedTransform) {
+        const glm::vec3 p = selectedTransform->value.position;
+        const float gizmoLength = 1.5f;
+        const float gizmoVertices[] = {
+            p.x, p.y, p.z, 1.0f, 0.18f, 0.18f,
+            p.x + gizmoLength, p.y, p.z, 1.0f, 0.18f, 0.18f,
+            p.x, p.y, p.z, 0.20f, 1.0f, 0.25f,
+            p.x, p.y + gizmoLength, p.z, 0.20f, 1.0f, 0.25f,
+            p.x, p.y, p.z, 0.20f, 0.48f, 1.0f,
+            p.x, p.y, p.z + gizmoLength, 0.20f, 0.48f, 1.0f
+        };
+        const glm::mat4 gizmoMvp = projection * view;
+        glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gizmoMvp));
+        glUniform1f(selectedLocation_, 0.0f);
+        glBindVertexArray(gizmoVao_);
+        glBindBuffer(GL_ARRAY_BUFFER, gizmoVbo_);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(gizmoVertices), gizmoVertices, GL_DYNAMIC_DRAW);
+        glLineWidth(4.0f);
+        glDrawArrays(GL_LINES, 0, 6);
+        glLineWidth(1.0f);
+    }
+
     glBindVertexArray(0);
 }
 void Renderer::endFrame() {
@@ -432,6 +538,8 @@ void Renderer::shutdown() {
     if (ebo_) glDeleteBuffers(1, &ebo_);
     if (gridVao_) glDeleteVertexArrays(1, &gridVao_);
     if (gridVbo_) glDeleteBuffers(1, &gridVbo_);
+    if (gizmoVao_) glDeleteVertexArrays(1, &gizmoVao_);
+    if (gizmoVbo_) glDeleteBuffers(1, &gizmoVbo_);
     if (shaderProgram_) glDeleteProgram(shaderProgram_);
 
     vao_ = 0;
@@ -439,6 +547,8 @@ void Renderer::shutdown() {
     ebo_ = 0;
     gridVao_ = 0;
     gridVbo_ = 0;
+    gizmoVao_ = 0;
+    gizmoVbo_ = 0;
     gridVertexCount_ = 0;
     shaderProgram_ = 0;
 
