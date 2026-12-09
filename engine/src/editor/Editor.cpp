@@ -7,6 +7,7 @@
 #include <string>
 #include <cstdio>
 #include <filesystem>
+#include <utility>
 #include <SDL3/SDL_dialog.h>
 
 #include "imgui_impl_sdl3.h"
