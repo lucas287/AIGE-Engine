@@ -4,6 +4,7 @@
 #include <string>
 #include <SDL3/SDL.h>
 #include <glm/vec3.hpp>
+#include "aige/core/Types.hpp"
 
 namespace aige {
 
