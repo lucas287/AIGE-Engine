@@ -2,6 +2,8 @@
 #pragma once
 
 #include <string>
+#include <SDL3/SDL.h>
+#include <glm/vec3.hpp>
 
 namespace aige {
 
@@ -12,6 +14,8 @@ class Renderer {
 public:
     bool initialize(Window& window);
     void beginFrame(const Scene& scene);
+    void processEvent(const SDL_Event& event);
+    void updateCamera(float deltaSeconds);
     void endFrame();
     void shutdown();
 
@@ -32,6 +36,14 @@ private:
     int gridVertexCount_{0};
 
     int mvpLocation_{-1};
+
+    glm::vec3 cameraTarget_{0.0f, 0.0f, 0.0f};
+    float cameraYaw_{0.5404f};
+    float cameraPitch_{0.3303f};
+    float cameraDistance_{6.1644f};
+    float mouseDeltaX_{0.0f};
+    float mouseDeltaY_{0.0f};
+    bool rotatingCamera_{false};
 
 
     bool initialized_{false};
