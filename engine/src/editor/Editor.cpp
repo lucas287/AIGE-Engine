@@ -109,6 +109,7 @@ void Editor::requestSaveSceneDialog() {
         dialogResultReady_ = false;
         dialogError_ = false;
         pendingDialogPath_.clear();
+        pendingDialogError_.clear();
     }
 
     SDL_ShowSaveFileDialog(
