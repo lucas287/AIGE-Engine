@@ -260,7 +260,7 @@ void Renderer::updateCamera(float deltaSeconds) {
     mouseDeltaY_ = 0.0f;
     cameraPitch_ = glm::clamp(cameraPitch_, -1.50f, 1.50f);
 
-    const Uint8* keys = SDL_GetKeyboardState(nullptr);
+    const bool* keys = SDL_GetKeyboardState(nullptr);
     const glm::vec3 forward(
         std::sin(cameraYaw_), 0.0f, std::cos(cameraYaw_)
     );
