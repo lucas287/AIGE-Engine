@@ -11,6 +11,7 @@ class Scene {
 public:
     EntityId createEntity(const std::string& name);
     bool destroyEntity(EntityId id);
+    bool renameEntity(EntityId id, const std::string& newName);
     bool exists(EntityId id) const;
     std::vector<EntityId> entities() const;
     TransformComponent* transform(EntityId id);
