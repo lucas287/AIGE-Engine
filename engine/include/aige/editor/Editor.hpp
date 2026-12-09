@@ -12,6 +12,7 @@ public:
     void beginFrame();
     void render(Scene& scene);
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
+    EntityId selectedEntity() const { return selectedEntity_; }
     void shutdown();
 
 private:
