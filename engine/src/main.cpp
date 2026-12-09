@@ -58,8 +58,18 @@ int main() {
     // Loop principal
     bool running = true;
 
+    Uint64 previousTicks = SDL_GetPerformanceCounter();
+
     while (running) {
-        window.pollEvents(running);
+        window.pollEvents(running, [&renderer](const SDL_Event& event) {
+            renderer.processEvent(event);
+        });
+
+        const Uint64 currentTicks = SDL_GetPerformanceCounter();
+        const float deltaSeconds = static_cast<float>(currentTicks - previousTicks) /
+            static_cast<float>(SDL_GetPerformanceFrequency());
+        previousTicks = currentTicks;
+        renderer.updateCamera(deltaSeconds);
 
         renderer.beginFrame(scene);
 
