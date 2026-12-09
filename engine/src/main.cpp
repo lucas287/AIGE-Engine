@@ -64,7 +64,7 @@ int main() {
         renderer.beginFrame();
 
         editor.beginFrame();
-        editor.render();
+        editor.render(scene);
 
         renderer.endFrame();
 
