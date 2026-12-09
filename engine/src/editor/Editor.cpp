@@ -385,7 +385,7 @@ void Editor::drawMenuBar(Scene& scene) {
 
             ImGui::Separator();
             ImGui::MenuItem("Novo projeto", nullptr, false, false);
-            ImGui::MenuItem("Sair", nullptr, false, false);
+            if (ImGui::MenuItem("Sair")) handleCloseRequest();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Editar")) {
