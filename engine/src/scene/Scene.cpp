@@ -5,8 +5,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <system_error>
 #include <utility>
+#include <unordered_set>
 
 namespace aige {
 namespace {
@@ -30,6 +32,10 @@ bool finiteTransform(const Transform& value) {
 } // namespace
 
 EntityId Scene::createEntity(const std::string& name) {
+    if (!validName(name) || nextId_ == InvalidEntity ||
+        nextId_ == std::numeric_limits<EntityId>::max()) {
+        return InvalidEntity;
+    }
     const EntityId id = nextId_++;
     alive_.push_back(id);
     names_.emplace(id, NameComponent{name});
@@ -78,10 +84,12 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
 
     Scene restored;
     restored.nextId_ = snapshot.nextId;
+    std::unordered_set<EntityId> seenIds;
+    seenIds.reserve(snapshot.entities.size());
     for (const SceneSnapshotEntity& entity : snapshot.entities) {
         if (entity.id == InvalidEntity || entity.id >= snapshot.nextId ||
             !validName(entity.name) || !finiteTransform(entity.transform) ||
-            restored.exists(entity.id)) {
+            !seenIds.insert(entity.id).second) {
             return false;
         }
         restored.alive_.push_back(entity.id);
@@ -207,6 +215,8 @@ bool Scene::loadFromFile(const std::string& path) {
     }
 
     Scene loaded;
+    std::unordered_set<EntityId> seenIds;
+    seenIds.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
         EntityId id = InvalidEntity;
         std::string entityName;
@@ -230,7 +240,7 @@ bool Scene::loadFromFile(const std::string& path) {
         }
 
         if (id == InvalidEntity || !validName(entityName) ||
-            !finiteTransform(transformValue) || loaded.exists(id) ||
+            !finiteTransform(transformValue) || !seenIds.insert(id).second ||
             (version == 2 && id >= savedNextId)) {
             return false;
         }
