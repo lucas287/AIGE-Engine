@@ -135,6 +135,7 @@ bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
     }
 
     currentScenePath_ = normalizedPath;
+    sceneDirty_ = false;
     statusMessage_ = "Cena salva: " + currentScenePath_;
     return true;
 }
@@ -148,6 +149,7 @@ bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
     }
 
     currentScenePath_ = path;
+    sceneDirty_ = false;
     selectedEntity_ = InvalidEntity;
     undoHistory_.clear();
     redoHistory_.clear();
@@ -308,6 +310,7 @@ void Editor::drawHierarchy(Scene& scene) {
         const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
         pushUndo(scene);
         selectedEntity_ = scene.createEntity(newName);
+        sceneDirty_ = true;
         statusMessage_ = "Objeto criado: " + newName;
     }
 
@@ -320,6 +323,8 @@ void Editor::drawHierarchy(Scene& scene) {
         const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
         if (sourceName && sourceTransform) {
             const std::string duplicateName = sourceName->value + " Copy";
+            pushUndo(scene);
+            sceneDirty_ = true;
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
@@ -331,6 +336,7 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
+        sceneDirty_ = true;
         selectedEntity_ = InvalidEntity;
         statusMessage_ = "Objeto excluido.";
     }
@@ -384,6 +390,7 @@ void Editor::drawInspector(Scene& scene) {
     if (ImGui::IsItemActivated()) pushUndo(scene);
     if (nameChanged) {
         if (scene.renameEntity(selectedEntity_, nameBuffer)) {
+            sceneDirty_ = true;
             statusMessage_ = std::string("Objeto renomeado para: ") + nameBuffer;
         }
     }
@@ -425,6 +432,7 @@ void Editor::drawConsole() {
     ImGui::Text("Renderer: OpenGL 3.3 Core");
     ImGui::Text("Interface: Dear ImGui");
     ImGui::TextWrapped("Arquivo da cena: %s", currentScenePath_.empty() ? "Nenhuma cena salva" : currentScenePath_.c_str());
+    if (sceneDirty_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Alteracoes nao salvas (*)");
     ImGui::End();
 }
 
@@ -450,7 +458,7 @@ void Editor::render(Scene& scene) {
                 ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageDown, false);
-            if (transformKeyPressed) pushUndo(scene);
+            if (transformKeyPressed) { pushUndo(scene); sceneDirty_ = true; }
             constexpr float moveStep = 0.1f;
             constexpr float rotateStep = 0.08726646f;
             constexpr float scaleStep = 0.1f;
