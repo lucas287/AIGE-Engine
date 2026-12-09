@@ -61,6 +61,7 @@ int main() {
     Uint64 previousTicks = SDL_GetPerformanceCounter();
 
     while (running) {
+        renderer.setTransformMode(editor.transformMode());
         window.pollEvents(running, [&renderer, &scene](const SDL_Event& event) {
             renderer.processEvent(event, scene);
         });
