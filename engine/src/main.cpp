@@ -62,8 +62,13 @@ int main() {
 
     while (running) {
         renderer.setTransformMode(editor.transformMode());
-        window.pollEvents(running, [&renderer, &scene](const SDL_Event& event) {
+        window.pollEvents(running, [&renderer, &scene, &editor](const SDL_Event& event) {
             renderer.processEvent(event, scene);
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                event.button.button == SDL_BUTTON_LEFT && renderer.isDraggingTransform()) {
+                editor.recordUndo(scene);
+            }
+            if (renderer.consumeTransformChanged()) editor.markSceneDirty();
         });
 
         const Uint64 currentTicks = SDL_GetPerformanceCounter();
