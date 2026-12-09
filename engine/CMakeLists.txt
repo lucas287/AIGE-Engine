@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.24)
 
 project(AIGEEngine VERSION 0.2.0 LANGUAGES C CXX)
@@ -38,6 +37,7 @@ add_executable(aige_runtime
     src/main.cpp
     src/platform/Window.cpp
     src/core/Log.cpp
+    src/project/Project.cpp
     src/scene/Scene.cpp
     src/renderer/Renderer.cpp
     src/scripting/LuaRuntime.cpp
@@ -84,8 +84,7 @@ add_custom_command(TARGET aige_runtime POST_BUILD
     "$<TARGET_FILE_DIR:aige_runtime>"
 )
 
-
-# Testes automatizados da camada de cenas
+# Testes automatizados
 include(CTest)
 if(BUILD_TESTING)
     add_executable(aige_scene_tests
@@ -96,10 +95,23 @@ if(BUILD_TESTING)
         include
         "${GLM_INCLUDE_DIR}"
     )
+
+    add_executable(aige_project_tests
+        tests/ProjectTests.cpp
+        src/project/Project.cpp
+    )
+    target_include_directories(aige_project_tests PRIVATE
+        include
+    )
+
     if(MSVC)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
+
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
+    add_test(NAME aige_project_tests COMMAND aige_project_tests)
 endif()
