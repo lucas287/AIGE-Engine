@@ -156,16 +156,22 @@ void Editor::processFileDialogResult(Scene& scene) {
     }
 
     if (failed) {
+        if (closeAfterSave_) closeAfterSave_ = false;
         statusMessage_ = "Erro no dialogo de arquivos: " +
             (error.empty() ? std::string("erro desconhecido") : error);
         return;
     }
     if (path.empty()) {
+        if (action == DialogAction::SaveScene && closeAfterSave_) closeAfterSave_ = false;
         statusMessage_ = "Operacao cancelada.";
         return;
     }
     if (action == DialogAction::SaveScene) {
-        saveSceneToPath(scene, path);
+        const bool saved = saveSceneToPath(scene, path);
+        if (closeAfterSave_) {
+            closeAfterSave_ = false;
+            if (saved) closeRequested_ = true;
+        }
     } else if (action == DialogAction::OpenScene) {
         if (sceneDirty_) {
             pendingOpenPath_ = path;
