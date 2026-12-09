@@ -2,6 +2,7 @@
 #include "aige/renderer/Renderer.hpp"
 #include "aige/platform/Window.hpp"
 #include "aige/core/Log.hpp"
+#include "aige/scene/Scene.hpp"
 
 #include <glad/glad.h>
 
@@ -182,60 +183,55 @@ bool Renderer::initialize(Window& window) {
     return true;
 }
 
-void Renderer::beginFrame() {
+void Renderer::beginFrame(const Scene& scene) {
     if (!initialized_) return;
 
     glViewport(0, 0, 1280, 720);
-
     glClearColor(0.055f, 0.060f, 0.085f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    rotationAngle_ += 0.01f;
-
-    glm::mat4 model = glm::mat4(1.0f);
-
-    model = glm::rotate(
-        model,
-        rotationAngle_,
-        glm::vec3(0.5f, 1.0f, 0.0f)
-    );
-
-    glm::mat4 view = glm::lookAt(
+    const glm::mat4 view = glm::lookAt(
         glm::vec3(3.0f, 2.0f, 5.0f),
         glm::vec3(0.0f, 0.0f, 0.0f),
         glm::vec3(0.0f, 1.0f, 0.0f)
     );
 
-    glm::mat4 projection = glm::perspective(
+    const glm::mat4 projection = glm::perspective(
         glm::radians(45.0f),
         1280.0f / 720.0f,
         0.1f,
         100.0f
     );
 
-    glm::mat4 mvp = projection * view * model;
-
     glUseProgram(shaderProgram_);
-
-    glUniformMatrix4fv(
-        mvpLocation_,
-        1,
-        GL_FALSE,
-        glm::value_ptr(mvp)
-    );
-
     glBindVertexArray(vao_);
 
-    glDrawElements(
-        GL_TRIANGLES,
-        36,
-        GL_UNSIGNED_INT,
-        nullptr
-    );
+    for (const EntityId id : scene.entities()) {
+        const NameComponent* entityName = scene.name(id);
+        const TransformComponent* transform = scene.transform(id);
+        if (!entityName || !transform) continue;
+
+        // A camera entity is metadata for now; render the other scene entities as cubes.
+        if (entityName->value == "Main Camera") continue;
+
+        const glm::mat4 mvp = projection * view * transform->value.matrix();
+        glUniformMatrix4fv(
+            mvpLocation_,
+            1,
+            GL_FALSE,
+            glm::value_ptr(mvp)
+        );
+
+        glDrawElements(
+            GL_TRIANGLES,
+            36,
+            GL_UNSIGNED_INT,
+            nullptr
+        );
+    }
 
     glBindVertexArray(0);
 }
-
 void Renderer::endFrame() {
 }
 
