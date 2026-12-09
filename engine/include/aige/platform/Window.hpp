@@ -10,7 +10,7 @@ namespace aige {
 class Window {
 public:
     bool create(const std::string& title, int width, int height);
-    void pollEvents(bool& running, const std::function<void(const SDL_Event&)>& eventHandler = {});
+    void pollEvents(bool& running, const std::function<bool(const SDL_Event&)>& eventHandler = {});
     void swap();
 
     void* glProcAddress(const char* name) const;
