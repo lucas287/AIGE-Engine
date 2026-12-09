@@ -17,6 +17,8 @@ public:
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void recordUndo(Scene& scene) { pushUndo(scene); }
     void markSceneDirty() { sceneDirty_ = true; }
+    bool handleCloseRequest();
+    bool shouldClose() const { return closeRequested_; }
     EntityId selectedEntity() const { return selectedEntity_; }
     int transformMode() const { return transformMode_; }
     void shutdown();
@@ -46,6 +48,10 @@ private:
     std::string currentScenePath_;
     bool sceneDirty_{false};
     bool confirmOpenDiscard_{false};
+    bool closeConfirmationOpen_{false};
+    bool closePopupRequested_{false};
+    bool closeAfterSave_{false};
+    bool closeRequested_{false};
     std::string pendingOpenPath_;
     std::vector<SceneSnapshot> undoHistory_;
     std::vector<SceneSnapshot> redoHistory_;
