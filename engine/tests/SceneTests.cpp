@@ -37,6 +37,8 @@ int main() {
     if (ec) return 1;
 
     Scene scene;
+    check(scene.createEntity("") == aige::InvalidEntity, "reject empty entity names");
+    check(scene.createEntity("   ") == aige::InvalidEntity, "reject whitespace-only entity names");
     const auto camera = scene.createEntity("Main Camera");
     const auto player = scene.createEntity("Player");
     check(camera != aige::InvalidEntity && player > camera, "create entities with valid increasing IDs");
