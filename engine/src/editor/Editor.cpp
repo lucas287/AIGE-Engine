@@ -207,6 +207,7 @@ void Editor::undo(Scene& scene) {
     const SceneSnapshot previous = undoHistory_.back();
     undoHistory_.pop_back();
     if (scene.restoreSnapshot(previous)) {
+        sceneDirty_ = true;
         if (!scene.exists(selectedEntity_)) selectedEntity_ = InvalidEntity;
         statusMessage_ = "Acao desfeita (Ctrl+Z).";
     } else {
@@ -223,6 +224,7 @@ void Editor::redo(Scene& scene) {
     const SceneSnapshot next = redoHistory_.back();
     redoHistory_.pop_back();
     if (scene.restoreSnapshot(next)) {
+        sceneDirty_ = true;
         if (!scene.exists(selectedEntity_)) selectedEntity_ = InvalidEntity;
         statusMessage_ = "Acao refeita (Ctrl+Y).";
     } else {
