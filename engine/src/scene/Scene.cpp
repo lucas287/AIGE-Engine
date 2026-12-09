@@ -33,6 +33,11 @@ TransformComponent* Scene::transform(EntityId id) {
     return it == transforms_.end() ? nullptr : &it->second;
 }
 
+const TransformComponent* Scene::transform(EntityId id) const {
+    const auto it = transforms_.find(id);
+    return it == transforms_.end() ? nullptr : &it->second;
+}
+
 const NameComponent* Scene::name(EntityId id) const {
     auto it = names_.find(id);
     return it == names_.end() ? nullptr : &it->second;
