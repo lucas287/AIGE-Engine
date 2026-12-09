@@ -7,6 +7,18 @@
 #include <vector>
 
 namespace aige {
+
+struct SceneSnapshotEntity {
+    EntityId id{InvalidEntity};
+    std::string name;
+    Transform transform{};
+};
+
+struct SceneSnapshot {
+    EntityId nextId{1};
+    std::vector<SceneSnapshotEntity> entities;
+};
+
 class Scene {
 public:
     EntityId createEntity(const std::string& name);
@@ -20,6 +32,9 @@ public:
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
+
+    SceneSnapshot createSnapshot() const;
+    bool restoreSnapshot(const SceneSnapshot& snapshot);
 
 private:
     EntityId nextId_{1};
