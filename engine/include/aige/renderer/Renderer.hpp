@@ -27,6 +27,10 @@ private:
     unsigned int ebo_{0};
     unsigned int shaderProgram_{0};
 
+    unsigned int gridVao_{0};
+    unsigned int gridVbo_{0};
+    int gridVertexCount_{0};
+
     int mvpLocation_{-1};
 
 
