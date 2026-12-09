@@ -14,6 +14,7 @@ public:
     bool exists(EntityId id) const;
     std::vector<EntityId> entities() const;
     TransformComponent* transform(EntityId id);
+    const TransformComponent* transform(EntityId id) const;
     const NameComponent* name(EntityId id) const;
 
     bool saveToFile(const std::string& path) const;
