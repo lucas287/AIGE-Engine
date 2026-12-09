@@ -17,6 +17,7 @@ public:
     void beginFrame(const Scene& scene);
     void processEvent(const SDL_Event& event, const Scene& scene);
     EntityId selectedEntity() const { return selectedEntity_; }
+    void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void updateCamera(float deltaSeconds);
     void endFrame();
     void shutdown();
