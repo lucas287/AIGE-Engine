@@ -48,6 +48,22 @@ void Editor::beginFrame() {
 }
 
 void Editor::drawMenuBar(Scene& scene) {
+    // Keyboard shortcuts use the same scene path as the File menu.
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+        statusMessage_ = scene.saveToFile("scenes/untitled.aige")
+            ? "Cena salva em scenes/untitled.aige (Ctrl+S)"
+            : "Erro ao salvar a cena.";
+    }
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_O, false)) {
+        if (scene.loadFromFile("scenes/untitled.aige")) {
+            selectedEntity_ = InvalidEntity;
+            statusMessage_ = "Cena carregada com sucesso (Ctrl+O).";
+        } else {
+            statusMessage_ = "Nao foi possivel abrir scenes/untitled.aige";
+        }
+    }
+
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("Arquivo")) {
             if (ImGui::MenuItem("Salvar cena", "Ctrl+S")) {
