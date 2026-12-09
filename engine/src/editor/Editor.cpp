@@ -4,6 +4,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/common.hpp>
+#include <string>
 
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -79,6 +80,24 @@ void Editor::drawHierarchy(Scene& scene) {
 
     ImGui::Text("Cena atual");
     ImGui::Separator();
+
+    if (ImGui::Button("+ Criar objeto", ImVec2(-1, 0))) {
+        const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
+        selectedEntity_ = scene.createEntity(newName);
+    }
+
+    const bool canDeleteSelection =
+        selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_);
+
+    if (!canDeleteSelection) ImGui::BeginDisabled();
+    if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
+        scene.destroyEntity(selectedEntity_);
+        selectedEntity_ = InvalidEntity;
+    }
+    if (!canDeleteSelection) ImGui::EndDisabled();
+
+    ImGui::Separator();
+    ImGui::Text("Objetos: %zu", scene.entities().size());
 
     for (const EntityId id : scene.entities()) {
         const NameComponent* entityName = scene.name(id);
