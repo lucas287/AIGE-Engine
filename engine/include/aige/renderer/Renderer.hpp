@@ -6,11 +6,12 @@
 namespace aige {
 
 class Window;
+class Scene;
 
 class Renderer {
 public:
     bool initialize(Window& window);
-    void beginFrame();
+    void beginFrame(const Scene& scene);
     void endFrame();
     void shutdown();
 
@@ -28,7 +29,6 @@ private:
 
     int mvpLocation_{-1};
 
-    float rotationAngle_{0.0f};
 
     bool initialized_{false};
 };
