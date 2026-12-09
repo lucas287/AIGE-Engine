@@ -32,6 +32,8 @@ private:
     std::string statusMessage_{"AIGE Engine iniciada."};
     std::string currentScenePath_;
     bool sceneDirty_{false};
+    bool confirmOpenDiscard_{false};
+    std::string pendingOpenPath_;
     std::mutex dialogMutex_;
     DialogAction pendingDialogAction_{DialogAction::None};
     std::string pendingDialogPath_;
