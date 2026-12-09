@@ -2,6 +2,7 @@
 
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -18,12 +19,35 @@ public:
     void shutdown();
 
 private:
+    enum class DialogAction {
+        None,
+        OpenScene,
+        SaveScene
+    };
+
     bool initialized_{false};
     EntityId selectedEntity_{InvalidEntity};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
+    std::string currentScenePath_;
+    std::mutex dialogMutex_;
+    DialogAction pendingDialogAction_{DialogAction::None};
+    std::string pendingDialogPath_;
+    bool dialogResultReady_{false};
+    bool dialogError_{false};
     std::vector<SceneSnapshot> undoHistory_;
     std::vector<SceneSnapshot> redoHistory_;
+
+    static void SDLCALL onFileDialogResult(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+    void requestOpenSceneDialog(Window& window);
+    void requestSaveSceneDialog(Window& window);
+    void processFileDialogResult(Scene& scene);
+    bool saveSceneToPath(Scene& scene, const std::string& path);
+    bool loadSceneFromPath(Scene& scene, const std::string& path);
 
     void pushUndo(Scene& scene);
     void undo(Scene& scene);
