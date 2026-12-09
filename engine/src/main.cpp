@@ -61,7 +61,7 @@ int main() {
     while (running) {
         window.pollEvents(running);
 
-        renderer.beginFrame();
+        renderer.beginFrame(scene);
 
         editor.beginFrame();
         editor.render(scene);
