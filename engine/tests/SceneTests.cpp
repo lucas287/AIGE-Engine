@@ -63,6 +63,10 @@ int main() {
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
     check(scene.entities().size() == 1 && scene.exists(player), "snapshot restores entity set");
+    auto duplicateIdSnapshot = snapshot;
+    duplicateIdSnapshot.entities.push_back(duplicateIdSnapshot.entities.front());
+    check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
+    check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
