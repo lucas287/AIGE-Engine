@@ -215,52 +215,6 @@ bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
     return true;
 }
 
-void Editor::processFileDialogResult(Scene& scene) {
-    DialogAction action = DialogAction::None;
-    std::string path;
-    bool failed = false;
-    std::string dialogError;
-
-    {
-        std::lock_guard<std::mutex> lock(dialogMutex_);
-        if (!dialogResultReady_) return;
-
-        action = pendingDialogAction_;
-        path = pendingDialogPath_;
-        failed = dialogError_;
-        dialogError = pendingDialogError_;
-        pendingDialogAction_ = DialogAction::None;
-        dialogResultReady_ = false;
-        pendingDialogPath_.clear();
-        pendingDialogError_.clear();
-        dialogError_ = false;
-    }
-
-    if (failed) {
-        statusMessage_ = "Erro no dialogo de arquivos: " +
-            (dialogError.empty() ? std::string("erro desconhecido") : dialogError);
-        return;
-    }
-
-    if (path.empty()) {
-        statusMessage_ = "Operacao cancelada.";
-        return;
-    }
-
-    if (action == DialogAction::SaveScene) {
-        saveSceneToPath(scene, path);
-    } else if (action == DialogAction::OpenScene) {
-        if (sceneDirty_) {
-            pendingOpenPath_ = path;
-            confirmOpenDiscard_ = true;
-            ImGui::OpenPopup("Alteracoes nao salvas");
-            statusMessage_ = "A cena atual possui alteracoes nao salvas.";
-        } else {
-            loadSceneFromPath(scene, path);
-        }
-    }
-}
-
 void Editor::pushUndo(Scene& scene) {
     undoHistory_.push_back(scene.createSnapshot());
     if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
