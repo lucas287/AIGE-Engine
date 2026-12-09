@@ -260,6 +260,7 @@ void Editor::drawMenuBar(Scene& scene) {
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
+                sceneDirty_ = true;
                 selectedEntity_ = duplicate;
                 statusMessage_ = "Objeto duplicado: " + duplicateName;
             }
