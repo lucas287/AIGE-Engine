@@ -57,19 +57,19 @@ void SDLCALL Editor::onFileDialogResult(
     int filter
 ) {
     (void)filter;
-    auto* editor = static_cast<Editor*>(userdata);
-    if (!editor) return;
+    auto* stateHandle = static_cast<std::shared_ptr<DialogState>*>(userdata);
+    if (!stateHandle) return;
 
-    std::lock_guard<std::mutex> lock(editor->dialogMutex_);
-    editor->dialogError_ = (filelist == nullptr);
-    editor->pendingDialogError_ = filelist == nullptr ? SDL_GetError() : "";
-    editor->pendingDialogPath_.clear();
+    std::shared_ptr<DialogState> state = std::move(*stateHandle);
+    delete stateHandle;
+    if (!state) return;
 
-    if (filelist && filelist[0]) {
-        editor->pendingDialogPath_ = filelist[0];
-    }
-
-    editor->dialogResultReady_ = true;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->failed = (filelist == nullptr);
+    state->error = filelist == nullptr ? SDL_GetError() : "";
+    state->path.clear();
+    if (filelist && filelist[0]) state->path = filelist[0];
+    state->ready = true;
 }
 
 void Editor::requestOpenSceneDialog() {
@@ -77,18 +77,23 @@ void Editor::requestOpenSceneDialog() {
         {"AIGE Scene", "aige"}
     };
 
+    const auto state = dialogState_;
     {
-        std::lock_guard<std::mutex> lock(dialogMutex_);
-        pendingDialogAction_ = DialogAction::OpenScene;
-        dialogResultReady_ = false;
-        dialogError_ = false;
-        pendingDialogPath_.clear();
-        pendingDialogError_.clear();
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->action != DialogAction::None && !state->ready) {
+            statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
+            return;
+        }
+        state->action = DialogAction::OpenScene;
+        state->ready = false;
+        state->failed = false;
+        state->path.clear();
+        state->error.clear();
     }
 
     SDL_ShowOpenFileDialog(
         onFileDialogResult,
-        this,
+        new std::shared_ptr<DialogState>(state),
         nativeWindow_,
         filters,
         1,
@@ -103,24 +108,73 @@ void Editor::requestSaveSceneDialog() {
         {"AIGE Scene", "aige"}
     };
 
+    const auto state = dialogState_;
     {
-        std::lock_guard<std::mutex> lock(dialogMutex_);
-        pendingDialogAction_ = DialogAction::SaveScene;
-        dialogResultReady_ = false;
-        dialogError_ = false;
-        pendingDialogPath_.clear();
-        pendingDialogError_.clear();
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->action != DialogAction::None && !state->ready) {
+            statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
+            return;
+        }
+        state->action = DialogAction::SaveScene;
+        state->ready = false;
+        state->failed = false;
+        state->path.clear();
+        state->error.clear();
     }
 
     SDL_ShowSaveFileDialog(
         onFileDialogResult,
-        this,
+        new std::shared_ptr<DialogState>(state),
         nativeWindow_,
         filters,
         1,
         currentScenePath_.empty() ? nullptr : currentScenePath_.c_str()
     );
     statusMessage_ = "Escolha onde salvar a cena.";
+}
+
+void Editor::processFileDialogResult(Scene& scene) {
+    const auto state = dialogState_;
+    DialogAction action = DialogAction::None;
+    std::string path;
+    std::string error;
+    bool failed = false;
+
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (!state->ready) return;
+        action = state->action;
+        path = state->path;
+        error = state->error;
+        failed = state->failed;
+        state->action = DialogAction::None;
+        state->ready = false;
+        state->failed = false;
+        state->path.clear();
+        state->error.clear();
+    }
+
+    if (failed) {
+        statusMessage_ = "Erro no dialogo de arquivos: " +
+            (error.empty() ? std::string("erro desconhecido") : error);
+        return;
+    }
+    if (path.empty()) {
+        statusMessage_ = "Operacao cancelada.";
+        return;
+    }
+    if (action == DialogAction::SaveScene) {
+        saveSceneToPath(scene, path);
+    } else if (action == DialogAction::OpenScene) {
+        if (sceneDirty_) {
+            pendingOpenPath_ = path;
+            confirmOpenDiscard_ = true;
+            ImGui::OpenPopup("Alteracoes nao salvas");
+            statusMessage_ = "A cena atual possui alteracoes nao salvas.";
+        } else {
+            loadSceneFromPath(scene, path);
+        }
+    }
 }
 
 bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
