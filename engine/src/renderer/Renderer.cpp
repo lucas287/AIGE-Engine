@@ -227,6 +227,60 @@ bool Renderer::initialize(Window& window) {
     return true;
 }
 
+void Renderer::processEvent(const SDL_Event& event) {
+    if (!activeWindow) return;
+
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        event.button.button == SDL_BUTTON_RIGHT) {
+        rotatingCamera_ = true;
+        SDL_SetWindowRelativeMouseMode(activeWindow->native(), true);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
+               event.button.button == SDL_BUTTON_RIGHT) {
+        rotatingCamera_ = false;
+        SDL_SetWindowRelativeMouseMode(activeWindow->native(), false);
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION && rotatingCamera_) {
+        mouseDeltaX_ += event.motion.xrel;
+        mouseDeltaY_ += event.motion.yrel;
+    } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+        cameraDistance_ -= event.wheel.y * 0.8f;
+        cameraDistance_ = glm::clamp(cameraDistance_, 1.5f, 40.0f);
+    }
+}
+
+void Renderer::updateCamera(float deltaSeconds) {
+    if (!initialized_) return;
+
+    const float dt = glm::clamp(deltaSeconds, 0.0f, 0.1f);
+    constexpr float mouseSensitivity = 0.004f;
+    constexpr float moveSpeed = 5.0f;
+
+    cameraYaw_ -= mouseDeltaX_ * mouseSensitivity;
+    cameraPitch_ -= mouseDeltaY_ * mouseSensitivity;
+    mouseDeltaX_ = 0.0f;
+    mouseDeltaY_ = 0.0f;
+    cameraPitch_ = glm::clamp(cameraPitch_, -1.50f, 1.50f);
+
+    const Uint8* keys = SDL_GetKeyboardState(nullptr);
+    const glm::vec3 forward(
+        std::sin(cameraYaw_), 0.0f, std::cos(cameraYaw_)
+    );
+    const glm::vec3 right(
+        std::cos(cameraYaw_), 0.0f, -std::sin(cameraYaw_)
+    );
+
+    glm::vec3 movement(0.0f);
+    if (keys[SDL_SCANCODE_W]) movement += forward;
+    if (keys[SDL_SCANCODE_S]) movement -= forward;
+    if (keys[SDL_SCANCODE_D]) movement += right;
+    if (keys[SDL_SCANCODE_A]) movement -= right;
+    if (keys[SDL_SCANCODE_E]) movement.y += 1.0f;
+    if (keys[SDL_SCANCODE_Q]) movement.y -= 1.0f;
+
+    if (glm::dot(movement, movement) > 0.0f) {
+        cameraTarget_ += glm::normalize(movement) * moveSpeed * dt;
+    }
+}
+
 void Renderer::beginFrame(const Scene& scene) {
     if (!initialized_) return;
 
@@ -234,9 +288,15 @@ void Renderer::beginFrame(const Scene& scene) {
     glClearColor(0.055f, 0.060f, 0.085f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    const glm::vec3 cameraOffset(
+        std::cos(cameraPitch_) * std::sin(cameraYaw_),
+        std::sin(cameraPitch_),
+        std::cos(cameraPitch_) * std::cos(cameraYaw_)
+    );
+    const glm::vec3 cameraPosition = cameraTarget_ + cameraOffset * cameraDistance_;
     const glm::mat4 view = glm::lookAt(
-        glm::vec3(3.0f, 2.0f, 5.0f),
-        glm::vec3(0.0f, 0.0f, 0.0f),
+        cameraPosition,
+        cameraTarget_,
         glm::vec3(0.0f, 1.0f, 0.0f)
     );
 
