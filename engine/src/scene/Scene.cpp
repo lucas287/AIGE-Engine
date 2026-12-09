@@ -42,6 +42,39 @@ bool Scene::exists(EntityId id) const {
 
 std::vector<EntityId> Scene::entities() const { return alive_; }
 
+SceneSnapshot Scene::createSnapshot() const {
+    SceneSnapshot snapshot;
+    snapshot.nextId = nextId_;
+    snapshot.entities.reserve(alive_.size());
+    for (const EntityId id : alive_) {
+        const NameComponent* entityName = name(id);
+        const TransformComponent* entityTransform = transform(id);
+        if (entityName && entityTransform) {
+            snapshot.entities.push_back({id, entityName->value, entityTransform->value});
+        }
+    }
+    return snapshot;
+}
+
+bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
+    if (snapshot.entities.size() > 100000 || snapshot.nextId == InvalidEntity) return false;
+
+    Scene restored;
+    restored.nextId_ = snapshot.nextId;
+    for (const SceneSnapshotEntity& entity : snapshot.entities) {
+        if (entity.id == InvalidEntity || entity.id >= snapshot.nextId ||
+            entity.name.empty() || entity.name.size() > 127 || restored.exists(entity.id)) {
+            return false;
+        }
+        restored.alive_.push_back(entity.id);
+        restored.names_.emplace(entity.id, NameComponent{entity.name});
+        restored.transforms_.emplace(entity.id, TransformComponent{entity.transform});
+    }
+
+    *this = std::move(restored);
+    return true;
+}
+
 TransformComponent* Scene::transform(EntityId id) {
     auto it = transforms_.find(id);
     return it == transforms_.end() ? nullptr : &it->second;
