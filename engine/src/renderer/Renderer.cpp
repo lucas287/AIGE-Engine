@@ -3,6 +3,7 @@
 #include "aige/platform/Window.hpp"
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
+#include "imgui.h"
 
 #include <glad/glad.h>
 
@@ -232,6 +233,7 @@ void Renderer::processEvent(const SDL_Event& event) {
 
     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.button == SDL_BUTTON_RIGHT) {
+        if (ImGui::GetIO().WantCaptureMouse) return;
         rotatingCamera_ = true;
         SDL_SetWindowRelativeMouseMode(activeWindow->native(), true);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
@@ -242,6 +244,7 @@ void Renderer::processEvent(const SDL_Event& event) {
         mouseDeltaX_ += event.motion.xrel;
         mouseDeltaY_ += event.motion.yrel;
     } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+        if (ImGui::GetIO().WantCaptureMouse) return;
         cameraDistance_ -= event.wheel.y * 0.8f;
         cameraDistance_ = glm::clamp(cameraDistance_, 1.5f, 40.0f);
     }
@@ -275,6 +278,8 @@ void Renderer::updateCamera(float deltaSeconds) {
     if (keys[SDL_SCANCODE_A]) movement -= right;
     if (keys[SDL_SCANCODE_E]) movement.y += 1.0f;
     if (keys[SDL_SCANCODE_Q]) movement.y -= 1.0f;
+
+    if (ImGui::GetIO().WantCaptureKeyboard) return;
 
     if (glm::dot(movement, movement) > 0.0f) {
         cameraTarget_ += glm::normalize(movement) * moveSpeed * dt;
