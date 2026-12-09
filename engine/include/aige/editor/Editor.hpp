@@ -13,6 +13,7 @@ public:
     void render(Scene& scene);
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     EntityId selectedEntity() const { return selectedEntity_; }
+    int transformMode() const { return transformMode_; }
     void shutdown();
 
 private:
