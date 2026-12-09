@@ -458,7 +458,7 @@ void Renderer::beginFrame(const Scene& scene) {
 
     int viewportWidth = 0;
     int viewportHeight = 0;
-    SDL_GetWindowSize(activeWindow->native(), &viewportWidth, &viewportHeight);
+    SDL_GetWindowSizeInPixels(activeWindow->native(), &viewportWidth, &viewportHeight);
     if (viewportWidth <= 0 || viewportHeight <= 0) return;
 
     glViewport(0, 0, viewportWidth, viewportHeight);
