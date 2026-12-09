@@ -27,10 +27,11 @@ bool Window::create(const std::string& title, int width, int height) {
     SDL_GL_MakeCurrent(window_, context_);
     return true;
 }
-void Window::pollEvents(bool& running) {
+void Window::pollEvents(bool& running, const std::function<void(const SDL_Event&)>& eventHandler) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         ImGui_ImplSDL3_ProcessEvent(&event);
+        if (eventHandler) eventHandler(event);
         if (event.type == SDL_EVENT_QUIT) running = false;
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) running = false;
     }
