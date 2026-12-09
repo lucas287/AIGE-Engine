@@ -310,7 +310,7 @@ void Editor::drawMenuBar(Scene& scene) {
         const NameComponent* sourceName = scene.name(selectedEntity_);
         const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
         if (sourceName && sourceTransform) {
-            const std::string duplicateName = sourceName->value + " Copy";
+            const std::string duplicateName = sourceName->value.substr(0, 122) + " Copy";
             pushUndo(scene);
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
