@@ -2,6 +2,7 @@
 #include "aige/core/Types.hpp"
 #include "aige/scene/Components.hpp"
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -14,6 +15,10 @@ public:
     std::vector<EntityId> entities() const;
     TransformComponent* transform(EntityId id);
     const NameComponent* name(EntityId id) const;
+
+    bool saveToFile(const std::string& path) const;
+    bool loadFromFile(const std::string& path);
+
 private:
     EntityId nextId_{1};
     std::vector<EntityId> alive_;
