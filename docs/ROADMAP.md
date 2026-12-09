@@ -23,9 +23,12 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 
 - [ ] Confirm all current Windows CI jobs and automated scene tests pass
 - [ ] Build and manually validate the latest revision on the target Windows machine
-- [ ] Complete undo/redo coverage for every editor operation and gizmo interaction
-- [ ] Warn before discarding unsaved changes when opening another scene or closing the editor
-- [ ] Harden asynchronous file-dialog lifecycle and error/cancel handling
+- [x] Add undo snapshots for hierarchy actions, Inspector edits, keyboard transforms and transform gizmo drags
+- [x] Confirm before discarding unsaved changes when opening another scene
+- [ ] Confirm before closing the editor when the current scene has unsaved changes
+- [x] Use shared callback state to avoid accessing a destroyed editor from asynchronous file-dialog callbacks
+- [x] Preserve native file-dialog errors and distinguish them from user cancellation
+- [ ] Manually validate native open/save dialogs on the target Windows machine
 - [ ] Add project creation/opening and recent-project management
 - [ ] Add project structure for Assets, Scenes and Scripts
 - [ ] Add an asset browser and asset import pipeline
@@ -35,7 +38,8 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 
 - [ ] Render imported meshes instead of rendering every entity as a placeholder cube
 - [ ] Materials, textures, lighting and shader management
-- [ ] HiDPI viewport sizing and depth-buffer validation
+- [x] Configure a 24-bit depth buffer and use physical pixel dimensions for the OpenGL viewport
+- [ ] Manually validate depth behavior and HiDPI scaling on the target Windows machine
 - [ ] Lua engine bindings, script components and hot reload
 - [ ] Physics and collision
 - [ ] Audio
