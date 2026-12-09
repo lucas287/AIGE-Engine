@@ -64,6 +64,21 @@ void Editor::drawMenuBar(Scene& scene) {
         }
     }
 
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_D, false) &&
+        selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
+        const NameComponent* sourceName = scene.name(selectedEntity_);
+        const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
+        if (sourceName && sourceTransform) {
+            const std::string duplicateName = sourceName->value + " Copy";
+            const EntityId duplicate = scene.createEntity(duplicateName);
+            if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
+                duplicateTransform->value = sourceTransform->value;
+                selectedEntity_ = duplicate;
+                statusMessage_ = "Objeto duplicado: " + duplicateName;
+            }
+        }
+    }
+
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("Arquivo")) {
             if (ImGui::MenuItem("Salvar cena", "Ctrl+S")) {
@@ -122,6 +137,19 @@ void Editor::drawHierarchy(Scene& scene) {
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_);
 
     if (!canDeleteSelection) ImGui::BeginDisabled();
+    if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
+        const NameComponent* sourceName = scene.name(selectedEntity_);
+        const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
+        if (sourceName && sourceTransform) {
+            const std::string duplicateName = sourceName->value + " Copy";
+            const EntityId duplicate = scene.createEntity(duplicateName);
+            if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
+                duplicateTransform->value = sourceTransform->value;
+                selectedEntity_ = duplicate;
+                statusMessage_ = "Objeto duplicado: " + duplicateName;
+            }
+        }
+    }
     if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
         scene.destroyEntity(selectedEntity_);
         selectedEntity_ = InvalidEntity;
