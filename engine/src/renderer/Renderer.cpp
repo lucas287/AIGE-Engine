@@ -12,6 +12,9 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <vector>
+#include <limits>
+#include <algorithm>
+#include <cmath>
 
 namespace aige {
 
@@ -228,10 +231,75 @@ bool Renderer::initialize(Window& window) {
     return true;
 }
 
-void Renderer::processEvent(const SDL_Event& event) {
+void Renderer::processEvent(const SDL_Event& event, const Scene& scene) {
     if (!activeWindow) return;
 
     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        event.button.button == SDL_BUTTON_LEFT) {
+        if (ImGui::GetIO().WantCaptureMouse) return;
+
+        int width = 0;
+        int height = 0;
+        SDL_GetWindowSize(activeWindow->native(), &width, &height);
+        if (width > 0 && height > 0) {
+            const float ndcX = (2.0f * event.button.x / static_cast<float>(width)) - 1.0f;
+            const float ndcY = 1.0f - (2.0f * event.button.y / static_cast<float>(height));
+            const glm::vec3 cameraOffset(
+                std::cos(cameraPitch_) * std::sin(cameraYaw_),
+                std::sin(cameraPitch_),
+                std::cos(cameraPitch_) * std::cos(cameraYaw_)
+            );
+            const glm::vec3 cameraPosition = cameraTarget_ + cameraOffset * cameraDistance_;
+            const glm::mat4 view = glm::lookAt(
+                cameraPosition, cameraTarget_, glm::vec3(0.0f, 1.0f, 0.0f)
+            );
+            const glm::mat4 projection = glm::perspective(
+                glm::radians(45.0f),
+                static_cast<float>(width) / static_cast<float>(height),
+                0.1f, 100.0f
+            );
+            const glm::mat4 inverseViewProjection = glm::inverse(projection * view);
+            glm::vec4 nearPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, -1.0f, 1.0f);
+            glm::vec4 farPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
+            nearPoint /= nearPoint.w;
+            farPoint /= farPoint.w;
+            const glm::vec3 rayOrigin(nearPoint);
+            const glm::vec3 rayDirection = glm::normalize(glm::vec3(farPoint - nearPoint));
+
+            float closestDistance = std::numeric_limits<float>::max();
+            selectedEntity_ = InvalidEntity;
+            for (const EntityId id : scene.entities()) {
+                const NameComponent* entityName = scene.name(id);
+                const TransformComponent* transform = scene.transform(id);
+                if (!entityName || !transform || entityName->value == "Main Camera") continue;
+
+                const glm::mat4 inverseModel = glm::inverse(transform->value.matrix());
+                const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0f));
+                const glm::vec3 localDirection = glm::normalize(
+                    glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0f))
+                );
+                float tMin = 0.0f;
+                float tMax = std::numeric_limits<float>::max();
+                bool hit = true;
+                for (int axis = 0; axis < 3; ++axis) {
+                    if (std::abs(localDirection[axis]) < 0.00001f) {
+                        if (localOrigin[axis] < -1.0f || localOrigin[axis] > 1.0f) hit = false;
+                    } else {
+                        float t1 = (-1.0f - localOrigin[axis]) / localDirection[axis];
+                        float t2 = ( 1.0f - localOrigin[axis]) / localDirection[axis];
+                        if (t1 > t2) std::swap(t1, t2);
+                        tMin = glm::max(tMin, t1);
+                        tMax = glm::min(tMax, t2);
+                        if (tMin > tMax) hit = false;
+                    }
+                }
+                if (hit && tMax >= 0.0f && tMin < closestDistance) {
+                    closestDistance = tMin;
+                    selectedEntity_ = id;
+                }
+            }
+        }
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.button == SDL_BUTTON_RIGHT) {
         if (ImGui::GetIO().WantCaptureMouse) return;
         rotatingCamera_ = true;
