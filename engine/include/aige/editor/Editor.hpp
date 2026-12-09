@@ -39,6 +39,7 @@ private:
     std::mutex dialogMutex_;
     DialogAction pendingDialogAction_{DialogAction::None};
     std::string pendingDialogPath_;
+    std::string pendingDialogError_;
     bool dialogResultReady_{false};
     bool dialogError_{false};
     std::vector<SceneSnapshot> undoHistory_;
