@@ -63,13 +63,19 @@ int main() {
     while (running) {
         renderer.setTransformMode(editor.transformMode());
         window.pollEvents(running, [&renderer, &scene, &editor](const SDL_Event& event) {
+            if (event.type == SDL_EVENT_QUIT ||
+                (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
+                return editor.handleCloseRequest();
+            }
             renderer.processEvent(event, scene);
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                 event.button.button == SDL_BUTTON_LEFT && renderer.isDraggingTransform()) {
                 editor.recordUndo(scene);
             }
             if (renderer.consumeTransformChanged()) editor.markSceneDirty();
+            return false;
         });
+        if (editor.shouldClose()) running = false;
 
         const Uint64 currentTicks = SDL_GetPerformanceCounter();
         const float deltaSeconds = static_cast<float>(currentTicks - previousTicks) /
@@ -85,6 +91,7 @@ int main() {
         renderer.setSelectedEntity(editor.selectedEntity());
 
         renderer.endFrame();
+        if (editor.shouldClose()) running = false;
 
         window.swap();
     }
