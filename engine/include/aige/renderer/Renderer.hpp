@@ -14,7 +14,8 @@ class Renderer {
 public:
     bool initialize(Window& window);
     void beginFrame(const Scene& scene);
-    void processEvent(const SDL_Event& event);
+    void processEvent(const SDL_Event& event, const Scene& scene);
+    EntityId selectedEntity() const { return selectedEntity_; }
     void updateCamera(float deltaSeconds);
     void endFrame();
     void shutdown();
@@ -44,6 +45,7 @@ private:
     float mouseDeltaX_{0.0f};
     float mouseDeltaY_{0.0f};
     bool rotatingCamera_{false};
+    EntityId selectedEntity_{InvalidEntity};
 
 
     bool initialized_{false};
