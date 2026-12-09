@@ -454,9 +454,14 @@ void Renderer::updateCamera(float deltaSeconds) {
 }
 
 void Renderer::beginFrame(const Scene& scene) {
-    if (!initialized_) return;
+    if (!initialized_ || !activeWindow) return;
 
-    glViewport(0, 0, 1280, 720);
+    int viewportWidth = 0;
+    int viewportHeight = 0;
+    SDL_GetWindowSize(activeWindow->native(), &viewportWidth, &viewportHeight);
+    if (viewportWidth <= 0 || viewportHeight <= 0) return;
+
+    glViewport(0, 0, viewportWidth, viewportHeight);
     glClearColor(0.055f, 0.060f, 0.085f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -474,7 +479,7 @@ void Renderer::beginFrame(const Scene& scene) {
 
     const glm::mat4 projection = glm::perspective(
         glm::radians(45.0f),
-        1280.0f / 720.0f,
+        static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight),
         0.1f,
         100.0f
     );
