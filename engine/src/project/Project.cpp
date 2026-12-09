@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iomanip>
 #include <system_error>
+#include <utility>
 
 namespace aige {
 namespace {
@@ -50,11 +51,15 @@ bool Project::create(
         return false;
     }
 
-    if (std::filesystem::exists(root / ConfigFileName, ec) && !ec) {
+    const bool configExists = std::filesystem::exists(root / ConfigFileName, ec);
+    if (ec) {
+        setError(error, "Could not inspect project directory: " + ec.message());
+        return false;
+    }
+    if (configExists) {
         setError(error, "AIGE project already exists in this directory.");
         return false;
     }
-    ec.clear();
 
     std::filesystem::create_directories(root / "Assets", ec);
     if (ec) {
@@ -155,7 +160,8 @@ bool Project::save(std::string* error) const {
         return false;
     }
 
-    const auto temporary = configPath().string() + ".tmp";
+    const std::filesystem::path temporary = configPath().string() + ".tmp";
+    const std::filesystem::path backup = configPath().string() + ".bak";
     {
         std::ofstream file(temporary, std::ios::out | std::ios::trunc);
         if (!file) {
@@ -174,12 +180,40 @@ bool Project::save(std::string* error) const {
         }
     }
 
-    std::filesystem::rename(temporary, configPath(), ec);
+    ec.clear();
+    const bool hadOriginal = std::filesystem::exists(configPath(), ec);
     if (ec) {
+        const std::string message = ec.message();
         std::filesystem::remove(temporary, ec);
-        setError(error, "Could not finalize project configuration: " + ec.message());
+        setError(error, "Could not inspect existing project configuration: " + message);
         return false;
     }
+    if (hadOriginal) {
+        std::filesystem::remove(backup, ec);
+        ec.clear();
+        std::filesystem::rename(configPath(), backup, ec);
+        if (ec) {
+            const std::string message = ec.message();
+            std::filesystem::remove(temporary, ec);
+            setError(error, "Could not back up project configuration: " + message);
+            return false;
+        }
+    }
+
+    ec.clear();
+    std::filesystem::rename(temporary, configPath(), ec);
+    if (ec) {
+        const std::string message = ec.message();
+        if (hadOriginal) {
+            std::error_code restoreError;
+            std::filesystem::rename(backup, configPath(), restoreError);
+        }
+        std::filesystem::remove(temporary, ec);
+        setError(error, "Could not finalize project configuration: " + message);
+        return false;
+    }
+
+    if (hadOriginal) std::filesystem::remove(backup, ec);
     return true;
 }
 
