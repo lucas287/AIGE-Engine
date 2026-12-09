@@ -31,6 +31,7 @@ private:
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
     std::string currentScenePath_;
+    bool sceneDirty_{false};
     std::mutex dialogMutex_;
     DialogAction pendingDialogAction_{DialogAction::None};
     std::string pendingDialogPath_;
