@@ -56,6 +56,7 @@ private:
     bool loadSceneFromPath(Scene& scene, const std::string& path);
 
     void pushUndo(Scene& scene);
+    void pushUndo(Scene& scene, EntityId entity, const Transform& previousTransform);
     void undo(Scene& scene);
     void redo(Scene& scene);
 
