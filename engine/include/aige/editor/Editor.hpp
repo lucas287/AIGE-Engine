@@ -3,6 +3,7 @@
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
 #include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,15 @@ private:
         SaveScene
     };
 
+    struct DialogState {
+        std::mutex mutex;
+        DialogAction action{DialogAction::None};
+        std::string path;
+        std::string error;
+        bool ready{false};
+    };
+
+    std::shared_ptr<DialogState> dialogState_{std::make_shared<DialogState>()};
     bool initialized_{false};
     SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
@@ -36,12 +46,6 @@ private:
     bool sceneDirty_{false};
     bool confirmOpenDiscard_{false};
     std::string pendingOpenPath_;
-    std::mutex dialogMutex_;
-    DialogAction pendingDialogAction_{DialogAction::None};
-    std::string pendingDialogPath_;
-    std::string pendingDialogError_;
-    bool dialogResultReady_{false};
-    bool dialogError_{false};
     std::vector<SceneSnapshot> undoHistory_;
     std::vector<SceneSnapshot> redoHistory_;
 
