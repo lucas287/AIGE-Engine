@@ -313,6 +313,8 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
                 if (draggingAxis_ >= 0) {
                     gizmoStartMouse_ = mouse;
                     gizmoStartPosition_ = selectedTransform->value.position;
+                    gizmoStartRotation_ = selectedTransform->value.rotationEuler;
+                    gizmoStartScale_ = selectedTransform->value.scale;
                     return;
                 }
             }
@@ -392,8 +394,18 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
             const glm::vec2 mouse(event.motion.x, event.motion.y);
             const float pixelDelta = glm::dot(mouse - gizmoStartMouse_, gizmoScreenAxis_);
             const float worldDelta = pixelDelta * gizmoWorldUnitsPerPixel_;
-            transform->value.position = gizmoStartPosition_;
-            transform->value.position[draggingAxis_] += worldDelta;
+            if (transformMode_ == 0) {
+                transform->value.position = gizmoStartPosition_;
+                transform->value.position[draggingAxis_] += worldDelta;
+            } else if (transformMode_ == 1) {
+                transform->value.rotationEuler = gizmoStartRotation_;
+                transform->value.rotationEuler[draggingAxis_] += worldDelta;
+            } else {
+                transform->value.scale = gizmoStartScale_;
+                transform->value.scale[draggingAxis_] = glm::clamp(
+                    gizmoStartScale_[draggingAxis_] * std::exp(worldDelta), 0.01f, 100.0f
+                );
+            }
         }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION && rotatingCamera_) {
         mouseDeltaX_ += event.motion.xrel;
