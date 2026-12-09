@@ -10,6 +10,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <vector>
+
 namespace aige {
 
 static Window* activeWindow = nullptr;
@@ -174,6 +176,48 @@ bool Renderer::initialize(Window& window) {
 
     glBindVertexArray(0);
 
+    // Build a simple editor floor grid on the XZ plane.
+    std::vector<float> gridVertices;
+    gridVertices.reserve(21 * 2 * 2 * 6 * 2);
+
+    const auto addGridVertex = [&gridVertices](float x, float y, float z,
+                                               float r, float g, float b) {
+        gridVertices.insert(gridVertices.end(), { x, y, z, r, g, b });
+    };
+
+    for (int i = -10; i <= 10; ++i) {
+        const bool axis = (i == 0);
+        const float r = axis ? 0.75f : 0.22f;
+        const float g = axis ? 0.28f : 0.25f;
+        const float b = axis ? 0.28f : 0.30f;
+
+        addGridVertex(static_cast<float>(i), -1.01f, -10.0f, r, g, b);
+        addGridVertex(static_cast<float>(i), -1.01f,  10.0f, r, g, b);
+        addGridVertex(-10.0f, -1.01f, static_cast<float>(i), r, g, b);
+        addGridVertex( 10.0f, -1.01f, static_cast<float>(i), r, g, b);
+    }
+
+    gridVertexCount_ = static_cast<int>(gridVertices.size() / 6);
+
+    glGenVertexArrays(1, &gridVao_);
+    glGenBuffers(1, &gridVbo_);
+    glBindVertexArray(gridVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, gridVbo_);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(gridVertices.size() * sizeof(float)),
+        gridVertices.data(),
+        GL_STATIC_DRAW
+    );
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(
+        1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+        (void*)(3 * sizeof(float))
+    );
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+
     glEnable(GL_DEPTH_TEST);
 
     initialized_ = true;
@@ -204,6 +248,13 @@ void Renderer::beginFrame(const Scene& scene) {
     );
 
     glUseProgram(shaderProgram_);
+
+    // Draw the editor grid before scene objects.
+    const glm::mat4 gridMvp = projection * view;
+    glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gridMvp));
+    glBindVertexArray(gridVao_);
+    glDrawArrays(GL_LINES, 0, gridVertexCount_);
+
     glBindVertexArray(vao_);
 
     for (const EntityId id : scene.entities()) {
@@ -239,11 +290,16 @@ void Renderer::shutdown() {
     if (vao_) glDeleteVertexArrays(1, &vao_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (ebo_) glDeleteBuffers(1, &ebo_);
+    if (gridVao_) glDeleteVertexArrays(1, &gridVao_);
+    if (gridVbo_) glDeleteBuffers(1, &gridVbo_);
     if (shaderProgram_) glDeleteProgram(shaderProgram_);
 
     vao_ = 0;
     vbo_ = 0;
     ebo_ = 0;
+    gridVao_ = 0;
+    gridVbo_ = 0;
+    gridVertexCount_ = 0;
     shaderProgram_ = 0;
 
     initialized_ = false;
