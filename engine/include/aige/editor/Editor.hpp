@@ -2,6 +2,7 @@
 
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
+#include <string>
 
 namespace aige {
 
@@ -15,8 +16,9 @@ public:
 private:
     bool initialized_{false};
     EntityId selectedEntity_{InvalidEntity};
+    std::string statusMessage_{"AIGE Engine iniciada."};
 
-    void drawMenuBar();
+    void drawMenuBar(Scene& scene);
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
