@@ -1,0 +1,76 @@
+#include "aige/project/Project.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace {
+int failures = 0;
+void check(bool condition, const char* description) {
+    if (condition) std::cout << "[PASS] " << description << '\n';
+    else {
+        std::cerr << "[FAIL] " << description << '\n';
+        ++failures;
+    }
+}
+}
+
+int main() {
+    namespace fs = std::filesystem;
+    const fs::path testRoot = fs::temp_directory_path() / "AIGE_ProjectTests";
+    std::error_code ec;
+    fs::remove_all(testRoot, ec);
+    fs::create_directories(testRoot, ec);
+    check(!ec, "create temporary project test directory");
+    if (ec) return 1;
+
+    aige::Project project;
+    std::string error;
+    const fs::path projectDir = testRoot / "MyGame";
+    check(aige::Project::create(projectDir, "My Game", project, &error),
+          "create project and default folders");
+    check(fs::is_directory(project.assetsPath()) &&
+          fs::is_directory(project.scenesPath()) &&
+          fs::is_directory(project.scriptsPath()),
+          "create Assets, Scenes and Scripts directories");
+    check(fs::is_regular_file(project.configPath()), "write project configuration");
+    check(project.name() == "My Game", "preserve project name");
+
+    aige::Project reopened;
+    check(aige::Project::open(projectDir, reopened, &error), "open project from directory");
+    check(reopened.name() == "My Game" &&
+          reopened.defaultScene() == "Scenes/Main.aige",
+          "restore project settings");
+    check(aige::Project::open(project.configPath(), reopened, &error),
+          "open project from configuration file");
+
+    check(reopened.setDefaultScene("Scenes/Intro.aige"), "accept project-relative scene path");
+    check(!reopened.setDefaultScene("../outside.aige"), "reject scene path traversal");
+    check(!reopened.setDefaultScene("C:/outside.aige"), "reject absolute scene path");
+    check(!reopened.setDefaultScene("Scenes/Intro.txt"), "reject unsupported scene extension");
+    check(reopened.save(&error), "save updated project settings");
+
+    aige::Project duplicate;
+    check(!aige::Project::create(projectDir, "Duplicate", duplicate, &error),
+          "refuse to overwrite an existing project");
+
+    const fs::path malformedDir = testRoot / "Malformed";
+    fs::create_directories(malformedDir / "Assets", ec);
+    fs::create_directories(malformedDir / "Scenes", ec);
+    fs::create_directories(malformedDir / "Scripts", ec);
+    {
+        std::ofstream config(malformedDir / aige::Project::ConfigFileName);
+        config << "AIGE_PROJECT 99\nname \"Broken\"\ndefault_scene \"Scenes/Main.aige\"\n";
+    }
+    check(!aige::Project::open(malformedDir, duplicate, &error),
+          "reject unsupported project format version");
+
+    fs::remove_all(testRoot, ec);
+    if (failures != 0) {
+        std::cerr << failures << " project test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All project tests passed.\n";
+    return 0;
+}
