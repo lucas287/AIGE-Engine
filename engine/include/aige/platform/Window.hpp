@@ -3,13 +3,14 @@
 
 #include <SDL3/SDL.h>
 #include <string>
+#include <functional>
 
 namespace aige {
 
 class Window {
 public:
     bool create(const std::string& title, int width, int height);
-    void pollEvents(bool& running);
+    void pollEvents(bool& running, const std::function<void(const SDL_Event&)>& eventHandler = {});
     void swap();
 
     void* glProcAddress(const char* name) const;
