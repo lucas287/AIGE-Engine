@@ -1,5 +1,6 @@
 #include "aige/scene/Scene.hpp"
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -19,6 +20,19 @@ bool Scene::destroyEntity(EntityId id) {
     std::erase(alive_, id);
     names_.erase(id);
     transforms_.erase(id);
+    return true;
+}
+
+bool Scene::renameEntity(EntityId id, const std::string& newName) {
+    if (!exists(id) || newName.empty() || newName.size() > 127) return false;
+    if (std::all_of(newName.begin(), newName.end(),
+                    [](unsigned char ch) { return std::isspace(ch) != 0; })) {
+        return false;
+    }
+
+    auto it = names_.find(id);
+    if (it == names_.end()) return false;
+    it->second.value = newName;
     return true;
 }
 
