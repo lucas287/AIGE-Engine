@@ -34,6 +34,7 @@ private:
         std::string path;
         std::string error;
         bool ready{false};
+        bool failed{false};
     };
 
     std::shared_ptr<DialogState> dialogState_{std::make_shared<DialogState>()};
