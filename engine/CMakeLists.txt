@@ -83,3 +83,23 @@ add_custom_command(TARGET aige_runtime POST_BUILD
     "${AIGE_ROOT}/deps/SDL3/lib/x64/SDL3.dll"
     "$<TARGET_FILE_DIR:aige_runtime>"
 )
+
+
+# Testes automatizados da camada de cenas
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(aige_scene_tests
+        tests/SceneTests.cpp
+        src/scene/Scene.cpp
+    )
+    target_include_directories(aige_scene_tests PRIVATE
+        include
+        "${GLM_INCLUDE_DIR}"
+    )
+    if(MSVC)
+        target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
+endif()
