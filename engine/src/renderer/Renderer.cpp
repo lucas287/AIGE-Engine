@@ -75,10 +75,14 @@ bool Renderer::initialize(Window& window) {
 
         in vec3 vertexColor;
 
+        uniform float uSelected;
+
         out vec4 FragColor;
 
         void main() {
-            FragColor = vec4(vertexColor, 1.0);
+            vec3 highlight = vec3(1.0, 0.72, 0.12);
+            vec3 finalColor = mix(vertexColor, highlight, uSelected * 0.65);
+            FragColor = vec4(finalColor, 1.0);
         }
     )";
 
@@ -120,6 +124,7 @@ bool Renderer::initialize(Window& window) {
     }
 
     mvpLocation_ = glGetUniformLocation(shaderProgram_, "uMVP");
+    selectedLocation_ = glGetUniformLocation(shaderProgram_, "uSelected");
 
     const float vertices[] = {
         // Posição             // Cor
@@ -385,6 +390,7 @@ void Renderer::beginFrame(const Scene& scene) {
     // Draw the editor grid before scene objects.
     const glm::mat4 gridMvp = projection * view;
     glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gridMvp));
+    glUniform1f(selectedLocation_, 0.0f);
     glBindVertexArray(gridVao_);
     glDrawArrays(GL_LINES, 0, gridVertexCount_);
 
@@ -405,6 +411,7 @@ void Renderer::beginFrame(const Scene& scene) {
             GL_FALSE,
             glm::value_ptr(mvp)
         );
+        glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
 
         glDrawElements(
             GL_TRIANGLES,
