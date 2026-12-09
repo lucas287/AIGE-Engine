@@ -11,6 +11,7 @@ public:
     bool initialize(Window& window);
     void beginFrame();
     void render(Scene& scene);
+    void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void shutdown();
 
 private:
