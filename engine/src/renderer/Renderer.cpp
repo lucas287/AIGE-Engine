@@ -406,6 +406,7 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
                     gizmoStartScale_[draggingAxis_] * std::exp(worldDelta), 0.01f, 100.0f
                 );
             }
+            transformChanged_ = true;
         }
     } else if (event.type == SDL_EVENT_MOUSE_MOTION && rotatingCamera_) {
         mouseDeltaX_ += event.motion.xrel;
