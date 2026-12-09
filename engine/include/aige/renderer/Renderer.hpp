@@ -15,7 +15,7 @@ class Renderer {
 public:
     bool initialize(Window& window);
     void beginFrame(const Scene& scene);
-    void processEvent(const SDL_Event& event, const Scene& scene);
+    void processEvent(const SDL_Event& event, Scene& scene);
     EntityId selectedEntity() const { return selectedEntity_; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void updateCamera(float deltaSeconds);
@@ -49,6 +49,11 @@ private:
     float mouseDeltaY_{0.0f};
     bool rotatingCamera_{false};
     EntityId selectedEntity_{InvalidEntity};
+    int draggingAxis_{-1};
+    glm::vec2 gizmoScreenAxis_{0.0f};
+    glm::vec2 gizmoStartMouse_{0.0f};
+    glm::vec3 gizmoStartPosition_{0.0f};
+    float gizmoWorldUnitsPerPixel_{0.01f};
 
 
     bool initialized_{false};
