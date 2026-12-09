@@ -274,8 +274,50 @@ void Editor::redo(Scene& scene) {
     }
 }
 
+bool Editor::handleCloseRequest() {
+    if (closeRequested_ || closeConfirmationOpen_) return true;
+    if (sceneDirty_) {
+        closeConfirmationOpen_ = true;
+        closePopupRequested_ = true;
+    } else {
+        closeRequested_ = true;
+    }
+    return true;
+}
+
 void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
+
+    if (closePopupRequested_) {
+        ImGui::OpenPopup("Sair da AIGE");
+        closePopupRequested_ = false;
+    }
+    if (ImGui::BeginPopupModal("Sair da AIGE", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("A cena atual possui alteracoes que ainda nao foram salvas.");
+        ImGui::TextWrapped("Como deseja sair do editor?");
+        if (ImGui::Button("Salvar e sair")) {
+            closeConfirmationOpen_ = false;
+            if (currentScenePath_.empty()) {
+                closeAfterSave_ = true;
+                requestSaveSceneDialog();
+            } else if (saveSceneToPath(scene, currentScenePath_)) {
+                closeRequested_ = true;
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Sair sem salvar")) {
+            closeConfirmationOpen_ = false;
+            closeRequested_ = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Continuar editando")) {
+            closeConfirmationOpen_ = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 
     if (ImGui::BeginPopupModal("Alteracoes nao salvas", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("A cena atual tem alteracoes que ainda nao foram salvas.");
