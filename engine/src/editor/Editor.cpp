@@ -48,9 +48,50 @@ void Editor::beginFrame() {
     ImGui::NewFrame();
 }
 
+void Editor::pushUndo(Scene& scene) {
+    undoHistory_.push_back(scene.createSnapshot());
+    if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
+    redoHistory_.clear();
+}
+
+void Editor::undo(Scene& scene) {
+    if (undoHistory_.empty()) {
+        statusMessage_ = "Nada para desfazer.";
+        return;
+    }
+    redoHistory_.push_back(scene.createSnapshot());
+    const SceneSnapshot previous = undoHistory_.back();
+    undoHistory_.pop_back();
+    if (scene.restoreSnapshot(previous)) {
+        if (!scene.exists(selectedEntity_)) selectedEntity_ = InvalidEntity;
+        statusMessage_ = "Acao desfeita (Ctrl+Z).";
+    } else {
+        statusMessage_ = "Falha ao desfazer a acao.";
+    }
+}
+
+void Editor::redo(Scene& scene) {
+    if (redoHistory_.empty()) {
+        statusMessage_ = "Nada para refazer.";
+        return;
+    }
+    undoHistory_.push_back(scene.createSnapshot());
+    const SceneSnapshot next = redoHistory_.back();
+    redoHistory_.pop_back();
+    if (scene.restoreSnapshot(next)) {
+        if (!scene.exists(selectedEntity_)) selectedEntity_ = InvalidEntity;
+        statusMessage_ = "Acao refeita (Ctrl+Y).";
+    } else {
+        statusMessage_ = "Falha ao refazer a acao.";
+    }
+}
+
 void Editor::drawMenuBar(Scene& scene) {
     // Keyboard shortcuts use the same scene path as the File menu.
     const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false)) undo(scene);
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Y, false)) redo(scene);
+
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         statusMessage_ = scene.saveToFile("scenes/untitled.aige")
             ? "Cena salva em scenes/untitled.aige (Ctrl+S)"
@@ -71,6 +112,7 @@ void Editor::drawMenuBar(Scene& scene) {
         const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
         if (sourceName && sourceTransform) {
             const std::string duplicateName = sourceName->value + " Copy";
+            pushUndo(scene);
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
@@ -105,8 +147,8 @@ void Editor::drawMenuBar(Scene& scene) {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Editar")) {
-            ImGui::MenuItem("Desfazer", nullptr, false, false);
-            ImGui::MenuItem("Refazer", nullptr, false, false);
+            if (ImGui::MenuItem("Desfazer", "Ctrl+Z", false, !undoHistory_.empty())) undo(scene);
+            if (ImGui::MenuItem("Refazer", "Ctrl+Y", false, !redoHistory_.empty())) redo(scene);
             ImGui::Separator();
             ImGui::MenuItem("Preferencias", nullptr, false, false);
             ImGui::EndMenu();
@@ -130,6 +172,7 @@ void Editor::drawHierarchy(Scene& scene) {
 
     if (ImGui::Button("+ Criar objeto", ImVec2(-1, 0))) {
         const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
+        pushUndo(scene);
         selectedEntity_ = scene.createEntity(newName);
         statusMessage_ = "Objeto criado: " + newName;
     }
@@ -152,6 +195,7 @@ void Editor::drawHierarchy(Scene& scene) {
         }
     }
     if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
+        pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
         selectedEntity_ = InvalidEntity;
         statusMessage_ = "Objeto excluido.";
@@ -202,7 +246,9 @@ void Editor::drawInspector(Scene& scene) {
         std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", entityName->value.c_str());
     }
     ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::InputText("Nome", nameBuffer, sizeof(nameBuffer))) {
+    const bool nameChanged = ImGui::InputText("Nome", nameBuffer, sizeof(nameBuffer));
+    if (ImGui::IsItemActivated()) pushUndo(scene);
+    if (nameChanged) {
         if (scene.renameEntity(selectedEntity_, nameBuffer)) {
             statusMessage_ = std::string("Objeto renomeado para: ") + nameBuffer;
         }
@@ -263,6 +309,14 @@ void Editor::render(Scene& scene) {
     if (!io.WantCaptureKeyboard && selectedEntity_ != InvalidEntity) {
         TransformComponent* selectedTransform = scene.transform(selectedEntity_);
         if (selectedTransform) {
+            const bool transformKeyPressed =
+                ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_RightArrow, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_UpArrow, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_PageDown, false);
+            if (transformKeyPressed) pushUndo(scene);
             constexpr float moveStep = 0.1f;
             constexpr float rotateStep = 0.08726646f;
             constexpr float scaleStep = 0.1f;
