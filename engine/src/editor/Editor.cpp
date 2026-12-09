@@ -412,13 +412,19 @@ void Editor::drawInspector(Scene& scene) {
         ImGui::Separator();
         ImGui::Text("Transform");
         ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position), 0.05f);
+        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActive()) sceneDirty_ = true;
 
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
         if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees), 0.5f)) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
+        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActive()) sceneDirty_ = true;
 
         ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale), 0.05f, 0.01f, 100.0f);
+        if (ImGui::IsItemActivated()) pushUndo(scene);
+        if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
 
     ImGui::End();
