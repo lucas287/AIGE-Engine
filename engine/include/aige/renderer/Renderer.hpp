@@ -36,6 +36,8 @@ private:
 
     unsigned int gridVao_{0};
     unsigned int gridVbo_{0};
+    unsigned int gizmoVao_{0};
+    unsigned int gizmoVbo_{0};
     int gridVertexCount_{0};
 
     int mvpLocation_{-1};
