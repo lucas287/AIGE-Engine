@@ -18,6 +18,8 @@ public:
     void beginFrame(const Scene& scene);
     void processEvent(const SDL_Event& event, Scene& scene);
     EntityId selectedEntity() const { return selectedEntity_; }
+    bool isDraggingTransform() const { return draggingAxis_ >= 0; }
+    bool consumeTransformChanged() { const bool changed = transformChanged_; transformChanged_ = false; return changed; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void setTransformMode(int mode) { transformMode_ = mode; }
     void updateCamera(float deltaSeconds);
@@ -54,6 +56,7 @@ private:
     bool rotatingCamera_{false};
     EntityId selectedEntity_{InvalidEntity};
     int draggingAxis_{-1};
+    bool transformChanged_{false};
     int transformMode_{0};
     glm::vec2 gizmoScreenAxis_{0.0f};
     glm::vec2 gizmoStartMouse_{0.0f};
