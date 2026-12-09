@@ -62,6 +62,7 @@ void SDLCALL Editor::onFileDialogResult(
 
     std::lock_guard<std::mutex> lock(editor->dialogMutex_);
     editor->dialogError_ = (filelist == nullptr);
+    editor->pendingDialogError_ = filelist == nullptr ? SDL_GetError() : "";
     editor->pendingDialogPath_.clear();
 
     if (filelist && filelist[0]) {
@@ -82,6 +83,7 @@ void Editor::requestOpenSceneDialog() {
         dialogResultReady_ = false;
         dialogError_ = false;
         pendingDialogPath_.clear();
+        pendingDialogError_.clear();
     }
 
     SDL_ShowOpenFileDialog(
@@ -161,6 +163,7 @@ void Editor::processFileDialogResult(Scene& scene) {
     DialogAction action = DialogAction::None;
     std::string path;
     bool failed = false;
+    std::string dialogError;
 
     {
         std::lock_guard<std::mutex> lock(dialogMutex_);
@@ -169,14 +172,17 @@ void Editor::processFileDialogResult(Scene& scene) {
         action = pendingDialogAction_;
         path = pendingDialogPath_;
         failed = dialogError_;
+        dialogError = pendingDialogError_;
         pendingDialogAction_ = DialogAction::None;
         dialogResultReady_ = false;
         pendingDialogPath_.clear();
+        pendingDialogError_.clear();
         dialogError_ = false;
     }
 
     if (failed) {
-        statusMessage_ = std::string("Erro no dialogo de arquivos: ") + SDL_GetError();
+        statusMessage_ = "Erro no dialogo de arquivos: " +
+            (dialogError.empty() ? std::string("erro desconhecido") : dialogError);
         return;
     }
 
