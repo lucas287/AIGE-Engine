@@ -24,6 +24,9 @@ jobs:
       - name: Compilar AIGE
         run: cmake --build engine/build --config Release
 
+      - name: Executar testes automatizados
+        run: ctest --test-dir engine/build -C Release --output-on-failure
+
       - name: Preparar pacote Windows
         shell: pwsh
         run: |
