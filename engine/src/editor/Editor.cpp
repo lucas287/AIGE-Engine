@@ -198,7 +198,20 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::Text("%s", entityName ? entityName->value.c_str() : "Entity");
     ImGui::Separator();
 
+    ImGui::Text("Ferramenta de transformacao");
+    if (ImGui::Button("Mover (Ctrl+1)")) transformMode_ = 0;
+    ImGui::SameLine();
+    if (ImGui::Button("Rotacionar (Ctrl+2)")) transformMode_ = 1;
+    ImGui::SameLine();
+    if (ImGui::Button("Escala (Ctrl+3)")) transformMode_ = 2;
+
+    const char* modeName = transformMode_ == 0 ? "Mover" :
+                           transformMode_ == 1 ? "Rotacionar" : "Escala";
+    ImGui::Text("Modo ativo: %s", modeName);
+    ImGui::TextDisabled("Setas: X/Z | PageUp/PageDown: Y");
+
     if (transform) {
+        ImGui::Separator();
         ImGui::Text("Transform");
         ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position), 0.05f);
 
@@ -228,6 +241,39 @@ void Editor::render(Scene& scene) {
     if (!initialized_) return;
 
     drawMenuBar(scene);
+
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_1, false)) transformMode_ = 0;
+        if (ImGui::IsKeyPressed(ImGuiKey_2, false)) transformMode_ = 1;
+        if (ImGui::IsKeyPressed(ImGuiKey_3, false)) transformMode_ = 2;
+    }
+
+    if (!io.WantCaptureKeyboard && selectedEntity_ != InvalidEntity) {
+        TransformComponent* selectedTransform = scene.transform(selectedEntity_);
+        if (selectedTransform) {
+            constexpr float moveStep = 0.1f;
+            constexpr float rotateStep = 0.08726646f;
+            constexpr float scaleStep = 0.1f;
+            const float step = transformMode_ == 0 ? moveStep :
+                               transformMode_ == 1 ? rotateStep : scaleStep;
+            glm::vec3* target = transformMode_ == 0 ? &selectedTransform->value.position :
+                                transformMode_ == 1 ? &selectedTransform->value.rotationEuler :
+                                                     &selectedTransform->value.scale;
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) (*target).x -= step;
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) (*target).x += step;
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) (*target).z -= step;
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) (*target).z += step;
+            if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) (*target).y += step;
+            if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) (*target).y -= step;
+            if (transformMode_ == 2) {
+                selectedTransform->value.scale = glm::max(
+                    selectedTransform->value.scale, glm::vec3(0.01f)
+                );
+            }
+        }
+    }
+
     ImGui::DockSpaceOverViewport(
         0,
         ImGui::GetMainViewport(),
