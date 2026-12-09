@@ -14,6 +14,8 @@ public:
     void beginFrame();
     void render(Scene& scene);
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
+    void recordUndo(Scene& scene) { pushUndo(scene); }
+    void markSceneDirty() { sceneDirty_ = true; }
     EntityId selectedEntity() const { return selectedEntity_; }
     int transformMode() const { return transformMode_; }
     void shutdown();
