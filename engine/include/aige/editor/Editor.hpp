@@ -3,6 +3,7 @@
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
 #include <string>
+#include <vector>
 
 namespace aige {
 
@@ -21,6 +22,12 @@ private:
     EntityId selectedEntity_{InvalidEntity};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
+    std::vector<SceneSnapshot> undoHistory_;
+    std::vector<SceneSnapshot> redoHistory_;
+
+    void pushUndo(Scene& scene);
+    void undo(Scene& scene);
+    void redo(Scene& scene);
 
     void drawMenuBar(Scene& scene);
     void drawHierarchy(Scene& scene);
