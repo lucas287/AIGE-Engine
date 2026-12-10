@@ -929,7 +929,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
 
     if (ImGui::Button("Importar asset")) requestImportAssetDialog();
     ImGui::SameLine();
-    if (ImGui::Button("Atualizar lista")) assetsRefreshRequested_ = true;
+    if (ImGui::Button("Atualizar lista  (F5)")) assetsRefreshRequested_ = true;
     ImGui::SameLine();
     ImGui::TextDisabled("%zu arquivo(s)", assetEntries_.size());
 
@@ -1067,6 +1067,12 @@ void Editor::render(Scene& scene) {
     drawMenuBar(scene);
 
     ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantTextInput && !io.WantCaptureKeyboard && hasProject_ &&
+        ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+        assetsRefreshRequested_ = true;
+        statusMessage_ = "Atualizando lista de assets (F5)...";
+    }
+
     if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false) &&
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
         focusSelectedName_ = true;
