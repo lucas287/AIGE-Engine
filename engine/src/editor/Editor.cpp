@@ -1090,6 +1090,13 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     if (!selectedAssetPath_.empty()) {
+        ImGui::Separator();
+        ImGui::Text("Modelo selecionado");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Limpar selecao")) selectedAssetPath_.clear();
+    }
+
+    if (!selectedAssetPath_.empty()) {
         const std::filesystem::path selectedPath = currentProject_.assetsPath() / selectedAssetPath_;
         std::error_code fileError;
         const std::uintmax_t fileSize = std::filesystem::file_size(selectedPath, fileError);
