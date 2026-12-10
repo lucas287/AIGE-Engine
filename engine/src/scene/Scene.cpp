@@ -285,7 +285,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4)) {
+        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5)) {
         return false;
     }
 
