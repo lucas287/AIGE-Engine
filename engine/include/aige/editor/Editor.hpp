@@ -54,6 +54,9 @@ private:
     std::string recentProjectsFile_;
     bool hasProject_{false};
     bool createProjectPopupRequested_{false};
+    bool projectSettingsPopupRequested_{false};
+    char projectSettingsName_[128]{};
+    char projectSettingsScene_[512]{};
     char newProjectName_[128]{"Meu Jogo"};
     char newProjectLocation_[512]{"C:/AIGEProjects"};
     bool pendingOpenIsProject_{false};
@@ -88,6 +91,7 @@ private:
 
     void drawMenuBar(Scene& scene);
     void drawProjectDialog(Scene& scene);
+    void drawProjectSettingsDialog();
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
