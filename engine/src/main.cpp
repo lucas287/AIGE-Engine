@@ -89,6 +89,7 @@ int main() {
         editor.setSelectedEntity(renderer.selectedEntity());
         editor.render(scene);
         renderer.setSelectedEntity(editor.selectedEntity());
+        renderer.setAssetDirectory(editor.assetDirectory());
 
         renderer.endFrame();
         if (editor.shouldClose()) running = false;
