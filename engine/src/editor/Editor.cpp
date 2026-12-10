@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <utility>
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL.h>
 
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_opengl3.h"
@@ -42,6 +43,12 @@ bool Editor::initialize(Window& window) {
     }
 
     nativeWindow_ = window.native();
+    char* preferencePath = SDL_GetPrefPath("AIGE", "AIGE");
+    if (preferencePath) {
+        recentProjectsFile_ = std::string(preferencePath) + "recent_projects.txt";
+        SDL_free(preferencePath);
+        recentProjects_.load(recentProjectsFile_);
+    }
     initialized_ = true;
     return true;
 }
@@ -250,6 +257,8 @@ bool Editor::createProjectFromForm(Scene& scene) {
     selectedEntity_ = InvalidEntity;
     undoHistory_.clear();
     redoHistory_.clear();
+    recentProjects_.add(currentProject_.configPath());
+    if (!recentProjectsFile_.empty()) recentProjects_.save(recentProjectsFile_);
     statusMessage_ = "Projeto criado e aberto: " + currentProject_.name();
     return true;
 }
@@ -286,6 +295,8 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
     selectedEntity_ = InvalidEntity;
     undoHistory_.clear();
     redoHistory_.clear();
+    recentProjects_.add(currentProject_.configPath());
+    if (!recentProjectsFile_.empty()) recentProjects_.save(recentProjectsFile_);
     statusMessage_ = "Projeto aberto: " + currentProject_.name();
     return true;
 }
@@ -501,6 +512,22 @@ void Editor::drawMenuBar(Scene& scene) {
             }
             if (ImGui::MenuItem("Abrir projeto...")) {
                 requestOpenProjectDialog();
+            }
+            if (ImGui::BeginMenu("Projetos recentes", !recentProjects_.entries().empty())) {
+                for (const auto& recentPath : recentProjects_.entries()) {
+                    const std::string label = recentPath.parent_path().filename().string();
+                    if (ImGui::MenuItem(label.c_str())) {
+                        if (sceneDirty_) {
+                            pendingOpenPath_ = recentPath.string();
+                            pendingOpenIsProject_ = true;
+                            confirmOpenDiscard_ = true;
+                            ImGui::OpenPopup("Alteracoes nao salvas");
+                        } else {
+                            openProjectFromPath(scene, recentPath.string());
+                        }
+                    }
+                }
+                ImGui::EndMenu();
             }
             if (ImGui::MenuItem("Sair")) handleCloseRequest();
             ImGui::EndMenu();
