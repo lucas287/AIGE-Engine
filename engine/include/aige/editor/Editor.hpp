@@ -58,6 +58,7 @@ private:
     bool hasProject_{false};
     bool assetsRefreshRequested_{true};
     std::vector<AssetEntry> assetEntries_;
+    std::string selectedAssetPath_;
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
@@ -101,7 +102,7 @@ private:
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
-    void drawAssetsPanel();
+    void drawAssetsPanel(Scene& scene);
 };
 
 }
