@@ -20,6 +20,8 @@
 #include <filesystem>
 #include <cstdint>
 #include <utility>
+#include <fstream>
+#include <iomanip>
 
 namespace aige {
 
@@ -530,6 +532,123 @@ void Renderer::updateCamera(float deltaSeconds) {
 }
 
 
+
+void Renderer::setProjectDirectory(const std::string& directory) {
+    const std::string normalized = directory.empty()
+        ? std::string{}
+        : std::filesystem::path(directory).lexically_normal().string();
+    if (projectDirectory_ == normalized) return;
+
+    saveCameraSettings();
+    projectDirectory_ = normalized;
+    if (!projectDirectory_.empty()) loadCameraSettings();
+}
+
+void Renderer::loadCameraSettings() {
+    const std::filesystem::path path =
+        std::filesystem::path(projectDirectory_) / ".aige" / "editor-camera.cfg";
+    std::ifstream file(path);
+    if (!file) return;
+
+    std::string signature;
+    int version = 0;
+    glm::vec3 target(0.0f);
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    float distance = 0.0f;
+    if (!(file >> signature >> version >> target.x >> target.y >> target.z
+                >> yaw >> pitch >> distance) ||
+        signature != "AIGE_CAMERA" || version != 1) {
+        log(LogLevel::Warning, "Camera settings file is invalid; using default view.");
+        return;
+    }
+    file >> std::ws;
+    const bool valid = file.eof() &&
+        std::isfinite(target.x) && std::isfinite(target.y) && std::isfinite(target.z) &&
+        std::abs(target.x) <= 1000000.0f &&
+        std::abs(target.y) <= 1000000.0f &&
+        std::abs(target.z) <= 1000000.0f &&
+        std::isfinite(yaw) && std::abs(yaw) <= 1000000.0f &&
+        std::isfinite(pitch) && pitch >= -1.50f && pitch <= 1.50f &&
+        std::isfinite(distance) && distance >= 0.5f && distance <= 100.0f;
+    if (!valid) {
+        log(LogLevel::Warning, "Camera settings contain invalid values; using default view.");
+        return;
+    }
+
+    cameraTarget_ = target;
+    cameraYaw_ = yaw;
+    cameraPitch_ = pitch;
+    cameraDistance_ = distance;
+    log(LogLevel::Info, "Project camera settings loaded.");
+}
+
+void Renderer::saveCameraSettings() const {
+    if (projectDirectory_.empty()) return;
+
+    std::error_code ec;
+    const std::filesystem::path directory =
+        std::filesystem::path(projectDirectory_) / ".aige";
+    std::filesystem::create_directories(directory, ec);
+    if (ec) {
+        log(LogLevel::Warning, "Could not create project camera settings directory.");
+        return;
+    }
+
+    const std::filesystem::path path = directory / "editor-camera.cfg";
+    const std::filesystem::path temporary = directory / "editor-camera.cfg.tmp";
+    const std::filesystem::path backup = directory / "editor-camera.cfg.bak";
+    {
+        std::ofstream file(temporary, std::ios::out | std::ios::trunc);
+        if (!file) {
+            log(LogLevel::Warning, "Could not write project camera settings.");
+            return;
+        }
+        file << std::setprecision(9)
+             << "AIGE_CAMERA 1\n"
+             << cameraTarget_.x << ' ' << cameraTarget_.y << ' ' << cameraTarget_.z << '\n'
+             << cameraYaw_ << ' ' << cameraPitch_ << ' ' << cameraDistance_ << '\n';
+        file.flush();
+        if (!file.good()) {
+            file.close();
+            std::filesystem::remove(temporary, ec);
+            log(LogLevel::Warning, "Failed while writing project camera settings.");
+            return;
+        }
+    }
+
+    ec.clear();
+    const bool hadOriginal = std::filesystem::exists(path, ec);
+    if (ec) {
+        std::filesystem::remove(temporary, ec);
+        log(LogLevel::Warning, "Could not inspect existing project camera settings.");
+        return;
+    }
+    if (hadOriginal) {
+        std::filesystem::remove(backup, ec);
+        ec.clear();
+        std::filesystem::rename(path, backup, ec);
+        if (ec) {
+            std::filesystem::remove(temporary, ec);
+            log(LogLevel::Warning, "Could not back up project camera settings.");
+            return;
+        }
+    }
+
+    ec.clear();
+    std::filesystem::rename(temporary, path, ec);
+    if (ec) {
+        if (hadOriginal) {
+            std::error_code restoreError;
+            std::filesystem::rename(backup, path, restoreError);
+        }
+        std::filesystem::remove(temporary, ec);
+        log(LogLevel::Warning, "Could not finalize project camera settings.");
+        return;
+    }
+    if (hadOriginal) std::filesystem::remove(backup, ec);
+}
+
 void Renderer::setAssetDirectory(const std::string& directory) {
     if (assetDirectory_ == directory) return;
     for (auto& [key, mesh] : meshCache_) {
@@ -728,6 +847,8 @@ void Renderer::endFrame() {
 }
 
 void Renderer::shutdown() {
+    saveCameraSettings();
+    projectDirectory_.clear();
     for (auto& [key, mesh] : meshCache_) {
         (void)key;
         if (mesh.vao) glDeleteVertexArrays(1, &mesh.vao);
