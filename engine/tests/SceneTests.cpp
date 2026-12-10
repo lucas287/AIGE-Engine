@@ -63,6 +63,14 @@ int main() {
     check(!scene.setMesh(player, "../outside.obj"), "reject mesh path traversal");
     check(!scene.setMesh(player, "C:/outside.obj"), "reject absolute mesh path");
     check(!scene.setMesh(999999, "Models/missing.obj"), "reject mesh assignment to missing entity");
+    aige::MaterialComponent playerMaterial;
+    playerMaterial.baseColor = {0.2f, 0.4f, 0.8f};
+    playerMaterial.roughness = 0.25f;
+    playerMaterial.metallic = 0.7f;
+    check(scene.setMaterial(player, playerMaterial), "assign valid material properties");
+    aige::MaterialComponent invalidMaterial;
+    invalidMaterial.baseColor = {2.0f, 0.0f, 0.0f};
+    check(!scene.setMaterial(player, invalidMaterial), "reject out-of-range material color");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -73,13 +81,15 @@ int main() {
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
     check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
     check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
+    check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
+          near(scene.material(player)->metallic, 0.7f), "snapshot restores material component");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
-    check(loaded.loadFromFile(sceneFile.string()), "load saved version 3 scene");
+    check(loaded.loadFromFile(sceneFile.string()), "load saved version 4 scene");
     check(loaded.exists(player), "version 3 load preserves entity ID");
     check(loaded.name(player) && loaded.name(player)->value == "Hero", "version 3 load preserves entity name");
     const auto* loadedTransform = loaded.transform(player);
@@ -91,7 +101,10 @@ int main() {
           near(loadedTransform->value.rotationEuler.y, 0.2f) &&
           near(loadedTransform->value.scale.x, 1.5f), "version 3 load preserves rotation and scale");
 
-    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj", "version 3 load preserves mesh asset path");
+    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj", "version 4 load preserves mesh asset path");
+    check(loaded.material(player) && near(loaded.material(player)->baseColor.r, 0.2f) &&
+          near(loaded.material(player)->roughness, 0.25f) && near(loaded.material(player)->metallic, 0.7f),
+          "version 4 load preserves material properties");
 
     const auto nextEntity = loaded.createEntity("After Load");
     check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
