@@ -45,11 +45,19 @@ int main() {
     check(aige::Project::open(project.configPath(), reopened, &error),
           "open project from configuration file");
 
+    check(reopened.setName("Updated Game"), "accept valid project name update");
+    check(!reopened.setName(""), "reject empty project name update");
+    check(reopened.name() == "Updated Game", "invalid project name does not replace current name");
     check(reopened.setDefaultScene("Scenes/Intro.aige"), "accept project-relative scene path");
     check(!reopened.setDefaultScene("../outside.aige"), "reject scene path traversal");
     check(!reopened.setDefaultScene("C:/outside.aige"), "reject absolute scene path");
     check(!reopened.setDefaultScene("Scenes/Intro.txt"), "reject unsupported scene extension");
     check(reopened.save(&error), "save updated project settings");
+    aige::Project settingsReloaded;
+    check(aige::Project::open(projectDir, settingsReloaded, &error), "reload edited project settings");
+    check(settingsReloaded.name() == "Updated Game" &&
+          settingsReloaded.defaultScene() == "Scenes/Intro.aige",
+          "persist edited project name and default scene");
 
     aige::Project duplicate;
     check(!aige::Project::create(projectDir, "Duplicate", duplicate, &error),
