@@ -257,7 +257,24 @@ bool Renderer::initialize(Window& window) {
 void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
     if (!activeWindow) return;
 
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F &&
+        !event.key.repeat && !ImGui::GetIO().WantCaptureKeyboard) {
+        const TransformComponent* transform = scene.transform(selectedEntity_);
+        if (transform) {
+            cameraTarget_ = transform->value.position;
+            float radius = 1.0f;
+            if (const MeshComponent* mesh = scene.mesh(selectedEntity_)) {
+                GpuMesh importedMesh;
+                if (loadMesh(mesh->assetId, importedMesh)) {
+                    const glm::vec3 halfExtent = (importedMesh.boundsMax - importedMesh.boundsMin) * 0.5f;
+                    const float localRadius = glm::length(halfExtent);
+                    const glm::vec3 scale = glm::abs(transform->value.scale);
+                    radius = localRadius * glm::max(scale.x, glm::max(scale.y, scale.z));
+                }
+            }
+            cameraDistance_ = glm::clamp(radius * 3.0f, 2.0f, 40.0f);
+        }
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.button == SDL_BUTTON_LEFT) {
         if (ImGui::GetIO().WantCaptureMouse) return;
 
