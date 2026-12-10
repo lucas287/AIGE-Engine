@@ -3,6 +3,7 @@
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
 #include "aige/project/Project.hpp"
+#include "aige/project/RecentProjects.hpp"
 #include <mutex>
 #include <memory>
 #include <string>
@@ -49,6 +50,8 @@ private:
     std::string statusMessage_{"AIGE Engine iniciada."};
     std::string currentScenePath_;
     Project currentProject_;
+    RecentProjects recentProjects_;
+    std::string recentProjectsFile_;
     bool hasProject_{false};
     bool createProjectPopupRequested_{false};
     char newProjectName_[128]{"Meu Jogo"};
