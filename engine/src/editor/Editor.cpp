@@ -1157,6 +1157,10 @@ void Editor::drawAssetsPanel(Scene& scene) {
                         statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
                     }
                     if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
+                    if (ImGui::MenuItem("Mostrar detalhes")) {
+                        selectedAssetPath_ = relative;
+                        statusMessage_ = "Asset selecionado: " + relative;
+                    }
                     if (ImGui::MenuItem("Abrir local do arquivo")) {
                         const std::filesystem::path assetPath = currentProject_.assetsPath() / asset.relativePath;
                         const std::string directory = assetPath.parent_path().generic_string();
