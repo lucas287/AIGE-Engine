@@ -31,6 +31,7 @@ public:
     std::filesystem::path scriptsPath() const { return rootPath_ / "Scripts"; }
     std::filesystem::path configPath() const { return rootPath_ / ConfigFileName; }
     const std::string& defaultScene() const { return defaultScene_; }
+    bool setName(const std::string& name);
     bool setDefaultScene(const std::string& relativePath);
 
 private:
