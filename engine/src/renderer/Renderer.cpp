@@ -425,10 +425,19 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
             }
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+               event.button.button == SDL_BUTTON_MIDDLE) {
+        if (ImGui::GetIO().WantCaptureMouse) return;
+        panningCamera_ = true;
+        SDL_SetWindowRelativeMouseMode(activeWindow->native(), true);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
         event.button.button == SDL_BUTTON_RIGHT) {
         if (ImGui::GetIO().WantCaptureMouse) return;
         rotatingCamera_ = true;
         SDL_SetWindowRelativeMouseMode(activeWindow->native(), true);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
+               event.button.button == SDL_BUTTON_MIDDLE) {
+        panningCamera_ = false;
+        SDL_SetWindowRelativeMouseMode(activeWindow->native(), false);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP &&
                event.button.button == SDL_BUTTON_RIGHT) {
         rotatingCamera_ = false;
@@ -456,6 +465,12 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
             }
             transformChanged_ = true;
         }
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION && panningCamera_) {
+        const glm::vec3 right(std::cos(cameraYaw_), 0.0f, -std::sin(cameraYaw_));
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        const float panSpeed = cameraDistance_ * 0.0025f;
+        cameraTarget_ += right * (-event.motion.xrel * panSpeed);
+        cameraTarget_ += up * (event.motion.yrel * panSpeed);
     } else if (event.type == SDL_EVENT_MOUSE_MOTION && rotatingCamera_) {
         mouseDeltaX_ += event.motion.xrel;
         mouseDeltaY_ += event.motion.yrel;
