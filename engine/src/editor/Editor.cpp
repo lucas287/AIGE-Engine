@@ -787,6 +787,7 @@ void Editor::drawInspector(Scene& scene) {
                            transformMode_ == 1 ? "Rotacionar" : "Escala";
     ImGui::Text("Modo ativo: %s", modeName);
     ImGui::TextDisabled("Setas: X/Z | PageUp/PageDown: Y");
+    ImGui::TextDisabled("F: enquadrar objeto selecionado na camera");
 
     if (transform) {
         ImGui::Separator();
