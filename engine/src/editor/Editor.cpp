@@ -930,6 +930,39 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
 
+    ImGui::Separator();
+    ImGui::Text("Material");
+    const MaterialComponent* currentMaterial = scene.material(selectedEntity_);
+    if (!currentMaterial) {
+        ImGui::TextDisabled("Este objeto ainda nao possui material.");
+        if (ImGui::Button("Adicionar material", ImVec2(-1, 0))) {
+            pushUndo(scene);
+            scene.setMaterial(selectedEntity_, MaterialComponent{});
+            sceneDirty_ = true;
+            statusMessage_ = "Material criado para o objeto.";
+        }
+    } else {
+        MaterialComponent editedMaterial = *currentMaterial;
+        bool materialChanged = false;
+        ImGui::TextDisabled("Propriedades basicas do material");
+        if (ImGui::ColorEdit3("Cor base", glm::value_ptr(editedMaterial.baseColor))) materialChanged = true;
+        if (ImGui::SliderFloat("Rugosidade", &editedMaterial.roughness, 0.04f, 1.0f, "%.2f")) materialChanged = true;
+        if (ImGui::SliderFloat("Metallicidade", &editedMaterial.metallic, 0.0f, 1.0f, "%.2f")) materialChanged = true;
+        if (materialChanged) {
+            pushUndo(scene);
+            if (scene.setMaterial(selectedEntity_, editedMaterial)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Propriedades do material atualizadas.";
+            }
+        }
+        if (ImGui::Button("Remover material", ImVec2(-1, 0))) {
+            pushUndo(scene);
+            scene.removeMaterial(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Material removido do objeto.";
+        }
+    }
+
     ImGui::End();
 }
 
