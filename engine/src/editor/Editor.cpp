@@ -292,6 +292,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
 
     currentProject_ = std::move(created);
     hasProject_ = true;
+    assetsRefreshRequested_ = true;
     scene = std::move(initialScene);
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
@@ -330,6 +331,7 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
 
     currentProject_ = std::move(opened);
     hasProject_ = true;
+    assetsRefreshRequested_ = true;
     scene = std::move(projectScene);
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
