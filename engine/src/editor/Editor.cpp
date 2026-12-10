@@ -971,8 +971,40 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     ImGui::Separator();
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##assetFilter", "Pesquisar assets por nome, tipo ou caminho...",
+                             assetFilter_, sizeof(assetFilter_));
+
+    std::string filter = assetFilter_;
+    std::transform(filter.begin(), filter.end(), filter.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+    std::size_t visibleAssetCount = 0;
+    for (const AssetEntry& asset : assetEntries_) {
+        const std::string relative = asset.relativePath.generic_string();
+        const std::string filename = asset.relativePath.filename().string();
+        const char* type = "Desconhecido";
+        switch (asset.type) {
+            case AssetType::Model: type = "Modelo"; break;
+            case AssetType::Texture: type = "Textura"; break;
+            case AssetType::Audio: type = "Audio"; break;
+            case AssetType::Material: type = "Material"; break;
+            case AssetType::Script: type = "Script"; break;
+            case AssetType::Unknown: break;
+        }
+        std::string searchable = filename + " " + relative + " " + type;
+        std::transform(searchable.begin(), searchable.end(), searchable.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (filter.empty() || searchable.find(filter) != std::string::npos) {
+            ++visibleAssetCount;
+        }
+    }
+
+    ImGui::TextDisabled("%zu de %zu asset(s)", visibleAssetCount, assetEntries_.size());
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
+    } else if (visibleAssetCount == 0) {
+        ImGui::TextDisabled("Nenhum asset corresponde a pesquisa.");
     } else if (ImGui::BeginTable("AssetList", 3,
                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 0))) {
@@ -993,6 +1025,11 @@ void Editor::drawAssetsPanel(Scene& scene) {
                 case AssetType::Script: type = "Script"; break;
                 case AssetType::Unknown: break;
             }
+            std::string searchable = filename + " " + relative + " " + type;
+            std::transform(searchable.begin(), searchable.end(), searchable.begin(),
+                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            if (!filter.empty() && searchable.find(filter) == std::string::npos) continue;
+
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             if (asset.type == AssetType::Model &&
