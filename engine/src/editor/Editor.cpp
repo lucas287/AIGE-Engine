@@ -882,7 +882,8 @@ void Editor::drawAssetsPanel(Scene& scene) {
             }
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            if (asset.type == AssetType::Model) {
+            if (asset.type == AssetType::Model &&
+                asset.relativePath.extension() == ".obj") {
                 const bool selected = selectedAssetPath_ == relative;
                 const std::string selectableLabel = filename + "##asset_" + relative;
                 if (ImGui::Selectable(selectableLabel.c_str(), selected,
