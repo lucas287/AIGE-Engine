@@ -7,6 +7,7 @@
 #include <glm/common.hpp>
 #include <string>
 #include <algorithm>
+#include <iterator>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
