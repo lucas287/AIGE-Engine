@@ -1157,6 +1157,28 @@ void Editor::drawAssetsPanel(Scene& scene) {
                         statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
                     }
                     if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
+                    if (ImGui::MenuItem("Abrir local do arquivo")) {
+                        const std::filesystem::path assetPath = currentProject_.assetsPath() / asset.relativePath;
+                        const std::string directory = assetPath.parent_path().generic_string();
+                        std::string fileUrl = "file:///";
+                        constexpr char hex[] = "0123456789ABCDEF";
+                        for (unsigned char ch : directory) {
+                            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                                (ch >= '0' && ch <= '9') || ch == '/' || ch == ':' ||
+                                ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+                                fileUrl.push_back(static_cast<char>(ch));
+                            } else {
+                                fileUrl.push_back('%');
+                                fileUrl.push_back(hex[ch >> 4]);
+                                fileUrl.push_back(hex[ch & 0x0F]);
+                            }
+                        }
+                        if (!SDL_OpenURL(fileUrl.c_str())) {
+                            statusMessage_ = "Nao foi possivel abrir o local do asset: " + std::string(SDL_GetError());
+                        } else {
+                            statusMessage_ = "Pasta do asset aberta no explorador do sistema.";
+                        }
+                    }
                     ImGui::EndPopup();
                 }
             } else {
