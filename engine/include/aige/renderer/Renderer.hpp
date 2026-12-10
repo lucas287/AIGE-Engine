@@ -2,6 +2,8 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
+#include <vector>
 #include <unordered_map>
 #include <unordered_set>
 #include <SDL3/SDL.h>
@@ -34,6 +36,11 @@ public:
     }
 
 private:
+    struct CpuMesh {
+        std::vector<glm::vec3> positions;
+        std::vector<std::uint32_t> indices;
+    };
+
     struct GpuMesh {
         unsigned int vao{0};
         unsigned int vbo{0};
@@ -47,6 +54,7 @@ private:
 
     std::string assetDirectory_;
     std::unordered_map<std::string, GpuMesh> meshCache_;
+    std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
     std::unordered_set<std::string> failedMeshLoads_;
 
     std::string backendName_{"OpenGL 3.3 Core"};
