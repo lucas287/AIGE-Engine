@@ -54,6 +54,7 @@ private:
     EntityId selectedEntity_{InvalidEntity};
     char hierarchyFilter_[128]{};
     bool focusHierarchyFilter_{false};
+    bool focusSelectedName_{false};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
     std::string currentScenePath_;
