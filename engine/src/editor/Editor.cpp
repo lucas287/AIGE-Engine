@@ -582,11 +582,40 @@ void Editor::drawMenuBar(Scene& scene) {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Ajuda")) {
+            if (ImGui::MenuItem("Atalhos do teclado")) {
+                ImGui::OpenPopup("Atalhos do teclado");
+            }
+            ImGui::Separator();
             ImGui::MenuItem("Documentacao", nullptr, false, false);
             ImGui::MenuItem("Sobre a AIGE", nullptr, false, false);
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
+    }
+
+    if (ImGui::BeginPopupModal("Atalhos do teclado", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Arquivo e edicao");
+        ImGui::BulletText("Ctrl+S  - Salvar cena");
+        ImGui::BulletText("Ctrl+O  - Abrir cena");
+        ImGui::BulletText("Ctrl+Z  - Desfazer");
+        ImGui::BulletText("Ctrl+Y  - Refazer");
+        ImGui::BulletText("Ctrl+D  - Duplicar objeto selecionado");
+        ImGui::Separator();
+        ImGui::TextUnformatted("Hierarquia e objetos");
+        ImGui::BulletText("Ctrl+F  - Focar pesquisa da Hierarquia");
+        ImGui::BulletText("Setas para cima/baixo  - Navegar pelos objetos");
+        ImGui::BulletText("F2  - Renomear objeto selecionado");
+        ImGui::BulletText("Delete  - Excluir objeto selecionado");
+        ImGui::Separator();
+        ImGui::TextUnformatted("Transformacao e Assets");
+        ImGui::BulletText("Ctrl+1  - Mover");
+        ImGui::BulletText("Ctrl+2  - Rotacionar");
+        ImGui::BulletText("Ctrl+3  - Escalar");
+        ImGui::BulletText("Setas e Page Up/Down  - Ajustar transformacao");
+        ImGui::BulletText("F5  - Atualizar lista de Assets");
+        ImGui::Separator();
+        if (ImGui::Button("Fechar")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
 }
 
