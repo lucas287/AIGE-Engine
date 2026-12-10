@@ -768,6 +768,24 @@ void Editor::drawInspector(Scene& scene) {
     if (transform) {
         ImGui::Separator();
         ImGui::Text("Transform");
+
+        if (ImGui::Button("Redefinir transformacao")) {
+            const Transform defaults{};
+            const Transform& current = transform->value;
+            const bool changed =
+                current.position != defaults.position ||
+                current.rotationEuler != defaults.rotationEuler ||
+                current.scale != defaults.scale;
+            if (changed) {
+                pushUndo(scene, selectedEntity_, current);
+                transform->value = defaults;
+                sceneDirty_ = true;
+                statusMessage_ = "Transformacao redefinida.";
+            }
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("Posicao 0 | Rotacao 0 | Escala 1");
+
         const Transform previousPosition = transform->value;
         ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position), 0.05f);
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
