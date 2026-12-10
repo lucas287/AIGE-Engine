@@ -6,6 +6,8 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/common.hpp>
 #include <string>
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <utility>
@@ -723,12 +725,24 @@ void Editor::drawHierarchy(Scene& scene) {
     if (!canDeleteSelection) ImGui::EndDisabled();
 
     ImGui::Separator();
-    ImGui::Text("Objetos: %zu", scene.entities().size());
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##hierarchy_filter", "Filtrar objetos...", hierarchyFilter_, sizeof(hierarchyFilter_));
+
+    std::string filter = hierarchyFilter_;
+    std::transform(filter.begin(), filter.end(), filter.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    std::size_t visibleCount = 0;
 
     for (const EntityId id : scene.entities()) {
         const NameComponent* entityName = scene.name(id);
         if (!entityName) continue;
 
+        std::string searchableName = entityName->value;
+        std::transform(searchableName.begin(), searchableName.end(), searchableName.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (!filter.empty() && searchableName.find(filter) == std::string::npos) continue;
+
+        ++visibleCount;
         ImGui::PushID(static_cast<int>(id));
         const bool selected = selectedEntity_ == id;
         if (ImGui::Selectable(entityName->value.c_str(), selected)) {
@@ -736,6 +750,8 @@ void Editor::drawHierarchy(Scene& scene) {
         }
         ImGui::PopID();
     }
+
+    ImGui::TextDisabled("Exibindo %zu de %zu objetos", visibleCount, scene.entities().size());
 
     if (!scene.exists(selectedEntity_)) {
         selectedEntity_ = InvalidEntity;
