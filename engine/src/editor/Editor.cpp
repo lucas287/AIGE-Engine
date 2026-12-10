@@ -945,11 +945,15 @@ void Editor::drawInspector(Scene& scene) {
         MaterialComponent editedMaterial = *currentMaterial;
         bool materialChanged = false;
         ImGui::TextDisabled("Propriedades basicas do material");
-        if (ImGui::ColorEdit3("Cor base", glm::value_ptr(editedMaterial.baseColor))) materialChanged = true;
-        if (ImGui::SliderFloat("Rugosidade", &editedMaterial.roughness, 0.04f, 1.0f, "%.2f")) materialChanged = true;
-        if (ImGui::SliderFloat("Metallicidade", &editedMaterial.metallic, 0.0f, 1.0f, "%.2f")) materialChanged = true;
+        const bool colorChanged = ImGui::ColorEdit3("Cor base", glm::value_ptr(editedMaterial.baseColor));
+        const bool colorActivated = ImGui::IsItemActivated();
+        const bool roughnessChanged = ImGui::SliderFloat("Rugosidade", &editedMaterial.roughness, 0.04f, 1.0f, "%.2f");
+        const bool roughnessActivated = ImGui::IsItemActivated();
+        const bool metallicChanged = ImGui::SliderFloat("Metallicidade", &editedMaterial.metallic, 0.0f, 1.0f, "%.2f");
+        const bool metallicActivated = ImGui::IsItemActivated();
+        materialChanged = colorChanged || roughnessChanged || metallicChanged;
         if (materialChanged) {
-            pushUndo(scene);
+            if (colorActivated || roughnessActivated || metallicActivated) pushUndo(scene);
             if (scene.setMaterial(selectedEntity_, editedMaterial)) {
                 sceneDirty_ = true;
                 statusMessage_ = "Propriedades do material atualizadas.";
