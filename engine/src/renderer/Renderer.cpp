@@ -353,20 +353,31 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
                 const TransformComponent* transform = scene.transform(id);
                 if (!entityName || !transform || entityName->value == "Main Camera") continue;
 
+                glm::vec3 boundsMin(-1.0f);
+                glm::vec3 boundsMax(1.0f);
+                if (const MeshComponent* mesh = scene.mesh(id)) {
+                    GpuMesh importedMesh;
+                    if (loadMesh(mesh->assetId, importedMesh)) {
+                        boundsMin = importedMesh.boundsMin;
+                        boundsMax = importedMesh.boundsMax;
+                    }
+                }
+
                 const glm::mat4 inverseModel = glm::inverse(transform->value.matrix());
                 const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0f));
-                const glm::vec3 localDirection = glm::normalize(
-                    glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0f))
-                );
+                // Keep the transformed direction unnormalized so t remains a world-ray distance.
+                const glm::vec3 localDirection =
+                    glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0f));
                 float tMin = 0.0f;
                 float tMax = std::numeric_limits<float>::max();
                 bool hit = true;
                 for (int axis = 0; axis < 3; ++axis) {
                     if (std::abs(localDirection[axis]) < 0.00001f) {
-                        if (localOrigin[axis] < -1.0f || localOrigin[axis] > 1.0f) hit = false;
+                        if (localOrigin[axis] < boundsMin[axis] ||
+                            localOrigin[axis] > boundsMax[axis]) hit = false;
                     } else {
-                        float t1 = (-1.0f - localOrigin[axis]) / localDirection[axis];
-                        float t2 = ( 1.0f - localOrigin[axis]) / localDirection[axis];
+                        float t1 = (boundsMin[axis] - localOrigin[axis]) / localDirection[axis];
+                        float t2 = (boundsMax[axis] - localOrigin[axis]) / localDirection[axis];
                         if (t1 > t2) std::swap(t1, t2);
                         tMin = glm::max(tMin, t1);
                         tMax = glm::min(tMax, t2);
@@ -507,6 +518,21 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
 
     GpuMesh gpu;
     gpu.indexCount = static_cast<int>(data.indices.size());
+    gpu.boundsMin = glm::vec3(
+        std::numeric_limits<float>::max(),
+        std::numeric_limits<float>::max(),
+        std::numeric_limits<float>::max()
+    );
+    gpu.boundsMax = glm::vec3(
+        std::numeric_limits<float>::lowest(),
+        std::numeric_limits<float>::lowest(),
+        std::numeric_limits<float>::lowest()
+    );
+    for (std::size_t i = 0; i + 2 < data.positions.size(); i += 3) {
+        const glm::vec3 position(data.positions[i], data.positions[i + 1], data.positions[i + 2]);
+        gpu.boundsMin = glm::min(gpu.boundsMin, position);
+        gpu.boundsMax = glm::max(gpu.boundsMax, position);
+    }
     glGenVertexArrays(1, &gpu.vao);
     glGenBuffers(1, &gpu.vbo);
     glGenBuffers(1, &gpu.ebo);
