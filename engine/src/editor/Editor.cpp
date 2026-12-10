@@ -803,7 +803,7 @@ void Editor::drawConsole() {
     ImGui::End();
 }
 
-void Editor::drawAssetsPanel() {
+void Editor::drawAssetsPanel(Scene& scene) {
     ImGui::SetNextWindowPos(ImVec2(260, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(700, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Assets");
@@ -831,6 +831,33 @@ void Editor::drawAssetsPanel() {
     }
 
     ImGui::Separator();
+    if (selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
+        const NameComponent* selectedName = scene.name(selectedEntity_);
+        ImGui::Text("Objeto selecionado: %s", selectedName ? selectedName->value.c_str() : "Entidade");
+        if (ImGui::Button("Aplicar modelo ao objeto") && !selectedAssetPath_.empty()) {
+            pushUndo(scene);
+            if (scene.setMesh(selectedEntity_, selectedAssetPath_)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Modelo aplicado: " + selectedAssetPath_;
+            } else {
+                statusMessage_ = "Nao foi possivel atribuir o modelo selecionado.";
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Remover modelo")) {
+            pushUndo(scene);
+            if (scene.setMesh(selectedEntity_, "")) {
+                sceneDirty_ = true;
+                statusMessage_ = "Modelo removido do objeto.";
+                selectedAssetPath_.clear();
+            }
+        }
+        if (selectedAssetPath_.empty()) ImGui::TextDisabled("Selecione um modelo OBJ na lista.");
+    } else {
+        ImGui::TextDisabled("Selecione um objeto na Hierarquia para atribuir um modelo.");
+    }
+
+    ImGui::Separator();
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
     } else if (ImGui::BeginTable("AssetList", 3,
@@ -855,7 +882,16 @@ void Editor::drawAssetsPanel() {
             }
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(filename.c_str());
+            if (asset.type == AssetType::Model) {
+                const bool selected = selectedAssetPath_ == relative;
+                const std::string selectableLabel = filename + "##asset_" + relative;
+                if (ImGui::Selectable(selectableLabel.c_str(), selected,
+                                      ImGuiSelectableFlags_SpanAllColumns)) {
+                    selectedAssetPath_ = relative;
+                }
+            } else {
+                ImGui::TextUnformatted(filename.c_str());
+            }
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(type);
             ImGui::TableNextColumn();
@@ -919,7 +955,7 @@ void Editor::render(Scene& scene) {
 
     drawHierarchy(scene);
     drawInspector(scene);
-    drawAssetsPanel();
+    drawAssetsPanel(scene);
     drawConsole();
 
     ImGui::Render();
