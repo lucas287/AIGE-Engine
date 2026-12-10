@@ -1058,6 +1058,28 @@ void Editor::drawAssetsPanel(Scene& scene) {
         }
         ImGui::EndTable();
     }
+
+    if (!selectedAssetPath_.empty()) {
+        const std::filesystem::path selectedPath = currentProject_.assetsPath() / selectedAssetPath_;
+        std::error_code fileError;
+        const std::uintmax_t fileSize = std::filesystem::file_size(selectedPath, fileError);
+
+        ImGui::Separator();
+        ImGui::Text("Detalhes do modelo selecionado");
+        ImGui::TextWrapped("Caminho: %s", selectedAssetPath_.c_str());
+        if (!fileError) {
+            if (fileSize >= 1024ull * 1024ull) {
+                ImGui::Text("Tamanho: %.2f MB", static_cast<double>(fileSize) / (1024.0 * 1024.0));
+            } else if (fileSize >= 1024ull) {
+                ImGui::Text("Tamanho: %.2f KB", static_cast<double>(fileSize) / 1024.0);
+            } else {
+                ImGui::Text("Tamanho: %llu bytes", static_cast<unsigned long long>(fileSize));
+            }
+        } else {
+            ImGui::TextDisabled("Tamanho indisponivel para este arquivo.");
+        }
+    }
+
     ImGui::End();
 }
 
