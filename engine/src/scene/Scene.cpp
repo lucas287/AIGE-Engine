@@ -207,8 +207,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 4 persists optional mesh paths and material properties.
-        file << "AIGE_SCENE 4\n";
+        // Version 5 adds an optional texture path to material data.
+        file << "AIGE_SCENE 5\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -232,7 +232,8 @@ bool Scene::saveToFile(const std::string& path) const {
             if (const MaterialComponent* value = material(id)) {
                 if (!validMaterial(*value)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
                 file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
-                     << ' ' << value->roughness << ' ' << value->metallic << ' ' << std::quoted(value->texturePath);\n                file << ' ' << std::quoted(value->texturePath);
+                     << ' ' << value->roughness << ' ' << value->metallic
+                     << ' ' << std::quoted(value->texturePath);
             } else {
                 file << " 0";
             }
@@ -330,7 +331,8 @@ bool Scene::loadFromFile(const std::string& path) {
         if (version >= 4 && (!(file >> hasMaterial) || (hasMaterial != 0 && hasMaterial != 1))) return false;
         if (version >= 4 && hasMaterial == 1 &&
             !(file >> materialValue.baseColor.r >> materialValue.baseColor.g >> materialValue.baseColor.b
-                   >> materialValue.roughness >> materialValue.metallic)) return false;\n        if (version >= 5 && hasMaterial == 1 && !(file >> std::quoted(materialValue.texturePath))) return false;
+                   >> materialValue.roughness >> materialValue.metallic)) return false;
+        if (version >= 5 && hasMaterial == 1 && !(file >> std::quoted(materialValue.texturePath))) return false;
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
