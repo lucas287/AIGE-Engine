@@ -66,11 +66,11 @@ int main() {
     aige::MaterialComponent playerMaterial;
     playerMaterial.baseColor = {0.2f, 0.4f, 0.8f};
     playerMaterial.roughness = 0.25f;
-    playerMaterial.metallic = 0.7f;
+    playerMaterial.metallic = 0.7f;\n    playerMaterial.texturePath = "Textures/hero_diffuse.png";
     check(scene.setMaterial(player, playerMaterial), "assign valid material properties");
     aige::MaterialComponent invalidMaterial;
     invalidMaterial.baseColor = {2.0f, 0.0f, 0.0f};
-    check(!scene.setMaterial(player, invalidMaterial), "reject out-of-range material color");
+    check(!scene.setMaterial(player, invalidMaterial), "reject out-of-range material color");\n    aige::MaterialComponent invalidTextureMaterial = playerMaterial;\n    invalidTextureMaterial.texturePath = "../outside.png";\n    check(!scene.setMaterial(player, invalidTextureMaterial), "reject material texture path traversal");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -82,14 +82,14 @@ int main() {
     check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
     check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
-          near(scene.material(player)->metallic, 0.7f), "snapshot restores material component");
+          near(scene.material(player)->metallic, 0.7f) &&\n          scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
-    check(loaded.loadFromFile(sceneFile.string()), "load saved version 4 scene");
+    check(loaded.loadFromFile(sceneFile.string()), "load saved version 5 scene");
     check(loaded.exists(player), "version 3 load preserves entity ID");
     check(loaded.name(player) && loaded.name(player)->value == "Hero", "version 3 load preserves entity name");
     const auto* loadedTransform = loaded.transform(player);
