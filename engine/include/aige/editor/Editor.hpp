@@ -2,6 +2,7 @@
 
 #include "aige/platform/Window.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/project/Project.hpp"
 #include <mutex>
 #include <memory>
 #include <string>
@@ -27,7 +28,8 @@ private:
     enum class DialogAction {
         None,
         OpenScene,
-        SaveScene
+        SaveScene,
+        OpenProject
     };
 
     struct DialogState {
@@ -46,6 +48,12 @@ private:
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
     std::string statusMessage_{"AIGE Engine iniciada."};
     std::string currentScenePath_;
+    Project currentProject_;
+    bool hasProject_{false};
+    bool createProjectPopupRequested_{false};
+    char newProjectName_[128]{"Meu Jogo"};
+    char newProjectLocation_[512]{"C:/AIGEProjects"};
+    bool pendingOpenIsProject_{false};
     bool sceneDirty_{false};
     bool confirmOpenDiscard_{false};
     bool closeConfirmationOpen_{false};
@@ -63,6 +71,9 @@ private:
     );
     void requestOpenSceneDialog();
     void requestSaveSceneDialog();
+    void requestOpenProjectDialog();
+    bool createProjectFromForm(Scene& scene);
+    bool openProjectFromPath(Scene& scene, const std::string& path);
     void processFileDialogResult(Scene& scene);
     bool saveSceneToPath(Scene& scene, const std::string& path);
     bool loadSceneFromPath(Scene& scene, const std::string& path);
@@ -73,6 +84,7 @@ private:
     void redo(Scene& scene);
 
     void drawMenuBar(Scene& scene);
+    void drawProjectDialog(Scene& scene);
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
