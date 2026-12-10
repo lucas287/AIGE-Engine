@@ -42,13 +42,69 @@ AssetType AssetRegistry::classify(const std::filesystem::path& path) {
 }
 
 bool AssetRegistry::isSupported(const std::filesystem::path& path) {
-    const std::string extension = lowerExtension(path);
-    return extension == ".obj" || extension == ".gltf" || extension == ".glb" ||
-        extension == ".fbx" || extension == ".png" || extension == ".jpg" ||
-        extension == ".jpeg" || extension == ".tga" || extension == ".bmp" ||
-        extension == ".hdr" || extension == ".wav" || extension == ".ogg" ||
-        extension == ".mp3" || extension == ".flac" ||
-        extension == ".aigematerial" || extension == ".mat" || extension == ".lua";
+    return classify(path) != AssetType::Unknown;
+}
+
+bool AssetRegistry::importFile(
+    const std::filesystem::path& sourceFile,
+    const std::filesystem::path& assetsDirectory,
+    std::filesystem::path& outputRelativePath,
+    std::string* error
+) {
+    std::error_code ec;
+    if (sourceFile.empty() || !std::filesystem::is_regular_file(
+            std::filesystem::symlink_status(sourceFile, ec)) || ec) {
+        setError(error, "Source asset does not exist or is not a regular file.");
+        return false;
+    }
+
+    if (!isSupported(sourceFile)) {
+        setError(error, "Unsupported asset file extension.");
+        return false;
+    }
+
+    if (assetsDirectory.empty()) {
+        setError(error, "Assets directory path is empty.");
+        return false;
+    }
+
+    std::filesystem::create_directories(assetsDirectory, ec);
+    if (ec) {
+        setError(error, "Could not create Assets directory: " + ec.message());
+        return false;
+    }
+
+    const auto filename = sourceFile.filename();
+    const auto stem = filename.stem().string();
+    const auto extension = filename.extension().string();
+    std::filesystem::path destination = assetsDirectory / filename;
+
+    for (unsigned int suffix = 1; std::filesystem::exists(destination, ec); ++suffix) {
+        if (ec) {
+            setError(error, "Could not inspect destination file: " + ec.message());
+            return false;
+        }
+        destination = assetsDirectory /
+            (stem + "_" + std::to_string(suffix) + extension);
+        if (suffix == 100000) {
+            setError(error, "Could not find an available destination filename.");
+            return false;
+        }
+    }
+    if (ec) {
+        setError(error, "Could not inspect destination file: " + ec.message());
+        return false;
+    }
+
+    std::filesystem::copy_file(sourceFile, destination,
+        std::filesystem::copy_options::none, ec);
+    if (ec) {
+        setError(error, "Could not import asset: " + ec.message());
+        return false;
+    }
+
+    outputRelativePath = destination.filename();
+    return true;
 }
 
 bool AssetRegistry::scan(
