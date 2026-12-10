@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <limits>
 
 namespace aige {
 
@@ -36,6 +37,33 @@ bool intersectRayTriangle(
 
     distance = t;
     return true;
+}
+
+bool intersectRayMesh(
+    const glm::vec3& origin,
+    const glm::vec3& direction,
+    const std::vector<glm::vec3>& positions,
+    const std::vector<std::uint32_t>& indices,
+    float& distance
+) {
+    float closest = std::numeric_limits<float>::max();
+    bool found = false;
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const std::uint32_t ia = indices[i];
+        const std::uint32_t ib = indices[i + 1];
+        const std::uint32_t ic = indices[i + 2];
+        if (ia >= positions.size() || ib >= positions.size() || ic >= positions.size()) continue;
+
+        float candidate = 0.0f;
+        if (intersectRayTriangle(origin, direction,
+                                 positions[ia], positions[ib], positions[ic], candidate) &&
+            candidate < closest) {
+            closest = candidate;
+            found = true;
+        }
+    }
+    if (found) distance = closest;
+    return found;
 }
 
 } // namespace aige
