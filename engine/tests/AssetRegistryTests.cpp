@@ -12,14 +12,14 @@ int failures = 0;
 void expect(bool condition, const char* message) {
     if (!condition) {
         ++failures;
-        std::cerr << "[FAIL] " << message << '\n';
+        std::cerr << "[FAIL] " << message << '\\n';
     }
 }
 
-void touch(const std::filesystem::path& path) {
+void touch(const std::filesystem::path& path, const std::string& content = "test") {
     std::filesystem::create_directories(path.parent_path());
     std::ofstream file(path, std::ios::binary);
-    file << "test";
+    file << content;
 }
 }
 
@@ -60,8 +60,44 @@ int main() {
     expect(assets.size() == previousSize,
            "failed scan does not replace the previous registry result");
 
+    const auto importSource = root / "External" / "character.glb";
+    touch(importSource, "model-data");
+    std::filesystem::path importedPath;
+    expect(aige::AssetRegistry::importFile(importSource, root / "Assets",
+           importedPath, &error), "supported file imports successfully");
+    expect(importedPath == "character.glb", "import returns a relative file name");
+    expect(std::filesystem::exists(root / "Assets" / importedPath),
+           "imported file exists in Assets");
+    expect(std::filesystem::file_size(root / "Assets" / importedPath) == 10,
+           "imported file contents are preserved");
+
+    const auto collisionSource = root / "External" / "character-copy.glb";
+    touch(collisionSource, "second");
+    std::filesystem::path collisionPath;
+    expect(aige::AssetRegistry::importFile(collisionSource, root / "Assets",
+           collisionPath, &error), "file with same base name can be imported");
+    expect(collisionPath == "character-copy.glb",
+           "different names remain unchanged");
+
+    const auto duplicateSource = root / "External" / "character.glb";
+    std::filesystem::path duplicatePath;
+    expect(aige::AssetRegistry::importFile(duplicateSource, root / "Assets",
+           duplicatePath, &error), "duplicate filename imports with a safe suffix");
+    expect(duplicatePath == "character_1.glb",
+           "existing asset is not overwritten and gets a unique suffix");
+    expect(std::filesystem::file_size(root / "Assets" / "character.glb") == 10,
+           "original asset remains unchanged");
+
+    std::filesystem::path rejectedPath;
+    expect(!aige::AssetRegistry::importFile(root / "Assets" / "Notes" / "readme.txt",
+           root / "Assets", rejectedPath, &error),
+           "unsupported file import is rejected");
+    expect(!aige::AssetRegistry::importFile(root / "External" / "missing.obj",
+           root / "Assets", rejectedPath, &error),
+           "missing source file is rejected");
+
     std::filesystem::remove_all(root, ec);
     if (failures != 0) return 1;
-    std::cout << "All asset registry tests passed.\n";
+    std::cout << "All asset registry tests passed.\\n";
     return 0;
 }
