@@ -12,7 +12,7 @@ int failures = 0;
 void expect(bool condition, const char* message) {
     if (!condition) {
         ++failures;
-        std::cerr << "[FAIL] " << message << '\\n';
+        std::cerr << "[FAIL] " << message << '\n';
     }
 }
 
@@ -98,6 +98,6 @@ int main() {
 
     std::filesystem::remove_all(root, ec);
     if (failures != 0) return 1;
-    std::cout << "All asset registry tests passed.\\n";
+    std::cout << "All asset registry tests passed.\n";
     return 0;
 }
