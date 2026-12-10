@@ -171,6 +171,31 @@ void Editor::requestSaveSceneDialog() {
     statusMessage_ = "Escolha onde salvar a cena.";
 }
 
+void Editor::requestImportAssetDialog() {
+    static const SDL_DialogFileFilter filters[] = {
+        {"Arquivos suportados pela AIGE", "obj;gltf;glb;fbx;png;jpg;jpeg;tga;bmp;hdr;wav;ogg;mp3;flac;aigematerial;mat;lua"}
+    };
+
+    const auto state = dialogState_;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->action != DialogAction::None && !state->ready) {
+            statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
+            return;
+        }
+        state->action = DialogAction::ImportAsset;
+        state->ready = false;
+        state->failed = false;
+        state->path.clear();
+        state->error.clear();
+    }
+
+    SDL_ShowOpenFileDialog(onFileDialogResult,
+        new std::shared_ptr<DialogState>(state), nativeWindow_,
+        filters, 1, nullptr, false);
+    statusMessage_ = "Selecione um arquivo para importar para Assets.";
+}
+
 void Editor::processFileDialogResult(Scene& scene) {
     const auto state = dialogState_;
     DialogAction action = DialogAction::None;
@@ -201,6 +226,22 @@ void Editor::processFileDialogResult(Scene& scene) {
     if (path.empty()) {
         if (action == DialogAction::SaveScene && closeAfterSave_) closeAfterSave_ = false;
         statusMessage_ = "Operacao cancelada.";
+        return;
+    }
+
+    if (action == DialogAction::ImportAsset) {
+        if (!hasProject_) {
+            statusMessage_ = "Abra um projeto antes de importar assets.";
+            return;
+        }
+        std::filesystem::path importedRelativePath;
+        std::string importError;
+        if (AssetRegistry::importFile(path, currentProject_.assetsPath(), importedRelativePath, &importError)) {
+            assetsRefreshRequested_ = true;
+            statusMessage_ = "Asset importado: " + importedRelativePath.generic_string();
+        } else {
+            statusMessage_ = "Falha ao importar asset: " + importError;
+        }
         return;
     }
 
@@ -760,6 +801,69 @@ void Editor::drawConsole() {
     ImGui::End();
 }
 
+void Editor::drawAssetsPanel() {
+    ImGui::SetNextWindowPos(ImVec2(260, 60), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(700, 420), ImGuiCond_FirstUseEver);
+    ImGui::Begin("Assets");
+
+    if (!hasProject_) {
+        ImGui::TextDisabled("Abra ou crie um projeto para visualizar seus assets.");
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::Button("Importar asset")) requestImportAssetDialog();
+    ImGui::SameLine();
+    if (ImGui::Button("Atualizar lista")) assetsRefreshRequested_ = true;
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu arquivo(s)", assetEntries_.size());
+
+    if (assetsRefreshRequested_) {
+        std::string scanError;
+        if (AssetRegistry::scan(currentProject_.assetsPath(), assetEntries_, &scanError)) {
+            assetsRefreshRequested_ = false;
+        } else {
+            statusMessage_ = "Falha ao atualizar Assets: " + scanError;
+            assetsRefreshRequested_ = false;
+        }
+    }
+
+    ImGui::Separator();
+    if (assetEntries_.empty()) {
+        ImGui::TextDisabled("Nenhum asset suportado encontrado.");
+    } else if (ImGui::BeginTable("AssetList", 3,
+               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+               ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 0))) {
+        ImGui::TableSetupColumn("Nome");
+        ImGui::TableSetupColumn("Tipo", ImGuiTableColumnFlags_WidthFixed, 100.0f);
+        ImGui::TableSetupColumn("Caminho");
+        ImGui::TableHeadersRow();
+
+        for (const AssetEntry& asset : assetEntries_) {
+            const std::string relative = asset.relativePath.generic_string();
+            const std::string filename = asset.relativePath.filename().string();
+            const char* type = "Desconhecido";
+            switch (asset.type) {
+                case AssetType::Model: type = "Modelo"; break;
+                case AssetType::Texture: type = "Textura"; break;
+                case AssetType::Audio: type = "Audio"; break;
+                case AssetType::Material: type = "Material"; break;
+                case AssetType::Script: type = "Script"; break;
+                case AssetType::Unknown: break;
+            }
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(filename.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(type);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(relative.c_str());
+        }
+        ImGui::EndTable();
+    }
+    ImGui::End();
+}
+
 void Editor::render(Scene& scene) {
     if (!initialized_) return;
 
@@ -813,6 +917,7 @@ void Editor::render(Scene& scene) {
 
     drawHierarchy(scene);
     drawInspector(scene);
+    drawAssetsPanel();
     drawConsole();
 
     ImGui::Render();
