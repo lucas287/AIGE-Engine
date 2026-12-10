@@ -394,28 +394,12 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
                 if (hit && tMax >= 0.0f && tMin < closestDistance && cpuMesh) {
                     // The AABB is only a broad-phase test. Confirm the click hits
                     // an actual imported triangle before selecting this entity.
-                    hit = false;
-                    float closestTriangle = std::numeric_limits<float>::max();
-                    for (std::size_t i = 0; i + 2 < cpuMesh->indices.size(); i += 3) {
-                        const std::uint32_t ia = cpuMesh->indices[i];
-                        const std::uint32_t ib = cpuMesh->indices[i + 1];
-                        const std::uint32_t ic = cpuMesh->indices[i + 2];
-                        if (ia >= cpuMesh->positions.size() ||
-                            ib >= cpuMesh->positions.size() ||
-                            ic >= cpuMesh->positions.size()) continue;
-                        float triangleDistance = 0.0f;
-                        if (intersectRayTriangle(
-                                localOrigin, localDirection,
-                                cpuMesh->positions[ia],
-                                cpuMesh->positions[ib],
-                                cpuMesh->positions[ic],
-                                triangleDistance) &&
-                            triangleDistance < closestTriangle) {
-                            closestTriangle = triangleDistance;
-                            hit = true;
-                        }
-                    }
-                    if (hit) tMin = closestTriangle;
+                    float triangleDistance = 0.0f;
+                    hit = intersectRayMesh(
+                        localOrigin, localDirection,
+                        cpuMesh->positions, cpuMesh->indices, triangleDistance
+                    );
+                    if (hit) tMin = triangleDistance;
                 }
                 if (hit && tMax >= 0.0f && tMin < closestDistance) {
                     closestDistance = tMin;
