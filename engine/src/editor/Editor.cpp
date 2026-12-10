@@ -1155,10 +1155,15 @@ void Editor::drawAssetsPanel(Scene& scene) {
                 ImGui::TextUnformatted(filename.c_str());
             }
             if (ImGui::BeginPopupContextItem(("AssetContext_" + relative).c_str())) {
-                if (ImGui::MenuItem("Copiar caminho")) {
+                if (ImGui::MenuItem("Copiar caminho completo")) {
                     const std::string absolutePath = (currentProject_.assetsPath() / asset.relativePath).string();
                     ImGui::SetClipboardText(absolutePath.c_str());
-                    statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
+                    statusMessage_ = "Caminho completo do asset copiado para a area de transferencia.";
+                }
+                if (ImGui::MenuItem("Copiar caminho relativo")) {
+                    const std::string relativePath = asset.relativePath.generic_string();
+                    ImGui::SetClipboardText(relativePath.c_str());
+                    statusMessage_ = "Caminho relativo do asset copiado para a area de transferencia.";
                 }
                 if (isSelectableModel) {
                     if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
