@@ -786,21 +786,29 @@ void Editor::drawInspector(Scene& scene) {
         ImGui::SameLine();
         ImGui::TextDisabled("Posicao 0 | Rotacao 0 | Escala 1");
 
+        constexpr float maxPosition = 1000000.0f;
+        constexpr float maxRotationDegrees = 360000.0f;
+        constexpr float minScale = 0.01f;
+        constexpr float maxScale = 100.0f;
+
         const Transform previousPosition = transform->value;
-        ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position), 0.05f);
+        ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position),
+                          0.05f, -maxPosition, maxPosition, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
 
         const Transform previousRotation = transform->value;
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
-        if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees), 0.5f)) {
+        if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees),
+                              0.5f, -maxRotationDegrees, maxRotationDegrees, "%.2f")) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousRotation);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
 
         const Transform previousScale = transform->value;
-        ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale), 0.05f, 0.01f, 100.0f);
+        ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale),
+                          0.05f, minScale, maxScale, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
@@ -943,25 +951,48 @@ void Editor::render(Scene& scene) {
                 ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageDown, false);
-            if (transformKeyPressed) { pushUndo(scene); sceneDirty_ = true; }
-            constexpr float moveStep = 0.1f;
-            constexpr float rotateStep = 0.08726646f;
-            constexpr float scaleStep = 0.1f;
-            const float step = transformMode_ == 0 ? moveStep :
-                               transformMode_ == 1 ? rotateStep : scaleStep;
-            glm::vec3* target = transformMode_ == 0 ? &selectedTransform->value.position :
-                                transformMode_ == 1 ? &selectedTransform->value.rotationEuler :
-                                                     &selectedTransform->value.scale;
-            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) (*target).x -= step;
-            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) (*target).x += step;
-            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) (*target).z -= step;
-            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) (*target).z += step;
-            if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) (*target).y += step;
-            if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) (*target).y -= step;
-            if (transformMode_ == 2) {
-                selectedTransform->value.scale = glm::max(
-                    selectedTransform->value.scale, glm::vec3(0.01f)
-                );
+            if (transformKeyPressed) {
+                const Transform previous = selectedTransform->value;
+                constexpr float maxPosition = 1000000.0f;
+                constexpr float maxRotation = glm::radians(360000.0f);
+                constexpr float minScale = 0.01f;
+                constexpr float maxScale = 100.0f;
+                constexpr float moveStep = 0.1f;
+                constexpr float rotateStep = 0.08726646f;
+                constexpr float scaleStep = 0.1f;
+                const float step = transformMode_ == 0 ? moveStep :
+                                   transformMode_ == 1 ? rotateStep : scaleStep;
+                glm::vec3* target = transformMode_ == 0 ? &selectedTransform->value.position :
+                                    transformMode_ == 1 ? &selectedTransform->value.rotationEuler :
+                                                         &selectedTransform->value.scale;
+                if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) (*target).x -= step;
+                if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) (*target).x += step;
+                if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) (*target).z -= step;
+                if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) (*target).z += step;
+                if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) (*target).y += step;
+                if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) (*target).y -= step;
+
+                if (transformMode_ == 0) {
+                    selectedTransform->value.position = glm::clamp(
+                        selectedTransform->value.position,
+                        glm::vec3(-maxPosition), glm::vec3(maxPosition));
+                } else if (transformMode_ == 1) {
+                    selectedTransform->value.rotationEuler = glm::clamp(
+                        selectedTransform->value.rotationEuler,
+                        glm::vec3(-maxRotation), glm::vec3(maxRotation));
+                } else {
+                    selectedTransform->value.scale = glm::clamp(
+                        selectedTransform->value.scale,
+                        glm::vec3(minScale), glm::vec3(maxScale));
+                }
+
+                const Transform& current = selectedTransform->value;
+                if (current.position != previous.position ||
+                    current.rotationEuler != previous.rotationEuler ||
+                    current.scale != previous.scale) {
+                    pushUndo(scene, selectedEntity_, previous);
+                    sceneDirty_ = true;
+                }
             }
         }
     }
