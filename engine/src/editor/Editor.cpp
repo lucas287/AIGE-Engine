@@ -10,6 +10,7 @@
 #include <iterator>
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <filesystem>
 #include <utility>
 #include <SDL3/SDL_dialog.h>
