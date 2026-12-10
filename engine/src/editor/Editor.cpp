@@ -961,6 +961,30 @@ void Editor::drawInspector(Scene& scene) {
             materialChanged = true;
             pushUndo(scene);
         }
+        ImGui::Separator();
+        ImGui::TextDisabled("Predefinicoes rapidas");
+        const auto applyMaterialPreset = [&](const glm::vec3& color, float roughness, float metallic) {
+            pushUndo(scene);
+            editedMaterial.baseColor = color;
+            editedMaterial.roughness = roughness;
+            editedMaterial.metallic = metallic;
+            materialChanged = true;
+        };
+        if (ImGui::Button("Metal", ImVec2(105, 0))) {
+            applyMaterialPreset(glm::vec3(0.62f, 0.66f, 0.72f), 0.24f, 0.92f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Madeira", ImVec2(105, 0))) {
+            applyMaterialPreset(glm::vec3(0.42f, 0.22f, 0.10f), 0.82f, 0.0f);
+        }
+        if (ImGui::Button("Plastico", ImVec2(105, 0))) {
+            applyMaterialPreset(glm::vec3(0.12f, 0.32f, 0.78f), 0.28f, 0.0f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Pedra", ImVec2(105, 0))) {
+            applyMaterialPreset(glm::vec3(0.48f, 0.49f, 0.50f), 0.94f, 0.0f);
+        }
+        ImGui::Separator();
         const bool colorChanged = ImGui::ColorEdit3("Cor base", glm::value_ptr(editedMaterial.baseColor));
         const bool colorActivated = ImGui::IsItemActivated();
         const bool roughnessChanged = ImGui::SliderFloat("Rugosidade", &editedMaterial.roughness, 0.04f, 1.0f, "%.2f");
