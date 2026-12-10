@@ -732,6 +732,10 @@ void Editor::drawHierarchy(Scene& scene) {
             ? clearButtonWidth + ImGui::GetStyle().ItemSpacing.x
             : 0.0f);
     ImGui::SetNextItemWidth(std::max(1.0f, filterWidth));
+    if (focusHierarchyFilter_) {
+        ImGui::SetKeyboardFocusHere();
+        focusHierarchyFilter_ = false;
+    }
     ImGui::InputTextWithHint("##hierarchy_filter", "Filtrar objetos...", hierarchyFilter_, sizeof(hierarchyFilter_));
     if (hierarchyFilter_[0] != '\0') {
         ImGui::SameLine();
@@ -991,6 +995,7 @@ void Editor::render(Scene& scene) {
 
     ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && !io.WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusHierarchyFilter_ = true;
         if (ImGui::IsKeyPressed(ImGuiKey_1, false)) transformMode_ = 0;
         if (ImGui::IsKeyPressed(ImGuiKey_2, false)) transformMode_ = 1;
         if (ImGui::IsKeyPressed(ImGuiKey_3, false)) transformMode_ = 2;
