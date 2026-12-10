@@ -1150,6 +1150,15 @@ void Editor::drawAssetsPanel(Scene& scene) {
                                       ImGuiSelectableFlags_SpanAllColumns)) {
                     selectedAssetPath_ = relative;
                 }
+                if (ImGui::BeginPopupContextItem(("AssetContext_" + relative).c_str())) {
+                    if (ImGui::MenuItem("Copiar caminho")) {
+                        const std::string absolutePath = (currentProject_.assetsPath() / asset.relativePath).string();
+                        ImGui::SetClipboardText(absolutePath.c_str());
+                        statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
+                    }
+                    if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
+                    ImGui::EndPopup();
+                }
             } else {
                 ImGui::TextUnformatted(filename.c_str());
             }
