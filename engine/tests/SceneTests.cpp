@@ -58,6 +58,11 @@ int main() {
     playerTransform->value.position = {3.0f, 2.0f, -5.0f};
     playerTransform->value.rotationEuler = {0.1f, 0.2f, 0.3f};
     playerTransform->value.scale = {1.5f, 2.0f, 0.75f};
+    check(scene.setMesh(player, "Models/hero.obj"), "assign relative mesh asset path");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "read assigned mesh component");
+    check(!scene.setMesh(player, "../outside.obj"), "reject mesh path traversal");
+    check(!scene.setMesh(player, "C:/outside.obj"), "reject absolute mesh path");
+    check(!scene.setMesh(999999, "Models/missing.obj"), "reject mesh assignment to missing entity");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -67,26 +72,41 @@ int main() {
     duplicateIdSnapshot.entities.push_back(duplicateIdSnapshot.entities.front());
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
     check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
-    check(loaded.loadFromFile(sceneFile.string()), "load saved version 2 scene");
-    check(loaded.exists(player), "version 2 load preserves entity ID");
-    check(loaded.name(player) && loaded.name(player)->value == "Hero", "version 2 load preserves entity name");
+    check(loaded.loadFromFile(sceneFile.string()), "load saved version 3 scene");
+    check(loaded.exists(player), "version 3 load preserves entity ID");
+    check(loaded.name(player) && loaded.name(player)->value == "Hero", "version 3 load preserves entity name");
     const auto* loadedTransform = loaded.transform(player);
     check(loadedTransform &&
           near(loadedTransform->value.position.x, 3.0f) &&
           near(loadedTransform->value.position.y, 2.0f) &&
-          near(loadedTransform->value.position.z, -5.0f), "version 2 load preserves position");
+          near(loadedTransform->value.position.z, -5.0f), "version 3 load preserves position");
     check(loadedTransform &&
           near(loadedTransform->value.rotationEuler.y, 0.2f) &&
-          near(loadedTransform->value.scale.x, 1.5f), "version 2 load preserves rotation and scale");
+          near(loadedTransform->value.scale.x, 1.5f), "version 3 load preserves rotation and scale");
+
+    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj", "version 3 load preserves mesh asset path");
 
     const auto nextEntity = loaded.createEntity("After Load");
-    check(nextEntity == snapshot.nextId, "version 2 load preserves next entity ID");
+    check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
+
+    const fs::path version2File = testDir / "version2.aige";
+    {
+        std::ofstream version2(version2File);
+        version2 << "AIGE_SCENE 2\\n";
+        version2 << "2 1\\n";
+        version2 << "\\\"Version Two\\\" 0 0 0 0 0 0 1 1 1\\n";
+    }
+    Scene version2Scene;
+    check(version2Scene.loadFromFile(version2File.string()), "load legacy version 2 scene");
+    check(version2Scene.entities().size() == 1 && !version2Scene.mesh(version2Scene.entities().front()),
+          "version 2 scene loads without a mesh component");
 
     const fs::path legacyFile = testDir / "legacy.aige";
     {
