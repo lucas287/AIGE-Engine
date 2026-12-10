@@ -19,6 +19,16 @@ bool validName(const std::string& value) {
         [](unsigned char ch) { return std::isspace(ch) != 0; });
 }
 
+bool validMeshAssetPath(const std::string& value) {
+    if (value.empty()) return true;
+    const std::filesystem::path path(value);
+    if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+    for (const auto& part : path) {
+        if (part == ".." || part == ".") return false;
+    }
+    return true;
+}
+
 bool finiteTransform(const Transform& value) {
     const auto finiteVec3 = [](const glm::vec3& v) {
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -48,6 +58,7 @@ bool Scene::destroyEntity(EntityId id) {
     std::erase(alive_, id);
     names_.erase(id);
     transforms_.erase(id);
+    meshes_.erase(id);
     return true;
 }
 
@@ -73,7 +84,9 @@ SceneSnapshot Scene::createSnapshot() const {
         const NameComponent* entityName = name(id);
         const TransformComponent* entityTransform = transform(id);
         if (entityName && entityTransform) {
-            snapshot.entities.push_back({id, entityName->value, entityTransform->value});
+            const MeshComponent* entityMesh = mesh(id);
+            snapshot.entities.push_back({id, entityName->value, entityTransform->value,
+                                         entityMesh ? entityMesh->assetId : std::string{}});
         }
     }
     return snapshot;
@@ -89,12 +102,15 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
     for (const SceneSnapshotEntity& entity : snapshot.entities) {
         if (entity.id == InvalidEntity || entity.id >= snapshot.nextId ||
             !validName(entity.name) || !finiteTransform(entity.transform) ||
+            !validMeshAssetPath(entity.meshAsset) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
         restored.alive_.push_back(entity.id);
         restored.names_.emplace(entity.id, NameComponent{entity.name});
         restored.transforms_.emplace(entity.id, TransformComponent{entity.transform});
+        if (!entity.meshAsset.empty())
+            restored.meshes_.emplace(entity.id, MeshComponent{entity.meshAsset});
     }
 
     *this = std::move(restored);
@@ -116,6 +132,21 @@ const NameComponent* Scene::name(EntityId id) const {
     return it == names_.end() ? nullptr : &it->second;
 }
 
+const MeshComponent* Scene::mesh(EntityId id) const {
+    const auto it = meshes_.find(id);
+    return it == meshes_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setMesh(EntityId id, const std::string& assetPath) {
+    if (!exists(id) || !validMeshAssetPath(assetPath)) return false;
+    if (assetPath.empty()) {
+        meshes_.erase(id);
+        return true;
+    }
+    meshes_[id] = MeshComponent{assetPath};
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -132,8 +163,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 2 preserves stable entity IDs and the next ID counter.
-        file << "AIGE_SCENE 2\n";
+        // Version 3 also persists optional mesh asset paths.
+        file << "AIGE_SCENE 3\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -152,7 +183,8 @@ bool Scene::saveToFile(const std::string& path) const {
             file << id << ' ' << std::quoted(entityName->value) << ' '
                  << value.position.x << ' ' << value.position.y << ' ' << value.position.z << ' '
                  << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
-                 << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << '\n';
+                 << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << ' '
+                 << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{}) << '\n';
         }
 
         file.flush();
@@ -199,7 +231,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2)) {
+        (version != 1 && version != 2 && version != 3)) {
         return false;
     }
 
@@ -221,6 +253,7 @@ bool Scene::loadFromFile(const std::string& path) {
         EntityId id = InvalidEntity;
         std::string entityName;
         Transform transformValue{};
+        std::string meshAsset;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -239,8 +272,11 @@ bool Scene::loadFromFile(const std::string& path) {
             }
         }
 
+        if (version == 3 && !(file >> std::quoted(meshAsset))) return false;
+
         if (id == InvalidEntity || !validName(entityName) ||
-            !finiteTransform(transformValue) || !seenIds.insert(id).second ||
+            !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
+            !seenIds.insert(id).second ||
             (version == 2 && id >= savedNextId)) {
             return false;
         }
@@ -248,6 +284,7 @@ bool Scene::loadFromFile(const std::string& path) {
         loaded.alive_.push_back(id);
         loaded.names_.emplace(id, NameComponent{entityName});
         loaded.transforms_.emplace(id, TransformComponent{transformValue});
+        if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset});
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
