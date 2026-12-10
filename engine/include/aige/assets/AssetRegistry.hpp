@@ -11,7 +11,8 @@ enum class AssetType {
     Texture,
     Audio,
     Material,
-    Script
+    Script,
+    Unknown
 };
 
 struct AssetEntry {
