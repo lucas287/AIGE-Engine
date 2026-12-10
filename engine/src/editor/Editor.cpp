@@ -406,6 +406,7 @@ void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
 
     drawProjectDialog(scene);
+    drawProjectSettingsDialog();
 
     if (closePopupRequested_) {
         ImGui::OpenPopup("Sair da AIGE");
@@ -513,6 +514,13 @@ void Editor::drawMenuBar(Scene& scene) {
             if (ImGui::MenuItem("Abrir projeto...")) {
                 requestOpenProjectDialog();
             }
+            ImGui::BeginDisabled(!hasProject_);
+            if (ImGui::MenuItem("Configuracoes do projeto...")) {
+                std::snprintf(projectSettingsName_, sizeof(projectSettingsName_), "%s", currentProject_.name().c_str());
+                std::snprintf(projectSettingsScene_, sizeof(projectSettingsScene_), "%s", currentProject_.defaultScene().c_str());
+                projectSettingsPopupRequested_ = true;
+            }
+            ImGui::EndDisabled();
             if (ImGui::BeginMenu("Projetos recentes", !recentProjects_.entries().empty())) {
                 for (const auto& recentPath : recentProjects_.entries()) {
                     const std::string label = recentPath.parent_path().filename().string();
@@ -562,6 +570,41 @@ void Editor::drawProjectDialog(Scene& scene) {
         ImGui::TextDisabled("A AIGE criara Assets, Scenes e Scripts.");
         if (ImGui::Button("Criar e abrir", ImVec2(150, 0))) {
             if (createProjectFromForm(scene)) ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void Editor::drawProjectSettingsDialog() {
+    if (projectSettingsPopupRequested_) {
+        ImGui::OpenPopup("Configuracoes do projeto");
+        projectSettingsPopupRequested_ = false;
+    }
+    if (ImGui::BeginPopupModal("Configuracoes do projeto", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Edite os dados principais do projeto atual.");
+        ImGui::SetNextItemWidth(420.0f);
+        ImGui::InputText("Nome do projeto", projectSettingsName_, sizeof(projectSettingsName_));
+        ImGui::SetNextItemWidth(420.0f);
+        ImGui::InputText("Cena inicial", projectSettingsScene_, sizeof(projectSettingsScene_));
+        ImGui::TextDisabled("O caminho da cena deve ser relativo a pasta do projeto e terminar em .aige.");
+        if (ImGui::Button("Salvar configuracoes", ImVec2(180, 0))) {
+            Project updated = currentProject_;
+            std::string error;
+            if (!updated.setName(projectSettingsName_)) {
+                statusMessage_ = "Nome do projeto invalido.";
+            } else if (!updated.setDefaultScene(projectSettingsScene_)) {
+                statusMessage_ = "Caminho da cena inicial invalido.";
+            } else if (!std::filesystem::is_regular_file(updated.rootPath() / updated.defaultScene())) {
+                statusMessage_ = "A cena inicial informada nao existe no projeto.";
+            } else if (!updated.save(&error)) {
+                statusMessage_ = "Falha ao salvar configuracoes: " + error;
+            } else {
+                currentProject_ = std::move(updated);
+                statusMessage_ = "Configuracoes do projeto salvas.";
+                ImGui::CloseCurrentPopup();
+            }
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancelar", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
