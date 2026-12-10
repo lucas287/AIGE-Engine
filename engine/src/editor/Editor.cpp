@@ -967,6 +967,20 @@ void Editor::drawAssetsPanel(Scene& scene) {
         std::string scanError;
         if (AssetRegistry::scan(currentProject_.assetsPath(), assetEntries_, &scanError)) {
             assetsRefreshRequested_ = false;
+            if (!selectedAssetPath_.empty()) {
+                const bool selectionStillValid = std::any_of(
+                    assetEntries_.begin(), assetEntries_.end(),
+                    [this](const AssetEntry& asset) {
+                        return asset.type == AssetType::Model &&
+                            asset.relativePath.extension() == ".obj" &&
+                            asset.relativePath.generic_string() == selectedAssetPath_;
+                    }
+                );
+                if (!selectionStillValid) {
+                    selectedAssetPath_.clear();
+                    statusMessage_ = "Selecao removida: o modelo nao esta mais disponivel.";
+                }
+            }
         } else {
             statusMessage_ = "Falha ao atualizar Assets: " + scanError;
             assetsRefreshRequested_ = false;
