@@ -856,6 +856,15 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
         return false;
     }
 
+    GLint maximumTextureSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTextureSize);
+    if (maximumTextureSize <= 0 || image.width > maximumTextureSize ||
+        image.height > maximumTextureSize) {
+        failedTextureLoads_.insert(cacheKey);
+        log(LogLevel::Warning, "Texture exceeds the GPU limit: " + cacheKey);
+        return false;
+    }
+
     GLuint texture = 0;
     glGenTextures(1, &texture);
     if (texture == 0) {
@@ -863,6 +872,11 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
         log(LogLevel::Error, "OpenGL could not allocate a texture: " + cacheKey);
         return false;
     }
+
+    // Preserve caller state and report only errors produced by this upload.
+    GLint previousUnpackAlignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousUnpackAlignment);
+    while (glGetError() != GL_NO_ERROR) {}
 
     glBindTexture(GL_TEXTURE_2D, texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -873,8 +887,17 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
     glGenerateMipmap(GL_TEXTURE_2D);
+    const GLenum uploadError = glGetError();
     glBindTexture(GL_TEXTURE_2D, 0);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
+
+    if (uploadError != GL_NO_ERROR) {
+        glDeleteTextures(1, &texture);
+        failedTextureLoads_.insert(cacheKey);
+        log(LogLevel::Error, "OpenGL texture upload failed: " + cacheKey +
+            " (error " + std::to_string(uploadError) + ")");
+        return false;
+    }
 
     textureCache_.emplace(cacheKey, GpuTexture{texture, image.width, image.height});
     output = texture;
