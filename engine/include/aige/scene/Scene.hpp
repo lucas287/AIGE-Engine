@@ -13,6 +13,8 @@ struct SceneSnapshotEntity {
     std::string name;
     Transform transform{};
     std::string meshAsset;
+    MaterialComponent material{};
+    bool hasMaterial{false};
 };
 
 struct SceneSnapshot {
@@ -32,6 +34,9 @@ public:
     const NameComponent* name(EntityId id) const;
     const MeshComponent* mesh(EntityId id) const;
     bool setMesh(EntityId id, const std::string& assetPath);
+    const MaterialComponent* material(EntityId id) const;
+    bool setMaterial(EntityId id, const MaterialComponent& material);
+    bool removeMaterial(EntityId id);
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
@@ -45,5 +50,6 @@ private:
     std::unordered_map<EntityId, NameComponent> names_;
     std::unordered_map<EntityId, TransformComponent> transforms_;
     std::unordered_map<EntityId, MeshComponent> meshes_;
+    std::unordered_map<EntityId, MaterialComponent> materials_;
 };
 }
