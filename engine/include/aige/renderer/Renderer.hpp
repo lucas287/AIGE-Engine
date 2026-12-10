@@ -39,6 +39,8 @@ private:
         unsigned int vbo{0};
         unsigned int ebo{0};
         int indexCount{0};
+        glm::vec3 boundsMin{0.0f};
+        glm::vec3 boundsMax{0.0f};
     };
 
     bool loadMesh(const std::string& assetPath, GpuMesh& output);
