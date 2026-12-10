@@ -217,6 +217,12 @@ bool Project::save(std::string* error) const {
     return true;
 }
 
+bool Project::setName(const std::string& name) {
+    if (!validProjectName(name)) return false;
+    name_ = name;
+    return true;
+}
+
 bool Project::setDefaultScene(const std::string& relativePath) {
     if (!validRelativeScenePath(relativePath)) return false;
     defaultScene_ = relativePath;
