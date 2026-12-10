@@ -520,29 +520,8 @@ void Editor::drawMenuBar(Scene& scene) {
         requestOpenSceneDialog();
     }
 
-    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_D, false) &&
-        selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
-        const NameComponent* sourceName = scene.name(selectedEntity_);
-        const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
-        const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
-        const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
-        if (sourceName && sourceTransform) {
-            const std::string duplicateName = sourceName->value.substr(0, 122) + " Copy";
-            pushUndo(scene);
-            const EntityId duplicate = scene.createEntity(duplicateName);
-            if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
-                duplicateTransform->value = sourceTransform->value;
-                duplicateTransform->value.position.x = glm::clamp(
-                    duplicateTransform->value.position.x + 1.0f, -1000000.0f, 1000000.0f
-                );
-                if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
-                sceneDirty_ = true;
-                selectedEntity_ = duplicate;
-                statusMessage_ = sourceAsset.empty()
-                    ? "Objeto duplicado: " + duplicateName
-                    : "Objeto e modelo duplicados: " + duplicateName;
-            }
-        }
+    if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_D, false)) {
+        duplicateSelectedEntity(scene);
     }
 
     if (ImGui::BeginMainMenuBar()) {
@@ -663,6 +642,54 @@ void Editor::drawProjectSettingsDialog() {
     }
 }
 
+void Editor::duplicateSelectedEntity(Scene& scene) {
+    if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) return;
+
+    const NameComponent* sourceName = scene.name(selectedEntity_);
+    const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
+    if (!sourceName || !sourceTransform) return;
+
+    // Copy component data before creating the entity, since storage may reallocate.
+    const std::string sourceBaseName = sourceName->value;
+    Transform duplicatedTransform = sourceTransform->value;
+    const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
+    const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
+
+    duplicatedTransform.position.x = glm::clamp(
+        duplicatedTransform.position.x + 1.0f, -1000000.0f, 1000000.0f
+    );
+
+    constexpr std::size_t maxNameLength = 127;
+    const std::string baseName = sourceBaseName.substr(0, maxNameLength - 5) + " Copy";
+    std::string duplicateName = baseName;
+    unsigned int suffix = 2;
+
+    const auto nameExists = [&scene](const std::string& candidate) {
+        for (const EntityId id : scene.entities()) {
+            const NameComponent* name = scene.name(id);
+            if (name && name->value == candidate) return true;
+        }
+        return false;
+    };
+
+    while (nameExists(duplicateName)) {
+        const std::string suffixText = " " + std::to_string(suffix++);
+        duplicateName = baseName.substr(0, maxNameLength - suffixText.size()) + suffixText;
+    }
+
+    pushUndo(scene);
+    const EntityId duplicate = scene.createEntity(duplicateName);
+    if (TransformComponent* transform = scene.transform(duplicate)) {
+        transform->value = duplicatedTransform;
+        if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
+        sceneDirty_ = true;
+        selectedEntity_ = duplicate;
+        statusMessage_ = sourceAsset.empty()
+            ? "Objeto duplicado: " + duplicateName
+            : "Objeto e modelo duplicados: " + duplicateName;
+    }
+}
+
 void Editor::drawHierarchy(Scene& scene) {
     ImGui::SetNextWindowPos(ImVec2(10, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(240, 420), ImGuiCond_FirstUseEver);
@@ -684,27 +711,7 @@ void Editor::drawHierarchy(Scene& scene) {
 
     if (!canDeleteSelection) ImGui::BeginDisabled();
     if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
-        const NameComponent* sourceName = scene.name(selectedEntity_);
-        const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
-        const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
-        const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
-        if (sourceName && sourceTransform) {
-            const std::string duplicateName = sourceName->value + " Copy";
-            pushUndo(scene);
-            const EntityId duplicate = scene.createEntity(duplicateName);
-            if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
-                duplicateTransform->value = sourceTransform->value;
-                duplicateTransform->value.position.x = glm::clamp(
-                    duplicateTransform->value.position.x + 1.0f, -1000000.0f, 1000000.0f
-                );
-                if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
-                sceneDirty_ = true;
-                selectedEntity_ = duplicate;
-                statusMessage_ = sourceAsset.empty()
-                    ? "Objeto duplicado: " + duplicateName
-                    : "Objeto e modelo duplicados: " + duplicateName;
-            }
-        }
+        duplicateSelectedEntity(scene);
     }
     if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
         pushUndo(scene);
