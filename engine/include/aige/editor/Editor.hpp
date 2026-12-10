@@ -25,6 +25,7 @@ public:
     EntityId selectedEntity() const { return selectedEntity_; }
     int transformMode() const { return transformMode_; }
     std::string assetDirectory() const { return hasProject_ ? currentProject_.assetsPath().string() : std::string{}; }
+    std::string projectDirectory() const { return hasProject_ ? currentProject_.rootPath().string() : std::string{}; }
     void shutdown();
 
 private:
