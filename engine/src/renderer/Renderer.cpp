@@ -705,6 +705,12 @@ void Renderer::setAssetDirectory(const std::string& directory) {
     meshCache_.clear();
     cpuMeshCache_.clear();
     failedMeshLoads_.clear();
+    for (auto& [key, texture] : textureCache_) {
+        (void)key;
+        if (texture.id) glDeleteTextures(1, &texture.id);
+    }
+    textureCache_.clear();
+    failedTextureLoads_.clear();
     assetDirectory_ = directory;
 }
 
