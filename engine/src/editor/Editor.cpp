@@ -959,6 +959,28 @@ void Editor::drawAssetsPanel(Scene& scene) {
 
     if (ImGui::Button("Importar asset")) requestImportAssetDialog();
     ImGui::SameLine();
+    if (ImGui::Button("Abrir pasta")) {
+        const std::string directory = currentProject_.assetsPath().generic_string();
+        std::string fileUrl = "file:///";
+        constexpr char hex[] = "0123456789ABCDEF";
+        for (unsigned char ch : directory) {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '/' || ch == ':' ||
+                ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+                fileUrl.push_back(static_cast<char>(ch));
+            } else {
+                fileUrl.push_back('%');
+                fileUrl.push_back(hex[ch >> 4]);
+                fileUrl.push_back(hex[ch & 0x0F]);
+            }
+        }
+        if (!SDL_OpenURL(fileUrl.c_str())) {
+            statusMessage_ = "Nao foi possivel abrir a pasta Assets: " + std::string(SDL_GetError());
+        } else {
+            statusMessage_ = "Pasta Assets aberta no explorador do sistema.";
+        }
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Atualizar lista  (F5)")) assetsRefreshRequested_ = true;
     ImGui::SameLine();
     ImGui::TextDisabled("%zu arquivo(s)", assetEntries_.size());
