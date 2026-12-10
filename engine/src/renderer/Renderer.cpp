@@ -4,6 +4,7 @@
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
 #include "aige/assets/ObjLoader.hpp"
+#include "aige/renderer/MeshPicking.hpp"
 #include "imgui.h"
 
 #include <glad/glad.h>
@@ -355,11 +356,16 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
 
                 glm::vec3 boundsMin(-1.0f);
                 glm::vec3 boundsMax(1.0f);
+                const CpuMesh* cpuMesh = nullptr;
                 if (const MeshComponent* mesh = scene.mesh(id)) {
                     GpuMesh importedMesh;
                     if (loadMesh(mesh->assetId, importedMesh)) {
                         boundsMin = importedMesh.boundsMin;
                         boundsMax = importedMesh.boundsMax;
+                        const std::filesystem::path meshPath =
+                            (std::filesystem::path(assetDirectory_) / mesh->assetId).lexically_normal();
+                        const auto cpu = cpuMeshCache_.find(meshPath.string());
+                        if (cpu != cpuMeshCache_.end()) cpuMesh = &cpu->second;
                     }
                 }
 
@@ -383,6 +389,32 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
                         tMax = glm::min(tMax, t2);
                         if (tMin > tMax) hit = false;
                     }
+                }
+                if (hit && tMax >= 0.0f && tMin < closestDistance && cpuMesh) {
+                    // The AABB is only a broad-phase test. Confirm the click hits
+                    // an actual imported triangle before selecting this entity.
+                    hit = false;
+                    float closestTriangle = std::numeric_limits<float>::max();
+                    for (std::size_t i = 0; i + 2 < cpuMesh->indices.size(); i += 3) {
+                        const std::uint32_t ia = cpuMesh->indices[i];
+                        const std::uint32_t ib = cpuMesh->indices[i + 1];
+                        const std::uint32_t ic = cpuMesh->indices[i + 2];
+                        if (ia >= cpuMesh->positions.size() ||
+                            ib >= cpuMesh->positions.size() ||
+                            ic >= cpuMesh->positions.size()) continue;
+                        float triangleDistance = 0.0f;
+                        if (intersectRayTriangle(
+                                localOrigin, localDirection,
+                                cpuMesh->positions[ia],
+                                cpuMesh->positions[ib],
+                                cpuMesh->positions[ic],
+                                triangleDistance) &&
+                            triangleDistance < closestTriangle) {
+                            closestTriangle = triangleDistance;
+                            hit = true;
+                        }
+                    }
+                    if (hit) tMin = closestTriangle;
                 }
                 if (hit && tMax >= 0.0f && tMin < closestDistance) {
                     closestDistance = tMin;
@@ -478,6 +510,7 @@ void Renderer::setAssetDirectory(const std::string& directory) {
         if (mesh.ebo) glDeleteBuffers(1, &mesh.ebo);
     }
     meshCache_.clear();
+    cpuMeshCache_.clear();
     failedMeshLoads_.clear();
     assetDirectory_ = directory;
 }
@@ -552,6 +585,14 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
                           reinterpret_cast<void*>(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
     glBindVertexArray(0);
+
+    CpuMesh cpu;
+    cpu.positions.reserve(data.positions.size() / 3);
+    for (std::size_t i = 0; i + 2 < data.positions.size(); i += 3) {
+        cpu.positions.emplace_back(data.positions[i], data.positions[i + 1], data.positions[i + 2]);
+    }
+    cpu.indices = data.indices;
+    cpuMeshCache_.emplace(cacheKey, std::move(cpu));
 
     meshCache_.emplace(cacheKey, gpu);
     output = gpu;
@@ -665,6 +706,7 @@ void Renderer::shutdown() {
         if (mesh.ebo) glDeleteBuffers(1, &mesh.ebo);
     }
     meshCache_.clear();
+    cpuMeshCache_.clear();
     failedMeshLoads_.clear();
     assetDirectory_.clear();
     if (vao_) glDeleteVertexArrays(1, &vao_);
