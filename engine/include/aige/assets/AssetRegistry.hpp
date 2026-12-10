@@ -29,6 +29,15 @@ public:
         std::string* error = nullptr
     );
 
+    // Copies one supported file into the Assets root without overwriting existing files.
+    // On success, outputRelativePath receives the imported file name.
+    static bool importFile(
+        const std::filesystem::path& sourceFile,
+        const std::filesystem::path& assetsDirectory,
+        std::filesystem::path& outputRelativePath,
+        std::string* error = nullptr
+    );
+
     static AssetType classify(const std::filesystem::path& path);
     static bool isSupported(const std::filesystem::path& path);
 };
