@@ -951,7 +951,22 @@ void Editor::drawInspector(Scene& scene) {
         const bool roughnessActivated = ImGui::IsItemActivated();
         const bool metallicChanged = ImGui::SliderFloat("Metallicidade", &editedMaterial.metallic, 0.0f, 1.0f, "%.2f");
         const bool metallicActivated = ImGui::IsItemActivated();
-        materialChanged = colorChanged || roughnessChanged || metallicChanged;
+        ImGui::Text("Textura: %s", editedMaterial.texturePath.empty() ? "Nenhuma" : editedMaterial.texturePath.c_str());
+        if (!selectedTexturePath_.empty()) {
+            ImGui::TextWrapped("Asset selecionado: %s", selectedTexturePath_.c_str());
+            if (ImGui::Button("Aplicar textura selecionada", ImVec2(-1, 0))) {
+                editedMaterial.texturePath = selectedTexturePath_;
+                materialChanged = true;
+                pushUndo(scene);
+            }
+        }
+        if (!editedMaterial.texturePath.empty() &&
+            ImGui::Button("Remover textura", ImVec2(-1, 0))) {
+            editedMaterial.texturePath.clear();
+            materialChanged = true;
+            pushUndo(scene);
+        }
+        materialChanged = colorChanged || roughnessChanged || metallicChanged || materialChanged;
         if (colorActivated || roughnessActivated || metallicActivated) pushUndo(scene);
         if (materialChanged) {
             if (scene.setMaterial(selectedEntity_, editedMaterial)) {
@@ -1026,6 +1041,19 @@ void Editor::drawAssetsPanel(Scene& scene) {
         std::string scanError;
         if (AssetRegistry::scan(currentProject_.assetsPath(), assetEntries_, &scanError)) {
             assetsRefreshRequested_ = false;
+            if (!selectedTexturePath_.empty()) {
+                const bool textureStillValid = std::any_of(
+                    assetEntries_.begin(), assetEntries_.end(),
+                    [this](const AssetEntry& asset) {
+                        return asset.type == AssetType::Texture &&
+                            asset.relativePath.generic_string() == selectedTexturePath_;
+                    }
+                );
+                if (!textureStillValid) {
+                    selectedTexturePath_.clear();
+                    statusMessage_ = "Selecao removida: a textura nao esta mais disponivel.";
+                }
+            }
             if (!selectedAssetPath_.empty()) {
                 const bool selectionStillValid = std::any_of(
                     assetEntries_.begin(), assetEntries_.end(),
@@ -1181,12 +1209,16 @@ void Editor::drawAssetsPanel(Scene& scene) {
             ImGui::TableNextColumn();
             const bool isSelectableModel = asset.type == AssetType::Model &&
                 asset.relativePath.extension() == ".obj";
-            if (isSelectableModel) {
-                const bool selected = selectedAssetPath_ == relative;
+            const bool isSelectableTexture = asset.type == AssetType::Texture;
+            if (isSelectableModel || isSelectableTexture) {
+                const bool selected = isSelectableModel
+                    ? selectedAssetPath_ == relative
+                    : selectedTexturePath_ == relative;
                 const std::string selectableLabel = filename + "##asset_" + relative;
                 if (ImGui::Selectable(selectableLabel.c_str(), selected,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
-                    selectedAssetPath_ = relative;
+                    if (isSelectableModel) selectedAssetPath_ = relative;
+                    if (isSelectableTexture) selectedTexturePath_ = relative;
                 }
             } else {
                 ImGui::TextUnformatted(filename.c_str());
@@ -1203,10 +1235,17 @@ void Editor::drawAssetsPanel(Scene& scene) {
                     statusMessage_ = "Caminho relativo do asset copiado para a area de transferencia.";
                 }
                 if (isSelectableModel) {
-                    if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
+                    if (ImGui::MenuItem("Selecionar modelo")) selectedAssetPath_ = relative;
                     if (ImGui::MenuItem("Mostrar detalhes")) {
                         selectedAssetPath_ = relative;
-                        statusMessage_ = "Asset selecionado: " + relative;
+                        statusMessage_ = "Modelo selecionado: " + relative;
+                    }
+                }
+                if (isSelectableTexture) {
+                    if (ImGui::MenuItem("Selecionar textura")) selectedTexturePath_ = relative;
+                    if (ImGui::MenuItem("Mostrar detalhes")) {
+                        selectedTexturePath_ = relative;
+                        statusMessage_ = "Textura selecionada: " + relative;
                     }
                 }
                 if (ImGui::MenuItem("Abrir local do arquivo")) {
@@ -1252,6 +1291,12 @@ void Editor::drawAssetsPanel(Scene& scene) {
             }
         }
         ImGui::EndTable();
+    }
+
+    if (!selectedTexturePath_.empty()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("Textura selecionada: %s", selectedTexturePath_.c_str());
+        if (ImGui::SmallButton("Limpar textura selecionada")) selectedTexturePath_.clear();
     }
 
     if (!selectedAssetPath_.empty()) {
