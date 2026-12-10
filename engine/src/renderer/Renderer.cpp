@@ -66,14 +66,18 @@ bool Renderer::initialize(Window& window) {
 
         layout (location = 0) in vec3 aPosition;
         layout (location = 1) in vec3 aColor;
+        layout (location = 2) in vec3 aNormal;
 
         uniform mat4 uMVP;
+        uniform mat3 uNormalMatrix;
 
         out vec3 vertexColor;
+        out vec3 vertexNormal;
 
         void main() {
             gl_Position = uMVP * vec4(aPosition, 1.0);
             vertexColor = aColor;
+            vertexNormal = normalize(uNormalMatrix * aNormal);
         }
     )";
 
@@ -81,15 +85,19 @@ bool Renderer::initialize(Window& window) {
         #version 330 core
 
         in vec3 vertexColor;
+        in vec3 vertexNormal;
 
         uniform float uSelected;
+        uniform int uUseLighting;
 
         out vec4 FragColor;
 
         void main() {
             vec3 highlight = vec3(1.0, 0.72, 0.12);
-            vec3 finalColor = mix(vertexColor, highlight, uSelected * 0.65);
-            FragColor = vec4(finalColor, 1.0);
+            vec3 baseColor = mix(vertexColor, highlight, uSelected * 0.65);
+            float diffuse = max(dot(normalize(vertexNormal), normalize(vec3(-0.4, 0.8, 0.5))), 0.0);
+            float lighting = uUseLighting != 0 ? (0.22 + 0.78 * diffuse) : 1.0;
+            FragColor = vec4(baseColor * lighting, 1.0);
         }
     )";
 
@@ -132,6 +140,8 @@ bool Renderer::initialize(Window& window) {
 
     mvpLocation_ = glGetUniformLocation(shaderProgram_, "uMVP");
     selectedLocation_ = glGetUniformLocation(shaderProgram_, "uSelected");
+    normalMatrixLocation_ = glGetUniformLocation(shaderProgram_, "uNormalMatrix");
+    useLightingLocation_ = glGetUniformLocation(shaderProgram_, "uUseLighting");
 
     const float vertices[] = {
         // Posição             // Cor
@@ -691,12 +701,41 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
         return false;
     }
 
+    std::vector<glm::vec3> vertexNormals(data.positions.size() / 3, glm::vec3(0.0f));
+    for (std::size_t i = 0; i + 2 < data.indices.size(); i += 3) {
+        const std::uint32_t ia = data.indices[i];
+        const std::uint32_t ib = data.indices[i + 1];
+        const std::uint32_t ic = data.indices[i + 2];
+        const auto positionAt = [&data](std::uint32_t index) {
+            const std::size_t offset = static_cast<std::size_t>(index) * 3;
+            return glm::vec3(data.positions[offset], data.positions[offset + 1],
+                             data.positions[offset + 2]);
+        };
+        const glm::vec3 a = positionAt(ia);
+        const glm::vec3 b = positionAt(ib);
+        const glm::vec3 c = positionAt(ic);
+        const glm::vec3 faceNormal = glm::cross(b - a, c - a);
+        if (glm::dot(faceNormal, faceNormal) > 1e-12f) {
+            vertexNormals[ia] += faceNormal;
+            vertexNormals[ib] += faceNormal;
+            vertexNormals[ic] += faceNormal;
+        }
+    }
+    for (glm::vec3& normal : vertexNormals) {
+        const float lengthSquared = glm::dot(normal, normal);
+        normal = lengthSquared > 1e-12f
+            ? normal / std::sqrt(lengthSquared)
+            : glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+
     std::vector<float> vertices;
-    vertices.reserve((data.positions.size() / 3) * 6);
+    vertices.reserve((data.positions.size() / 3) * 9);
     for (std::size_t i = 0; i + 2 < data.positions.size(); i += 3) {
+        const glm::vec3& normal = vertexNormals[i / 3];
         vertices.insert(vertices.end(), {
             data.positions[i], data.positions[i + 1], data.positions[i + 2],
-            0.72f, 0.76f, 0.84f
+            0.72f, 0.76f, 0.84f,
+            normal.x, normal.y, normal.z
         });
     }
 
@@ -730,11 +769,14 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                  static_cast<GLsizeiptr>(data.indices.size() * sizeof(std::uint32_t)),
                  data.indices.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), nullptr);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float),
                           reinterpret_cast<void*>(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float),
+                          reinterpret_cast<void*>(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
     glBindVertexArray(0);
 
     CpuMesh cpu;
@@ -787,6 +829,7 @@ void Renderer::beginFrame(const Scene& scene) {
     const glm::mat4 gridMvp = projection * view;
     glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gridMvp));
     glUniform1f(selectedLocation_, 0.0f);
+    glUniform1i(useLightingLocation_, 0);
     glBindVertexArray(gridVao_);
     glDrawArrays(GL_LINES, 0, gridVertexCount_);
 
@@ -812,10 +855,17 @@ void Renderer::beginFrame(const Scene& scene) {
         const MeshComponent* mesh = scene.mesh(id);
         GpuMesh importedMesh;
         if (mesh && loadMesh(mesh->assetId, importedMesh)) {
+            const glm::mat3 normalMatrix = glm::transpose(glm::inverse(
+                glm::mat3(transform->value.matrix())));
+            glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE,
+                               glm::value_ptr(normalMatrix));
+            glUniform1i(useLightingLocation_, 1);
             glBindVertexArray(importedMesh.vao);
             glDrawElements(GL_TRIANGLES, importedMesh.indexCount, GL_UNSIGNED_INT, nullptr);
             glBindVertexArray(vao_);
+            glUniform1i(useLightingLocation_, 0);
         } else {
+            glUniform1i(useLightingLocation_, 0);
             glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
         }
     }
