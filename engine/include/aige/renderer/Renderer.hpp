@@ -2,6 +2,8 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <SDL3/SDL.h>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -23,6 +25,7 @@ public:
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void setTransformMode(int mode) { transformMode_ = mode; }
     void updateCamera(float deltaSeconds);
+    void setAssetDirectory(const std::string& directory);
     void endFrame();
     void shutdown();
 
@@ -31,6 +34,19 @@ public:
     }
 
 private:
+    struct GpuMesh {
+        unsigned int vao{0};
+        unsigned int vbo{0};
+        unsigned int ebo{0};
+        int indexCount{0};
+    };
+
+    bool loadMesh(const std::string& assetPath, GpuMesh& output);
+
+    std::string assetDirectory_;
+    std::unordered_map<std::string, GpuMesh> meshCache_;
+    std::unordered_set<std::string> failedMeshLoads_;
+
     std::string backendName_{"OpenGL 3.3 Core"};
 
     unsigned int vao_{0};
