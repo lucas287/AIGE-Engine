@@ -524,15 +524,20 @@ void Editor::drawMenuBar(Scene& scene) {
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
         const NameComponent* sourceName = scene.name(selectedEntity_);
         const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
+        const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
+        const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
         if (sourceName && sourceTransform) {
             const std::string duplicateName = sourceName->value.substr(0, 122) + " Copy";
             pushUndo(scene);
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
+                if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
                 sceneDirty_ = true;
                 selectedEntity_ = duplicate;
-                statusMessage_ = "Objeto duplicado: " + duplicateName;
+                statusMessage_ = sourceAsset.empty()
+                    ? "Objeto duplicado: " + duplicateName
+                    : "Objeto e modelo duplicados: " + duplicateName;
             }
         }
     }
@@ -678,15 +683,20 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
         const NameComponent* sourceName = scene.name(selectedEntity_);
         const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
+        const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
+        const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
         if (sourceName && sourceTransform) {
             const std::string duplicateName = sourceName->value + " Copy";
             pushUndo(scene);
-            sceneDirty_ = true;
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
+                if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
+                sceneDirty_ = true;
                 selectedEntity_ = duplicate;
-                statusMessage_ = "Objeto duplicado: " + duplicateName;
+                statusMessage_ = sourceAsset.empty()
+                    ? "Objeto duplicado: " + duplicateName
+                    : "Objeto e modelo duplicados: " + duplicateName;
             }
         }
     }
