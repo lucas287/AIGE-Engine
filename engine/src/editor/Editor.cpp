@@ -952,8 +952,8 @@ void Editor::drawInspector(Scene& scene) {
         const bool metallicChanged = ImGui::SliderFloat("Metallicidade", &editedMaterial.metallic, 0.0f, 1.0f, "%.2f");
         const bool metallicActivated = ImGui::IsItemActivated();
         materialChanged = colorChanged || roughnessChanged || metallicChanged;
+        if (colorActivated || roughnessActivated || metallicActivated) pushUndo(scene);
         if (materialChanged) {
-            if (colorActivated || roughnessActivated || metallicActivated) pushUndo(scene);
             if (scene.setMaterial(selectedEntity_, editedMaterial)) {
                 sceneDirty_ = true;
                 statusMessage_ = "Propriedades do material atualizadas.";
