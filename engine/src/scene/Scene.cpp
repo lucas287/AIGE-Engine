@@ -277,7 +277,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
             !seenIds.insert(id).second ||
-            (version == 2 && id >= savedNextId)) {
+            (version >= 2 && id >= savedNextId)) {
             return false;
         }
 
@@ -288,7 +288,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
-    if (version == 2) loaded.nextId_ = savedNextId;
+    if (version >= 2) loaded.nextId_ = savedNextId;
 
     // Reject truncated or malformed trailing data instead of partially accepting it.
     file >> std::ws;
