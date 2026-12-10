@@ -3,6 +3,7 @@
 #include "aige/platform/Window.hpp"
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/assets/ObjLoader.hpp"
 #include "imgui.h"
 
 #include <glad/glad.h>
@@ -15,6 +16,8 @@
 #include <limits>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <cstdint>
 
 namespace aige {
 
@@ -454,6 +457,81 @@ void Renderer::updateCamera(float deltaSeconds) {
     }
 }
 
+
+void Renderer::setAssetDirectory(const std::string& directory) {
+    if (assetDirectory_ == directory) return;
+    for (auto& [key, mesh] : meshCache_) {
+        (void)key;
+        if (mesh.vao) glDeleteVertexArrays(1, &mesh.vao);
+        if (mesh.vbo) glDeleteBuffers(1, &mesh.vbo);
+        if (mesh.ebo) glDeleteBuffers(1, &mesh.ebo);
+    }
+    meshCache_.clear();
+    failedMeshLoads_.clear();
+    assetDirectory_ = directory;
+}
+
+bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
+    if (assetDirectory_.empty() || assetPath.empty()) return false;
+
+    const std::filesystem::path fullPath =
+        (std::filesystem::path(assetDirectory_) / assetPath).lexically_normal();
+    const std::string cacheKey = fullPath.string();
+
+    const auto cached = meshCache_.find(cacheKey);
+    if (cached != meshCache_.end()) {
+        output = cached->second;
+        return true;
+    }
+    if (failedMeshLoads_.contains(cacheKey)) return false;
+
+    ObjMeshData data;
+    std::string error;
+    if (!ObjLoader::load(fullPath, data, error) || data.positions.empty() ||
+        data.indices.empty() ||
+        data.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+        failedMeshLoads_.insert(cacheKey);
+        log(LogLevel::Warning, "Could not load OBJ mesh: " + cacheKey +
+                               (error.empty() ? std::string{} : " (" + error + ")"));
+        return false;
+    }
+
+    std::vector<float> vertices;
+    vertices.reserve((data.positions.size() / 3) * 6);
+    for (std::size_t i = 0; i + 2 < data.positions.size(); i += 3) {
+        vertices.insert(vertices.end(), {
+            data.positions[i], data.positions[i + 1], data.positions[i + 2],
+            0.72f, 0.76f, 0.84f
+        });
+    }
+
+    GpuMesh gpu;
+    gpu.indexCount = static_cast<int>(data.indices.size());
+    glGenVertexArrays(1, &gpu.vao);
+    glGenBuffers(1, &gpu.vbo);
+    glGenBuffers(1, &gpu.ebo);
+
+    glBindVertexArray(gpu.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, gpu.vbo);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                 vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gpu.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(data.indices.size() * sizeof(std::uint32_t)),
+                 data.indices.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+
+    meshCache_.emplace(cacheKey, gpu);
+    output = gpu;
+    return true;
+}
+
 void Renderer::beginFrame(const Scene& scene) {
     if (!initialized_ || !activeWindow) return;
 
@@ -513,12 +591,15 @@ void Renderer::beginFrame(const Scene& scene) {
         );
         glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
 
-        glDrawElements(
-            GL_TRIANGLES,
-            36,
-            GL_UNSIGNED_INT,
-            nullptr
-        );
+        const MeshComponent* mesh = scene.mesh(id);
+        GpuMesh importedMesh;
+        if (mesh && loadMesh(mesh->assetId, importedMesh)) {
+            glBindVertexArray(importedMesh.vao);
+            glDrawElements(GL_TRIANGLES, importedMesh.indexCount, GL_UNSIGNED_INT, nullptr);
+            glBindVertexArray(vao_);
+        } else {
+            glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
+        }
     }
 
     // Draw world-space X/Y/Z handles for the selected entity.
@@ -551,6 +632,15 @@ void Renderer::endFrame() {
 }
 
 void Renderer::shutdown() {
+    for (auto& [key, mesh] : meshCache_) {
+        (void)key;
+        if (mesh.vao) glDeleteVertexArrays(1, &mesh.vao);
+        if (mesh.vbo) glDeleteBuffers(1, &mesh.vbo);
+        if (mesh.ebo) glDeleteBuffers(1, &mesh.ebo);
+    }
+    meshCache_.clear();
+    failedMeshLoads_.clear();
+    assetDirectory_.clear();
     if (vao_) glDeleteVertexArrays(1, &vao_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (ebo_) glDeleteBuffers(1, &ebo_);
