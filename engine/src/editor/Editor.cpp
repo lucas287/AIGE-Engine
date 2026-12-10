@@ -687,6 +687,11 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
     Transform duplicatedTransform = sourceTransform->value;
     const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
     const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
+    const MaterialComponent* sourceMaterial = scene.material(selectedEntity_);
+    const bool hasSourceMaterial = sourceMaterial != nullptr;
+    const MaterialComponent duplicatedMaterial = sourceMaterial
+        ? *sourceMaterial
+        : MaterialComponent{};
 
     duplicatedTransform.position.x = glm::clamp(
         duplicatedTransform.position.x + 1.0f, -1000000.0f, 1000000.0f
@@ -715,11 +720,10 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
     if (TransformComponent* transform = scene.transform(duplicate)) {
         transform->value = duplicatedTransform;
         if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
+        if (hasSourceMaterial) scene.setMaterial(duplicate, duplicatedMaterial);
         sceneDirty_ = true;
         selectedEntity_ = duplicate;
-        statusMessage_ = sourceAsset.empty()
-            ? "Objeto duplicado: " + duplicateName
-            : "Objeto e modelo duplicados: " + duplicateName;
+        statusMessage_ = "Objeto duplicado com seus componentes: " + duplicateName;
     }
 }
 
