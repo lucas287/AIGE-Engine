@@ -4,6 +4,7 @@
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
 #include "aige/assets/ObjLoader.hpp"
+#include "aige/assets/ImageLoader.hpp"
 #include "aige/renderer/MeshPicking.hpp"
 #include "imgui.h"
 
@@ -102,12 +103,17 @@ bool Renderer::initialize(Window& window) {
         uniform vec3 uMaterialColor;
         uniform float uRoughness;
         uniform float uMetallic;
+        uniform sampler2D uAlbedoTexture;
+        uniform int uHasTexture;
 
         out vec4 FragColor;
 
         void main() {
             vec3 highlight = vec3(1.0, 0.72, 0.12);
-            vec3 materialColor = vertexColor * uMaterialColor;
+            vec3 textureColor = uHasTexture != 0
+                ? texture(uAlbedoTexture, vertexTexcoord).rgb
+                : vec3(1.0);
+            vec3 materialColor = vertexColor * uMaterialColor * textureColor;
             vec3 baseColor = mix(materialColor, highlight, uSelected * 0.65);
             vec3 normal = normalize(vertexNormal);
             vec3 lightDirection = normalize(vec3(-0.4, 0.8, 0.5));
@@ -165,6 +171,9 @@ bool Renderer::initialize(Window& window) {
     selectedLocation_ = glGetUniformLocation(shaderProgram_, "uSelected");
     normalMatrixLocation_ = glGetUniformLocation(shaderProgram_, "uNormalMatrix");
     useLightingLocation_ = glGetUniformLocation(shaderProgram_, "uUseLighting");
+    glUseProgram(shaderProgram_);
+    glUniform1i(glGetUniformLocation(shaderProgram_, "uAlbedoTexture"), 0);
+    glUseProgram(0);
 
     const float vertices[] = {
         // Posição             // Cor
@@ -819,6 +828,53 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
     return true;
 }
 
+bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
+    output = 0;
+    if (assetPath.empty() || assetDirectory_.empty()) return false;
+
+    const std::filesystem::path fullPath =
+        (std::filesystem::path(assetDirectory_) / assetPath).lexically_normal();
+    const std::string cacheKey = fullPath.string();
+    const auto cached = textureCache_.find(cacheKey);
+    if (cached != textureCache_.end()) {
+        output = cached->second.id;
+        return output != 0;
+    }
+    if (failedTextureLoads_.contains(cacheKey)) return false;
+
+    ImageData image;
+    std::string error;
+    if (!ImageLoader::load(fullPath, image, &error)) {
+        failedTextureLoads_.insert(cacheKey);
+        log(LogLevel::Warning, "Texture load failed: " + cacheKey + " (" + error + ")");
+        return false;
+    }
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    if (texture == 0) {
+        failedTextureLoads_.insert(cacheKey);
+        log(LogLevel::Error, "OpenGL could not allocate a texture: " + cacheKey);
+        return false;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+    textureCache_.emplace(cacheKey, GpuTexture{texture, image.width, image.height});
+    output = texture;
+    return true;
+}
+
 void Renderer::beginFrame(const Scene& scene) {
     if (!initialized_ || !activeWindow) return;
 
@@ -903,10 +959,18 @@ void Renderer::beginFrame(const Scene& scene) {
             glUniform3fv(materialColorLocation, 1, glm::value_ptr(materialColor));
             glUniform1f(roughnessLocation, material ? material->roughness : 0.5f);
             glUniform1f(metallicLocation, material ? material->metallic : 0.0f);
+            unsigned int materialTexture = 0;
+            const bool hasTexture = material &&
+                loadTexture(material->texturePath, materialTexture);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, hasTexture ? materialTexture : 0);
+            glUniform1i(glGetUniformLocation(shaderProgram_, "uHasTexture"), hasTexture ? 1 : 0);
             glUniform1i(useLightingLocation_, 1);
             glBindVertexArray(importedMesh.vao);
             glDrawElements(GL_TRIANGLES, importedMesh.indexCount, GL_UNSIGNED_INT, nullptr);
             glBindVertexArray(vao_);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glUniform1i(glGetUniformLocation(shaderProgram_, "uHasTexture"), 0);
             glUniform1i(useLightingLocation_, 0);
             glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
             glUniform1f(roughnessLocation, 0.5f);
@@ -958,6 +1022,12 @@ void Renderer::shutdown() {
     meshCache_.clear();
     cpuMeshCache_.clear();
     failedMeshLoads_.clear();
+    for (auto& [key, texture] : textureCache_) {
+        (void)key;
+        if (texture.id) glDeleteTextures(1, &texture.id);
+    }
+    textureCache_.clear();
+    failedTextureLoads_.clear();
     assetDirectory_.clear();
     if (vao_) glDeleteVertexArrays(1, &vao_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
