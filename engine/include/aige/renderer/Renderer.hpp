@@ -80,6 +80,7 @@ private:
     float mouseDeltaX_{0.0f};
     float mouseDeltaY_{0.0f};
     bool rotatingCamera_{false};
+    bool panningCamera_{false};
     EntityId selectedEntity_{InvalidEntity};
     int draggingAxis_{-1};
     bool transformChanged_{false};
