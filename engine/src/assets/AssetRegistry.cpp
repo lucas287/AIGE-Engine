@@ -38,7 +38,7 @@ AssetType AssetRegistry::classify(const std::filesystem::path& path) {
 
     if (extension == ".lua") return AssetType::Script;
 
-    return AssetType::Model;
+    return AssetType::Unknown;
 }
 
 bool AssetRegistry::isSupported(const std::filesystem::path& path) {
