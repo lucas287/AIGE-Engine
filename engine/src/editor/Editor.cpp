@@ -715,7 +715,7 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
         duplicateSelectedEntity(scene);
     }
-    if (ImGui::Button("Excluir selecionado", ImVec2(-1, 0)) && canDeleteSelection) {
+    if (ImGui::Button("Excluir selecionado  (Delete)", ImVec2(-1, 0)) && canDeleteSelection) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
         sceneDirty_ = true;
@@ -1001,6 +1001,16 @@ void Editor::render(Scene& scene) {
     if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false) &&
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
         focusSelectedName_ = true;
+    }
+
+    if (!io.WantTextInput && !io.WantCaptureKeyboard &&
+        ImGui::IsKeyPressed(ImGuiKey_Delete, false) &&
+        selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
+        pushUndo(scene);
+        scene.destroyEntity(selectedEntity_);
+        selectedEntity_ = InvalidEntity;
+        sceneDirty_ = true;
+        statusMessage_ = "Objeto excluido (Delete).";
     }
 
     if (io.KeyCtrl && !io.WantTextInput) {
