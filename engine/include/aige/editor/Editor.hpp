@@ -54,6 +54,7 @@ private:
     EntityId selectedEntity_{InvalidEntity};
     char hierarchyFilter_[128]{};
     char assetFilter_[128]{};
+    int assetTypeFilter_{0}; // 0 = todos; demais valores correspondem a AssetType + 1
     bool focusHierarchyFilter_{false};
     bool focusSelectedName_{false};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
