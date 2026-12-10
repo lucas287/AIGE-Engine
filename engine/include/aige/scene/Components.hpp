@@ -10,5 +10,6 @@ struct MaterialComponent {
     glm::vec3 baseColor{0.8f, 0.8f, 0.8f};
     float roughness{0.5f};
     float metallic{0.0f};
+    std::string texturePath;
 };
 }
