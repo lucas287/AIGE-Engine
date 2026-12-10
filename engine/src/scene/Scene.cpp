@@ -46,7 +46,8 @@ bool validMaterial(const MaterialComponent& value) {
     return colorValid(value.baseColor.r) && colorValid(value.baseColor.g) &&
            colorValid(value.baseColor.b) && std::isfinite(value.roughness) &&
            value.roughness >= 0.04f && value.roughness <= 1.0f &&
-           std::isfinite(value.metallic) && value.metallic >= 0.0f && value.metallic <= 1.0f &&\n           validMaterialTexturePath(value.texturePath);
+           std::isfinite(value.metallic) && value.metallic >= 0.0f && value.metallic <= 1.0f &&
+           validMaterialTexturePath(value.texturePath);
 }
 
 bool finiteTransform(const Transform& value) {
