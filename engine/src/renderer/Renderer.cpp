@@ -461,8 +461,10 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
         mouseDeltaY_ += event.motion.yrel;
     } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
         if (ImGui::GetIO().WantCaptureMouse) return;
-        cameraDistance_ -= event.wheel.y * 0.8f;
-        cameraDistance_ = glm::clamp(cameraDistance_, 1.5f, 40.0f);
+        // Scale zoom proportionally to the current distance for predictable
+        // navigation both close to and far away from the scene.
+        cameraDistance_ *= std::exp(-event.wheel.y * 0.12f);
+        cameraDistance_ = glm::clamp(cameraDistance_, 0.5f, 100.0f);
     }
 }
 
@@ -471,7 +473,7 @@ void Renderer::updateCamera(float deltaSeconds) {
 
     const float dt = glm::clamp(deltaSeconds, 0.0f, 0.1f);
     constexpr float mouseSensitivity = 0.004f;
-    constexpr float moveSpeed = 5.0f;
+    constexpr float baseMoveSpeed = 5.0f;
 
     cameraYaw_ -= mouseDeltaX_ * mouseSensitivity;
     cameraPitch_ -= mouseDeltaY_ * mouseSensitivity;
@@ -496,6 +498,10 @@ void Renderer::updateCamera(float deltaSeconds) {
     if (keys[SDL_SCANCODE_Q]) movement.y -= 1.0f;
 
     if (ImGui::GetIO().WantCaptureKeyboard) return;
+
+    const bool fastMove = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    const bool slowMove = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+    const float moveSpeed = baseMoveSpeed * (fastMove ? 4.0f : (slowMove ? 0.25f : 1.0f));
 
     if (glm::dot(movement, movement) > 0.0f) {
         cameraTarget_ += glm::normalize(movement) * moveSpeed * dt;
