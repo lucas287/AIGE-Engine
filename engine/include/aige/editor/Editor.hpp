@@ -53,6 +53,7 @@ private:
     SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
     char hierarchyFilter_[128]{};
+    char assetFilter_[128]{};
     bool focusHierarchyFilter_{false};
     bool focusSelectedName_{false};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
