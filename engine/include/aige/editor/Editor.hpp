@@ -67,6 +67,7 @@ private:
     bool assetsRefreshRequested_{true};
     std::vector<AssetEntry> assetEntries_;
     std::string selectedAssetPath_;
+    std::string selectedTexturePath_;
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
