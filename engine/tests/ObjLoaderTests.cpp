@@ -55,6 +55,31 @@ int main() {
         "vt 0 0\n"
         "f 1/1 2/1 3/1\n");
     check(aige::ObjLoader::load(slash, mesh, &error), "accepts vertex texture index syntax");
+    check(mesh.texcoords.size() == 6, "stores one UV pair per imported vertex");
+    check(mesh.texcoords[0] == 0.0f && mesh.texcoords[1] == 0.0f,
+          "preserves OBJ texture coordinates");
+    const auto uvSeam = writeFixture("uv_seam.obj",
+        "v 0 0 0\n"
+        "v 1 0 0\n"
+        "v 0 1 0\n"
+        "vt 0 0\n"
+        "vt 1 0\n"
+        "vt 0 1\n"
+        "vt 1 1\n"
+        "f 1/1 2/2 3/3\n"
+        "f 1/4 3/3 2/2\n");
+    check(aige::ObjLoader::load(uvSeam, mesh, &error), "loads OBJ texture seams");
+    check(mesh.positions.size() == 12, "duplicates vertices when UV seams require it");
+    check(mesh.texcoords.size() == 8, "keeps UV coordinates aligned with split vertices");
+    const auto negativeUv = writeFixture("negative_uv.obj",
+        "v 0 0 0\n"
+        "v 1 0 0\n"
+        "v 0 1 0\n"
+        "vt 0 0\n"
+        "vt 1 0\n"
+        "vt 0 1\n"
+        "f 1/-3 2/-2 3/-1\n");
+    check(aige::ObjLoader::load(negativeUv, mesh, &error), "supports negative OBJ texture indices");
 
     const auto invalid = writeFixture("invalid.obj",
         "v 0 0 0\n"
