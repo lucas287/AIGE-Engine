@@ -43,6 +43,7 @@ add_executable(aige_runtime
     src/assets/ObjLoader.cpp
     src/scene/Scene.cpp
     src/renderer/Renderer.cpp
+    src/renderer/MeshPicking.cpp
     src/scripting/LuaRuntime.cpp
     src/editor/Editor.cpp
 
@@ -114,6 +115,15 @@ if(BUILD_TESTING)
         src/assets/AssetRegistry.cpp
     )
 
+    add_executable(aige_mesh_picking_tests
+        tests/MeshPickingTests.cpp
+        src/renderer/MeshPicking.cpp
+    )
+    target_include_directories(aige_mesh_picking_tests PRIVATE
+        include
+        "${GLM_INCLUDE_DIR}"
+    )
+
     add_executable(aige_obj_loader_tests
         tests/ObjLoaderTests.cpp
         src/assets/ObjLoader.cpp
@@ -131,12 +141,14 @@ if(BUILD_TESTING)
         target_compile_options(aige_recent_projects_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_asset_registry_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_obj_loader_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_mesh_picking_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_recent_projects_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_asset_registry_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_obj_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_mesh_picking_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
@@ -144,4 +156,5 @@ if(BUILD_TESTING)
     add_test(NAME aige_recent_projects_tests COMMAND aige_recent_projects_tests)
     add_test(NAME aige_asset_registry_tests COMMAND aige_asset_registry_tests)
     add_test(NAME aige_obj_loader_tests COMMAND aige_obj_loader_tests)
+    add_test(NAME aige_mesh_picking_tests COMMAND aige_mesh_picking_tests)
 endif()
