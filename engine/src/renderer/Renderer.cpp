@@ -487,7 +487,7 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
 
     ObjMeshData data;
     std::string error;
-    if (!ObjLoader::load(fullPath, data, error) || data.positions.empty() ||
+    if (!ObjLoader::load(fullPath, data, &error) || data.positions.empty() ||
         data.indices.empty() ||
         data.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
         failedMeshLoads_.insert(cacheKey);
