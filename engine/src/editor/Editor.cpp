@@ -728,14 +728,14 @@ void Editor::drawHierarchy(Scene& scene) {
     const float clearButtonWidth =
         ImGui::CalcTextSize("Limpar").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const float filterWidth = ImGui::GetContentRegionAvail().x -
-        (hierarchyFilter_[0] != '\\0'
+        (hierarchyFilter_[0] != '\0'
             ? clearButtonWidth + ImGui::GetStyle().ItemSpacing.x
             : 0.0f);
     ImGui::SetNextItemWidth(std::max(1.0f, filterWidth));
     ImGui::InputTextWithHint("##hierarchy_filter", "Filtrar objetos...", hierarchyFilter_, sizeof(hierarchyFilter_));
-    if (hierarchyFilter_[0] != '\\0') {
+    if (hierarchyFilter_[0] != '\0') {
         ImGui::SameLine();
-        if (ImGui::Button("Limpar")) hierarchyFilter_[0] = '\\0';
+        if (ImGui::Button("Limpar")) hierarchyFilter_[0] = '\0';
     }
 
     std::string filter = hierarchyFilter_;
