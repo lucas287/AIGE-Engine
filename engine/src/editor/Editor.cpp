@@ -1031,56 +1031,81 @@ void Editor::drawAssetsPanel(Scene& scene) {
     std::transform(filter.begin(), filter.end(), filter.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
 
-    std::size_t visibleAssetCount = 0;
+    auto assetTypeLabel = [](AssetType type) -> const char* {
+        switch (type) {
+            case AssetType::Model: return "Modelo";
+            case AssetType::Texture: return "Textura";
+            case AssetType::Audio: return "Audio";
+            case AssetType::Material: return "Material";
+            case AssetType::Script: return "Script";
+            case AssetType::Unknown: break;
+        }
+        return "Desconhecido";
+    };
+
+    std::vector<const AssetEntry*> visibleAssets;
     for (const AssetEntry& asset : assetEntries_) {
         const std::string relative = asset.relativePath.generic_string();
         const std::string filename = asset.relativePath.filename().string();
-        const char* type = "Desconhecido";
-        switch (asset.type) {
-            case AssetType::Model: type = "Modelo"; break;
-            case AssetType::Texture: type = "Textura"; break;
-            case AssetType::Audio: type = "Audio"; break;
-            case AssetType::Material: type = "Material"; break;
-            case AssetType::Script: type = "Script"; break;
-            case AssetType::Unknown: break;
-        }
-        std::string searchable = filename + " " + relative + " " + type;
+        std::string searchable = filename + " " + relative + " " + assetTypeLabel(asset.type);
         std::transform(searchable.begin(), searchable.end(), searchable.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (filter.empty() || searchable.find(filter) != std::string::npos) {
-            ++visibleAssetCount;
+            visibleAssets.push_back(&asset);
         }
     }
 
-    ImGui::TextDisabled("%zu de %zu asset(s)", visibleAssetCount, assetEntries_.size());
+    ImGui::TextDisabled("%zu de %zu asset(s)", visibleAssets.size(), assetEntries_.size());
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
-    } else if (visibleAssetCount == 0) {
+    } else if (visibleAssets.empty()) {
         ImGui::TextDisabled("Nenhum asset corresponde a pesquisa.");
     } else if (ImGui::BeginTable("AssetList", 3,
                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-               ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 0))) {
+               ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY |
+               ImGuiTableFlags_Sortable, ImVec2(0, 0))) {
         ImGui::TableSetupColumn("Nome");
         ImGui::TableSetupColumn("Tipo", ImGuiTableColumnFlags_WidthFixed, 100.0f);
         ImGui::TableSetupColumn("Caminho");
         ImGui::TableHeadersRow();
 
-        for (const AssetEntry& asset : assetEntries_) {
+        if (ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs()) {
+            if (sortSpecs->SpecsCount > 0) {
+                const ImGuiTableColumnSortSpecs sortSpec = sortSpecs->Specs[0];
+                std::sort(visibleAssets.begin(), visibleAssets.end(),
+                          [sortSpec, &assetTypeLabel](const AssetEntry* lhs, const AssetEntry* rhs) {
+                    std::string left;
+                    std::string right;
+                    switch (sortSpec.ColumnIndex) {
+                        case 0:
+                            left = lhs->relativePath.filename().string();
+                            right = rhs->relativePath.filename().string();
+                            break;
+                        case 1:
+                            left = assetTypeLabel(lhs->type);
+                            right = assetTypeLabel(rhs->type);
+                            break;
+                        default:
+                            left = lhs->relativePath.generic_string();
+                            right = rhs->relativePath.generic_string();
+                            break;
+                    }
+                    std::transform(left.begin(), left.end(), left.begin(),
+                                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    std::transform(right.begin(), right.end(), right.begin(),
+                                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    return sortSpec.SortDirection == ImGuiSortDirection_Descending
+                        ? left > right : left < right;
+                });
+                sortSpecs->SpecsDirty = false;
+            }
+        }
+
+        for (const AssetEntry* assetEntry : visibleAssets) {
+            const AssetEntry& asset = *assetEntry;
             const std::string relative = asset.relativePath.generic_string();
             const std::string filename = asset.relativePath.filename().string();
-            const char* type = "Desconhecido";
-            switch (asset.type) {
-                case AssetType::Model: type = "Modelo"; break;
-                case AssetType::Texture: type = "Textura"; break;
-                case AssetType::Audio: type = "Audio"; break;
-                case AssetType::Material: type = "Material"; break;
-                case AssetType::Script: type = "Script"; break;
-                case AssetType::Unknown: break;
-            }
-            std::string searchable = filename + " " + relative + " " + type;
-            std::transform(searchable.begin(), searchable.end(), searchable.begin(),
-                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            if (!filter.empty() && searchable.find(filter) == std::string::npos) continue;
+            const char* type = assetTypeLabel(asset.type);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
