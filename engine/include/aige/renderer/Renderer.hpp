@@ -77,6 +77,8 @@ private:
 
     int mvpLocation_{-1};
     int selectedLocation_{-1};
+    int normalMatrixLocation_{-1};
+    int useLightingLocation_{-1};
 
     glm::vec3 cameraTarget_{0.0f, 0.0f, 0.0f};
     float cameraYaw_{0.5404f};
