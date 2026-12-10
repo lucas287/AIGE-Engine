@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <filesystem>
 #include <cstdint>
 #include <vector>
 #include <unordered_map>
@@ -47,6 +48,7 @@ private:
         unsigned int id{0};
         int width{0};
         int height{0};
+        std::filesystem::file_time_type lastWriteTime{};
     };
 
     struct GpuMesh {
@@ -69,7 +71,7 @@ private:
     std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
     std::unordered_set<std::string> failedMeshLoads_;
     std::unordered_map<std::string, GpuTexture> textureCache_;
-    std::unordered_set<std::string> failedTextureLoads_;
+    std::unordered_map<std::string, std::filesystem::file_time_type> failedTextureLoads_;
 
     std::string backendName_{"OpenGL 3.3 Core"};
 
