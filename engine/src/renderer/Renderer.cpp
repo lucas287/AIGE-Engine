@@ -95,20 +95,28 @@ bool Renderer::initialize(Window& window) {
         uniform float uSelected;
         uniform int uUseLighting;
         uniform vec3 uViewPosition;
+        uniform vec3 uMaterialColor;
+        uniform float uRoughness;
+        uniform float uMetallic;
 
         out vec4 FragColor;
 
         void main() {
             vec3 highlight = vec3(1.0, 0.72, 0.12);
-            vec3 baseColor = mix(vertexColor, highlight, uSelected * 0.65);
+            vec3 materialColor = vertexColor * uMaterialColor;
+            vec3 baseColor = mix(materialColor, highlight, uSelected * 0.65);
             vec3 normal = normalize(vertexNormal);
             vec3 lightDirection = normalize(vec3(-0.4, 0.8, 0.5));
             float diffuse = max(dot(normal, lightDirection), 0.0);
             vec3 viewDirection = normalize(uViewPosition - vertexWorldPosition);
             vec3 halfwayDirection = normalize(lightDirection + viewDirection);
-            float specular = pow(max(dot(normal, halfwayDirection), 0.0), 32.0) * 0.28;
-            float lighting = uUseLighting != 0 ? (0.20 + 0.68 * diffuse + specular) : 1.0;
-            FragColor = vec4(baseColor * lighting, 1.0);
+            float specularPower = mix(96.0, 8.0, uRoughness);
+            float specularStrength = mix(0.28, 0.75, uMetallic);
+            vec3 specularColor = mix(vec3(1.0), materialColor, uMetallic);
+            vec3 specular = specularColor *
+                pow(max(dot(normal, halfwayDirection), 0.0), specularPower) * specularStrength;
+            float lighting = uUseLighting != 0 ? (0.20 + 0.68 * diffuse) : 1.0;
+            FragColor = vec4(baseColor * lighting + specular * float(uUseLighting != 0), 1.0);
         }
     )";
 
@@ -837,6 +845,12 @@ void Renderer::beginFrame(const Scene& scene) {
     glUseProgram(shaderProgram_);
     const int modelLocation = glGetUniformLocation(shaderProgram_, "uModel");
     const int viewPositionLocation = glGetUniformLocation(shaderProgram_, "uViewPosition");
+    const int materialColorLocation = glGetUniformLocation(shaderProgram_, "uMaterialColor");
+    const int roughnessLocation = glGetUniformLocation(shaderProgram_, "uRoughness");
+    const int metallicLocation = glGetUniformLocation(shaderProgram_, "uMetallic");
+    glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
+    glUniform1f(roughnessLocation, 0.5f);
+    glUniform1f(metallicLocation, 0.0f);
     glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
     glUniform3fv(viewPositionLocation, 1, glm::value_ptr(cameraPosition));
 
@@ -876,11 +890,19 @@ void Renderer::beginFrame(const Scene& scene) {
                 glm::mat3(modelMatrix)));
             glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE,
                                glm::value_ptr(normalMatrix));
+            const MaterialComponent* material = scene.material(id);
+            const glm::vec3 materialColor = material ? material->baseColor : glm::vec3(1.0f);
+            glUniform3fv(materialColorLocation, 1, glm::value_ptr(materialColor));
+            glUniform1f(roughnessLocation, material ? material->roughness : 0.5f);
+            glUniform1f(metallicLocation, material ? material->metallic : 0.0f);
             glUniform1i(useLightingLocation_, 1);
             glBindVertexArray(importedMesh.vao);
             glDrawElements(GL_TRIANGLES, importedMesh.indexCount, GL_UNSIGNED_INT, nullptr);
             glBindVertexArray(vao_);
             glUniform1i(useLightingLocation_, 0);
+            glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
+            glUniform1f(roughnessLocation, 0.5f);
+            glUniform1f(metallicLocation, 0.0f);
         } else {
             glUniform1i(useLightingLocation_, 0);
             glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
