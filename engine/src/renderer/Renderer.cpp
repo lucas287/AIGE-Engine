@@ -69,15 +69,19 @@ bool Renderer::initialize(Window& window) {
         layout (location = 2) in vec3 aNormal;
 
         uniform mat4 uMVP;
+        uniform mat4 uModel;
         uniform mat3 uNormalMatrix;
 
         out vec3 vertexColor;
         out vec3 vertexNormal;
+        out vec3 vertexWorldPosition;
 
         void main() {
+            vec4 worldPosition = uModel * vec4(aPosition, 1.0);
             gl_Position = uMVP * vec4(aPosition, 1.0);
             vertexColor = aColor;
             vertexNormal = normalize(uNormalMatrix * aNormal);
+            vertexWorldPosition = worldPosition.xyz;
         }
     )";
 
@@ -86,17 +90,24 @@ bool Renderer::initialize(Window& window) {
 
         in vec3 vertexColor;
         in vec3 vertexNormal;
+        in vec3 vertexWorldPosition;
 
         uniform float uSelected;
         uniform int uUseLighting;
+        uniform vec3 uViewPosition;
 
         out vec4 FragColor;
 
         void main() {
             vec3 highlight = vec3(1.0, 0.72, 0.12);
             vec3 baseColor = mix(vertexColor, highlight, uSelected * 0.65);
-            float diffuse = max(dot(normalize(vertexNormal), normalize(vec3(-0.4, 0.8, 0.5))), 0.0);
-            float lighting = uUseLighting != 0 ? (0.22 + 0.78 * diffuse) : 1.0;
+            vec3 normal = normalize(vertexNormal);
+            vec3 lightDirection = normalize(vec3(-0.4, 0.8, 0.5));
+            float diffuse = max(dot(normal, lightDirection), 0.0);
+            vec3 viewDirection = normalize(uViewPosition - vertexWorldPosition);
+            vec3 halfwayDirection = normalize(lightDirection + viewDirection);
+            float specular = pow(max(dot(normal, halfwayDirection), 0.0), 32.0) * 0.28;
+            float lighting = uUseLighting != 0 ? (0.20 + 0.68 * diffuse + specular) : 1.0;
             FragColor = vec4(baseColor * lighting, 1.0);
         }
     )";
@@ -824,6 +835,10 @@ void Renderer::beginFrame(const Scene& scene) {
     );
 
     glUseProgram(shaderProgram_);
+    const int modelLocation = glGetUniformLocation(shaderProgram_, "uModel");
+    const int viewPositionLocation = glGetUniformLocation(shaderProgram_, "uViewPosition");
+    glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
+    glUniform3fv(viewPositionLocation, 1, glm::value_ptr(cameraPosition));
 
     // Draw the editor grid before scene objects.
     const glm::mat4 gridMvp = projection * view;
@@ -855,8 +870,10 @@ void Renderer::beginFrame(const Scene& scene) {
         const MeshComponent* mesh = scene.mesh(id);
         GpuMesh importedMesh;
         if (mesh && loadMesh(mesh->assetId, importedMesh)) {
+            const glm::mat4 modelMatrix = transform->value.matrix();
+            glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(modelMatrix));
             const glm::mat3 normalMatrix = glm::transpose(glm::inverse(
-                glm::mat3(transform->value.matrix())));
+                glm::mat3(modelMatrix)));
             glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE,
                                glm::value_ptr(normalMatrix));
             glUniform1i(useLightingLocation_, 1);
