@@ -43,6 +43,12 @@ private:
         std::vector<std::uint32_t> indices;
     };
 
+    struct GpuTexture {
+        unsigned int id{0};
+        int width{0};
+        int height{0};
+    };
+
     struct GpuMesh {
         unsigned int vao{0};
         unsigned int vbo{0};
@@ -53,6 +59,7 @@ private:
     };
 
     bool loadMesh(const std::string& assetPath, GpuMesh& output);
+    bool loadTexture(const std::string& assetPath, unsigned int& output);
     void loadCameraSettings();
     void saveCameraSettings() const;
 
@@ -61,6 +68,8 @@ private:
     std::unordered_map<std::string, GpuMesh> meshCache_;
     std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
     std::unordered_set<std::string> failedMeshLoads_;
+    std::unordered_map<std::string, GpuTexture> textureCache_;
+    std::unordered_set<std::string> failedTextureLoads_;
 
     std::string backendName_{"OpenGL 3.3 Core"};
 
