@@ -29,14 +29,14 @@ bool validMeshAssetPath(const std::string& value) {
     return true;
 }
 
-bool validMaterial(const MaterialComponent& value) {
+bool validMaterialTexturePath(const std::string& value) {\n    if (value.empty()) return true;\n    const std::filesystem::path path(value);\n    if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;\n    for (const auto& part : path) {\n        if (part == ".." || part == ".") return false;\n    }\n    return true;\n}\n\nbool validMaterial(const MaterialComponent& value) {
     const auto colorValid = [](float component) {
         return std::isfinite(component) && component >= 0.0f && component <= 1.0f;
     };
     return colorValid(value.baseColor.r) && colorValid(value.baseColor.g) &&
            colorValid(value.baseColor.b) && std::isfinite(value.roughness) &&
            value.roughness >= 0.04f && value.roughness <= 1.0f &&
-           std::isfinite(value.metallic) && value.metallic >= 0.0f && value.metallic <= 1.0f;
+           std::isfinite(value.metallic) && value.metallic >= 0.0f && value.metallic <= 1.0f &&\n           validMaterialTexturePath(value.texturePath);
 }
 
 bool finiteTransform(const Transform& value) {
@@ -222,7 +222,7 @@ bool Scene::saveToFile(const std::string& path) const {
             if (const MaterialComponent* value = material(id)) {
                 if (!validMaterial(*value)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
                 file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
-                     << ' ' << value->roughness << ' ' << value->metallic;
+                     << ' ' << value->roughness << ' ' << value->metallic;\n                file << ' ' << std::quoted(value->texturePath);
             } else {
                 file << " 0";
             }
@@ -317,7 +317,7 @@ bool Scene::loadFromFile(const std::string& path) {
         }
 
         if (version >= 3 && !(file >> std::quoted(meshAsset))) return false;
-        if (version == 4 && (!(file >> hasMaterial) || (hasMaterial != 0 && hasMaterial != 1))) return false;
+        if (version >= 4 && (!(file >> hasMaterial) || (hasMaterial != 0 && hasMaterial != 1))) return false;
         if (version == 4 && hasMaterial == 1 &&
             !(file >> materialValue.baseColor.r >> materialValue.baseColor.g >> materialValue.baseColor.b
                   >> materialValue.roughness >> materialValue.metallic)) return false;
