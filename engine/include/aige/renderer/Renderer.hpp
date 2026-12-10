@@ -27,6 +27,7 @@ public:
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void setTransformMode(int mode) { transformMode_ = mode; }
     void updateCamera(float deltaSeconds);
+    void focusSelectedEntity(const Scene& scene);
     void setAssetDirectory(const std::string& directory);
     void setProjectDirectory(const std::string& directory);
     void endFrame();
