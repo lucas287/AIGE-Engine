@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aige/platform/Window.hpp"
+#include "aige/assets/AssetRegistry.hpp"
 #include "aige/scene/Scene.hpp"
 #include "aige/project/Project.hpp"
 #include "aige/project/RecentProjects.hpp"
@@ -30,7 +31,8 @@ private:
         None,
         OpenScene,
         SaveScene,
-        OpenProject
+        OpenProject,
+        ImportAsset
     };
 
     struct DialogState {
@@ -53,6 +55,8 @@ private:
     RecentProjects recentProjects_;
     std::string recentProjectsFile_;
     bool hasProject_{false};
+    bool assetsRefreshRequested_{true};
+    std::vector<AssetEntry> assetEntries_;
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
@@ -78,6 +82,7 @@ private:
     void requestOpenSceneDialog();
     void requestSaveSceneDialog();
     void requestOpenProjectDialog();
+    void requestImportAssetDialog();
     bool createProjectFromForm(Scene& scene);
     bool openProjectFromPath(Scene& scene, const std::string& path);
     void processFileDialogResult(Scene& scene);
@@ -95,6 +100,7 @@ private:
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
+    void drawAssetsPanel();
 };
 
 }
