@@ -1,5 +1,7 @@
 #include "aige/renderer/MeshPicking.hpp"
 
+#include <glm/glm.hpp>
+
 #include <cmath>
 
 namespace aige {
