@@ -66,11 +66,15 @@ int main() {
     aige::MaterialComponent playerMaterial;
     playerMaterial.baseColor = {0.2f, 0.4f, 0.8f};
     playerMaterial.roughness = 0.25f;
-    playerMaterial.metallic = 0.7f;\n    playerMaterial.texturePath = "Textures/hero_diffuse.png";
+    playerMaterial.metallic = 0.7f;
+    playerMaterial.texturePath = "Textures/hero_diffuse.png";
     check(scene.setMaterial(player, playerMaterial), "assign valid material properties");
     aige::MaterialComponent invalidMaterial;
     invalidMaterial.baseColor = {2.0f, 0.0f, 0.0f};
-    check(!scene.setMaterial(player, invalidMaterial), "reject out-of-range material color");\n    aige::MaterialComponent invalidTextureMaterial = playerMaterial;\n    invalidTextureMaterial.texturePath = "../outside.png";\n    check(!scene.setMaterial(player, invalidTextureMaterial), "reject material texture path traversal");
+    check(!scene.setMaterial(player, invalidMaterial), "reject out-of-range material color");
+    aige::MaterialComponent invalidTextureMaterial = playerMaterial;
+    invalidTextureMaterial.texturePath = "../outside.png";
+    check(!scene.setMaterial(player, invalidTextureMaterial), "reject material texture path traversal");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -82,7 +86,8 @@ int main() {
     check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
     check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
-          near(scene.material(player)->metallic, 0.7f) &&\n          scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
+          near(scene.material(player)->metallic, 0.7f) &&
+          scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
