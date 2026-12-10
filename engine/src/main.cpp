@@ -83,6 +83,7 @@ int main() {
         previousTicks = currentTicks;
         renderer.updateCamera(deltaSeconds);
 
+        renderer.setProjectDirectory(editor.projectDirectory());
         renderer.setAssetDirectory(editor.assetDirectory());
         renderer.beginFrame(scene);
 
