@@ -12,6 +12,7 @@ struct SceneSnapshotEntity {
     EntityId id{InvalidEntity};
     std::string name;
     Transform transform{};
+    std::string meshAsset;
 };
 
 struct SceneSnapshot {
@@ -29,6 +30,8 @@ public:
     TransformComponent* transform(EntityId id);
     const TransformComponent* transform(EntityId id) const;
     const NameComponent* name(EntityId id) const;
+    const MeshComponent* mesh(EntityId id) const;
+    bool setMesh(EntityId id, const std::string& assetPath);
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
@@ -41,5 +44,6 @@ private:
     std::vector<EntityId> alive_;
     std::unordered_map<EntityId, NameComponent> names_;
     std::unordered_map<EntityId, TransformComponent> transforms_;
+    std::unordered_map<EntityId, MeshComponent> meshes_;
 };
 }
