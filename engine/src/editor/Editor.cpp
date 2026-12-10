@@ -532,6 +532,9 @@ void Editor::drawMenuBar(Scene& scene) {
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
+                duplicateTransform->value.position.x = glm::clamp(
+                    duplicateTransform->value.position.x + 1.0f, -1000000.0f, 1000000.0f
+                );
                 if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
                 sceneDirty_ = true;
                 selectedEntity_ = duplicate;
@@ -691,6 +694,9 @@ void Editor::drawHierarchy(Scene& scene) {
             const EntityId duplicate = scene.createEntity(duplicateName);
             if (TransformComponent* duplicateTransform = scene.transform(duplicate)) {
                 duplicateTransform->value = sourceTransform->value;
+                duplicateTransform->value.position.x = glm::clamp(
+                    duplicateTransform->value.position.x + 1.0f, -1000000.0f, 1000000.0f
+                );
                 if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
                 sceneDirty_ = true;
                 selectedEntity_ = duplicate;
