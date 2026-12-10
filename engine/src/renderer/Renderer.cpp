@@ -841,17 +841,38 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
     const std::filesystem::path fullPath =
         (std::filesystem::path(assetDirectory_) / assetPath).lexically_normal();
     const std::string cacheKey = fullPath.string();
+    std::error_code timestampError;
+    const auto lastWriteTime = std::filesystem::last_write_time(fullPath, timestampError);
+    if (timestampError) {
+        const auto failed = failedTextureLoads_.find(cacheKey);
+        if (failed == failedTextureLoads_.end() ||
+            failed->second != std::filesystem::file_time_type::min()) {
+            failedTextureLoads_[cacheKey] = std::filesystem::file_time_type::min();
+            log(LogLevel::Warning, "Texture file is unavailable: " + cacheKey);
+        }
+        return false;
+    }
+
     const auto cached = textureCache_.find(cacheKey);
     if (cached != textureCache_.end()) {
-        output = cached->second.id;
-        return output != 0;
+        if (cached->second.lastWriteTime == lastWriteTime) {
+            output = cached->second.id;
+            return output != 0;
+        }
+        if (cached->second.id) glDeleteTextures(1, &cached->second.id);
+        textureCache_.erase(cached);
     }
-    if (failedTextureLoads_.contains(cacheKey)) return false;
+
+    const auto failed = failedTextureLoads_.find(cacheKey);
+    if (failed != failedTextureLoads_.end()) {
+        if (failed->second == lastWriteTime) return false;
+        failedTextureLoads_.erase(failed);
+    }
 
     ImageData image;
     std::string error;
     if (!ImageLoader::load(fullPath, image, &error)) {
-        failedTextureLoads_.insert(cacheKey);
+        failedTextureLoads_[cacheKey] = lastWriteTime;
         log(LogLevel::Warning, "Texture load failed: " + cacheKey + " (" + error + ")");
         return false;
     }
@@ -899,7 +920,7 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
         return false;
     }
 
-    textureCache_.emplace(cacheKey, GpuTexture{texture, image.width, image.height});
+    textureCache_.emplace(cacheKey, GpuTexture{texture, image.width, image.height, lastWriteTime});
     output = texture;
     return true;
 }
