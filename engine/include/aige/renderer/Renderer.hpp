@@ -28,6 +28,7 @@ public:
     void setTransformMode(int mode) { transformMode_ = mode; }
     void updateCamera(float deltaSeconds);
     void setAssetDirectory(const std::string& directory);
+    void setProjectDirectory(const std::string& directory);
     void endFrame();
     void shutdown();
 
@@ -51,8 +52,11 @@ private:
     };
 
     bool loadMesh(const std::string& assetPath, GpuMesh& output);
+    void loadCameraSettings();
+    void saveCameraSettings() const;
 
     std::string assetDirectory_;
+    std::string projectDirectory_;
     std::unordered_map<std::string, GpuMesh> meshCache_;
     std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
     std::unordered_set<std::string> failedMeshLoads_;
