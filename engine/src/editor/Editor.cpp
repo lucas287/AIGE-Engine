@@ -1142,51 +1142,54 @@ void Editor::drawAssetsPanel(Scene& scene) {
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            if (asset.type == AssetType::Model &&
-                asset.relativePath.extension() == ".obj") {
+            const bool isSelectableModel = asset.type == AssetType::Model &&
+                asset.relativePath.extension() == ".obj";
+            if (isSelectableModel) {
                 const bool selected = selectedAssetPath_ == relative;
                 const std::string selectableLabel = filename + "##asset_" + relative;
                 if (ImGui::Selectable(selectableLabel.c_str(), selected,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
                     selectedAssetPath_ = relative;
                 }
-                if (ImGui::BeginPopupContextItem(("AssetContext_" + relative).c_str())) {
-                    if (ImGui::MenuItem("Copiar caminho")) {
-                        const std::string absolutePath = (currentProject_.assetsPath() / asset.relativePath).string();
-                        ImGui::SetClipboardText(absolutePath.c_str());
-                        statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
-                    }
+            } else {
+                ImGui::TextUnformatted(filename.c_str());
+            }
+            if (ImGui::BeginPopupContextItem(("AssetContext_" + relative).c_str())) {
+                if (ImGui::MenuItem("Copiar caminho")) {
+                    const std::string absolutePath = (currentProject_.assetsPath() / asset.relativePath).string();
+                    ImGui::SetClipboardText(absolutePath.c_str());
+                    statusMessage_ = "Caminho do asset copiado para a area de transferencia.";
+                }
+                if (isSelectableModel) {
                     if (ImGui::MenuItem("Selecionar asset")) selectedAssetPath_ = relative;
                     if (ImGui::MenuItem("Mostrar detalhes")) {
                         selectedAssetPath_ = relative;
                         statusMessage_ = "Asset selecionado: " + relative;
                     }
-                    if (ImGui::MenuItem("Abrir local do arquivo")) {
-                        const std::filesystem::path assetPath = currentProject_.assetsPath() / asset.relativePath;
-                        const std::string directory = assetPath.parent_path().generic_string();
-                        std::string fileUrl = "file:///";
-                        constexpr char hex[] = "0123456789ABCDEF";
-                        for (unsigned char ch : directory) {
-                            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                                (ch >= '0' && ch <= '9') || ch == '/' || ch == ':' ||
-                                ch == '-' || ch == '_' || ch == '.' || ch == '~') {
-                                fileUrl.push_back(static_cast<char>(ch));
-                            } else {
-                                fileUrl.push_back('%');
-                                fileUrl.push_back(hex[ch >> 4]);
-                                fileUrl.push_back(hex[ch & 0x0F]);
-                            }
-                        }
-                        if (!SDL_OpenURL(fileUrl.c_str())) {
-                            statusMessage_ = "Nao foi possivel abrir o local do asset: " + std::string(SDL_GetError());
+                }
+                if (ImGui::MenuItem("Abrir local do arquivo")) {
+                    const std::filesystem::path assetPath = currentProject_.assetsPath() / asset.relativePath;
+                    const std::string directory = assetPath.parent_path().generic_string();
+                    std::string fileUrl = "file:///";
+                    constexpr char hex[] = "0123456789ABCDEF";
+                    for (unsigned char ch : directory) {
+                        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                            (ch >= '0' && ch <= '9') || ch == '/' || ch == ':' ||
+                            ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+                            fileUrl.push_back(static_cast<char>(ch));
                         } else {
-                            statusMessage_ = "Pasta do asset aberta no explorador do sistema.";
+                            fileUrl.push_back('%');
+                            fileUrl.push_back(hex[ch >> 4]);
+                            fileUrl.push_back(hex[ch & 0x0F]);
                         }
                     }
-                    ImGui::EndPopup();
+                    if (!SDL_OpenURL(fileUrl.c_str())) {
+                        statusMessage_ = "Nao foi possivel abrir o local do asset: " + std::string(SDL_GetError());
+                    } else {
+                        statusMessage_ = "Pasta do asset aberta no explorador do sistema.";
+                    }
                 }
-            } else {
-                ImGui::TextUnformatted(filename.c_str());
+                ImGui::EndPopup();
             }
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(type);
