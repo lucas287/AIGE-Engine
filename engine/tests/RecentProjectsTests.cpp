@@ -1,6 +1,7 @@
 #include "aige/project/RecentProjects.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
