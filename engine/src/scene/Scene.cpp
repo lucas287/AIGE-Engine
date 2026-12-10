@@ -29,6 +29,16 @@ bool validMeshAssetPath(const std::string& value) {
     return true;
 }
 
+bool validMaterial(const MaterialComponent& value) {
+    const auto colorValid = [](float component) {
+        return std::isfinite(component) && component >= 0.0f && component <= 1.0f;
+    };
+    return colorValid(value.baseColor.r) && colorValid(value.baseColor.g) &&
+           colorValid(value.baseColor.b) && std::isfinite(value.roughness) &&
+           value.roughness >= 0.04f && value.roughness <= 1.0f &&
+           std::isfinite(value.metallic) && value.metallic >= 0.0f && value.metallic <= 1.0f;
+}
+
 bool finiteTransform(const Transform& value) {
     const auto finiteVec3 = [](const glm::vec3& v) {
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -59,6 +69,7 @@ bool Scene::destroyEntity(EntityId id) {
     names_.erase(id);
     transforms_.erase(id);
     meshes_.erase(id);
+    materials_.erase(id);
     return true;
 }
 
@@ -85,8 +96,11 @@ SceneSnapshot Scene::createSnapshot() const {
         const TransformComponent* entityTransform = transform(id);
         if (entityName && entityTransform) {
             const MeshComponent* entityMesh = mesh(id);
+            const auto* entityMaterial = material(id);
             snapshot.entities.push_back({id, entityName->value, entityTransform->value,
-                                         entityMesh ? entityMesh->assetId : std::string{}});
+                                         entityMesh ? entityMesh->assetId : std::string{},
+                                         entityMaterial ? *entityMaterial : MaterialComponent{},
+                                         entityMaterial != nullptr});
         }
     }
     return snapshot;
@@ -103,6 +117,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
         if (entity.id == InvalidEntity || entity.id >= snapshot.nextId ||
             !validName(entity.name) || !finiteTransform(entity.transform) ||
             !validMeshAssetPath(entity.meshAsset) ||
+            (entity.hasMaterial && !validMaterial(entity.material)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -111,6 +126,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
         restored.transforms_.emplace(entity.id, TransformComponent{entity.transform});
         if (!entity.meshAsset.empty())
             restored.meshes_.emplace(entity.id, MeshComponent{entity.meshAsset});
+        if (entity.hasMaterial)
+            restored.materials_.emplace(entity.id, entity.material);
     }
 
     *this = std::move(restored);
@@ -147,6 +164,23 @@ bool Scene::setMesh(EntityId id, const std::string& assetPath) {
     return true;
 }
 
+const MaterialComponent* Scene::material(EntityId id) const {
+    const auto it = materials_.find(id);
+    return it == materials_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setMaterial(EntityId id, const MaterialComponent& value) {
+    if (!exists(id) || !validMaterial(value)) return false;
+    materials_[id] = value;
+    return true;
+}
+
+bool Scene::removeMaterial(EntityId id) {
+    if (!exists(id)) return false;
+    materials_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -163,8 +197,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 3 also persists optional mesh asset paths.
-        file << "AIGE_SCENE 3\n";
+        // Version 4 persists optional mesh paths and material properties.
+        file << "AIGE_SCENE 4\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -184,7 +218,15 @@ bool Scene::saveToFile(const std::string& path) const {
                  << value.position.x << ' ' << value.position.y << ' ' << value.position.z << ' '
                  << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
                  << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << ' '
-                 << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{}) << '\n';
+                 << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{});
+            if (const MaterialComponent* value = material(id)) {
+                if (!validMaterial(*value)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
+                     << ' ' << value->roughness << ' ' << value->metallic;
+            } else {
+                file << " 0";
+            }
+            file << '\n';
         }
 
         file.flush();
@@ -231,7 +273,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3)) {
+        (version != 1 && version != 2 && version != 3 && version != 4)) {
         return false;
     }
 
@@ -254,6 +296,8 @@ bool Scene::loadFromFile(const std::string& path) {
         std::string entityName;
         Transform transformValue{};
         std::string meshAsset;
+        MaterialComponent materialValue{};
+        int hasMaterial = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -272,10 +316,15 @@ bool Scene::loadFromFile(const std::string& path) {
             }
         }
 
-        if (version == 3 && !(file >> std::quoted(meshAsset))) return false;
+        if (version >= 3 && !(file >> std::quoted(meshAsset))) return false;
+        if (version == 4 && (!(file >> hasMaterial) || (hasMaterial != 0 && hasMaterial != 1))) return false;
+        if (version == 4 && hasMaterial == 1 &&
+            !(file >> materialValue.baseColor.r >> materialValue.baseColor.g >> materialValue.baseColor.b
+                  >> materialValue.roughness >> materialValue.metallic)) return false;
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
+            (hasMaterial == 1 && !validMaterial(materialValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -285,6 +334,7 @@ bool Scene::loadFromFile(const std::string& path) {
         loaded.names_.emplace(id, NameComponent{entityName});
         loaded.transforms_.emplace(id, TransformComponent{transformValue});
         if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset});
+        if (hasMaterial == 1) loaded.materials_.emplace(id, materialValue);
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
