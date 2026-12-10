@@ -67,6 +67,7 @@ bool Renderer::initialize(Window& window) {
         layout (location = 0) in vec3 aPosition;
         layout (location = 1) in vec3 aColor;
         layout (location = 2) in vec3 aNormal;
+        layout (location = 3) in vec2 aTexcoord;
 
         uniform mat4 uMVP;
         uniform mat4 uModel;
@@ -75,6 +76,7 @@ bool Renderer::initialize(Window& window) {
         out vec3 vertexColor;
         out vec3 vertexNormal;
         out vec3 vertexWorldPosition;
+        out vec2 vertexTexcoord;
 
         void main() {
             vec4 worldPosition = uModel * vec4(aPosition, 1.0);
@@ -82,6 +84,7 @@ bool Renderer::initialize(Window& window) {
             vertexColor = aColor;
             vertexNormal = normalize(uNormalMatrix * aNormal);
             vertexWorldPosition = worldPosition.xyz;
+            vertexTexcoord = aTexcoord;
         }
     )";
 
@@ -91,6 +94,7 @@ bool Renderer::initialize(Window& window) {
         in vec3 vertexColor;
         in vec3 vertexNormal;
         in vec3 vertexWorldPosition;
+        in vec2 vertexTexcoord;
 
         uniform float uSelected;
         uniform int uUseLighting;
@@ -748,13 +752,14 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
     }
 
     std::vector<float> vertices;
-    vertices.reserve((data.positions.size() / 3) * 9);
+    vertices.reserve((data.positions.size() / 3) * 11);
     for (std::size_t i = 0; i + 2 < data.positions.size(); i += 3) {
         const glm::vec3& normal = vertexNormals[i / 3];
         vertices.insert(vertices.end(), {
             data.positions[i], data.positions[i + 1], data.positions[i + 2],
             0.72f, 0.76f, 0.84f,
-            normal.x, normal.y, normal.z
+            normal.x, normal.y, normal.z,
+            data.texcoords[i / 3 * 2], data.texcoords[i / 3 * 2 + 1]
         });
     }
 
@@ -788,14 +793,17 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                  static_cast<GLsizeiptr>(data.indices.size() * sizeof(std::uint32_t)),
                  data.indices.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), nullptr);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float), nullptr);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float),
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
                           reinterpret_cast<void*>(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float),
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
                           reinterpret_cast<void*>(6 * sizeof(float)));
     glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
+                          reinterpret_cast<void*>(9 * sizeof(float)));
+    glEnableVertexAttribArray(3);
     glBindVertexArray(0);
 
     CpuMesh cpu;
