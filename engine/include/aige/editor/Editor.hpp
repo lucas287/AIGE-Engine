@@ -100,6 +100,7 @@ private:
     void drawMenuBar(Scene& scene);
     void drawProjectDialog(Scene& scene);
     void drawProjectSettingsDialog();
+    void duplicateSelectedEntity(Scene& scene);
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
