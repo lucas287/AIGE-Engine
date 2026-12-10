@@ -1189,6 +1189,12 @@ void Editor::drawAssetsPanel(Scene& scene) {
         ImGui::Separator();
         ImGui::Text("Detalhes do modelo selecionado");
         ImGui::TextWrapped("Caminho: %s", selectedAssetPath_.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copiar caminho")) {
+            const std::string absolutePath = selectedPath.string();
+            ImGui::SetClipboardText(absolutePath.c_str());
+            statusMessage_ = "Caminho do modelo copiado para a area de transferencia.";
+        }
         if (!fileError) {
             if (fileSize >= 1024ull * 1024ull) {
                 ImGui::Text("Tamanho: %.2f MB", static_cast<double>(fileSize) / (1024.0 * 1024.0));
