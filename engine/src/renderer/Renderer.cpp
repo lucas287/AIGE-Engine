@@ -881,7 +881,7 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTextureSize);
     if (maximumTextureSize <= 0 || image.width > maximumTextureSize ||
         image.height > maximumTextureSize) {
-        failedTextureLoads_.insert(cacheKey);
+        failedTextureLoads_[cacheKey] = lastWriteTime;
         log(LogLevel::Warning, "Texture exceeds the GPU limit: " + cacheKey);
         return false;
     }
@@ -889,7 +889,7 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
     GLuint texture = 0;
     glGenTextures(1, &texture);
     if (texture == 0) {
-        failedTextureLoads_.insert(cacheKey);
+        failedTextureLoads_[cacheKey] = lastWriteTime;
         log(LogLevel::Error, "OpenGL could not allocate a texture: " + cacheKey);
         return false;
     }
@@ -914,7 +914,7 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
 
     if (uploadError != GL_NO_ERROR) {
         glDeleteTextures(1, &texture);
-        failedTextureLoads_.insert(cacheKey);
+        failedTextureLoads_[cacheKey] = lastWriteTime;
         log(LogLevel::Error, "OpenGL texture upload failed: " + cacheKey +
             " (error " + std::to_string(uploadError) + ")");
         return false;
