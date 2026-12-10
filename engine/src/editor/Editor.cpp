@@ -1,4 +1,5 @@
 #include "aige/editor/Editor.hpp"
+#include "aige/project/Project.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -104,6 +105,35 @@ void Editor::requestOpenSceneDialog() {
     statusMessage_ = "Selecione uma cena .aige para abrir.";
 }
 
+void Editor::requestOpenProjectDialog() {
+    static const SDL_DialogFileFilter filters[] = {
+        {"AIGE Project", "aige"}
+    };
+    const auto state = dialogState_;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->action != DialogAction::None && !state->ready) {
+            statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
+            return;
+        }
+        state->action = DialogAction::OpenProject;
+        state->ready = false;
+        state->failed = false;
+        state->path.clear();
+        state->error.clear();
+    }
+    SDL_ShowOpenFileDialog(
+        onFileDialogResult,
+        new std::shared_ptr<DialogState>(state),
+        nativeWindow_,
+        filters,
+        1,
+        hasProject_ ? currentProject_.rootPath().string().c_str() : nullptr,
+        false
+    );
+    statusMessage_ = "Selecione o arquivo project.aige do projeto.";
+}
+
 void Editor::requestSaveSceneDialog() {
     static const SDL_DialogFileFilter filters[] = {
         {"AIGE Scene", "aige"}
@@ -179,9 +209,78 @@ void Editor::processFileDialogResult(Scene& scene) {
             ImGui::OpenPopup("Alteracoes nao salvas");
             statusMessage_ = "A cena atual possui alteracoes nao salvas.";
         } else {
-            loadSceneFromPath(scene, path);
+            if (pendingOpenIsProject_) openProjectFromPath(scene, path);\n            else loadSceneFromPath(scene, path);
         }
     }
+}
+
+bool Editor::createProjectFromForm(Scene& scene) {
+    if (sceneDirty_) {
+        statusMessage_ = "Salve a cena atual antes de criar outro projeto.";
+        return false;
+    }
+    Project created;
+    std::string error;
+    if (!Project::create(newProjectLocation_, newProjectName_, created, &error)) {
+        statusMessage_ = "Nao foi possivel criar o projeto: " + error;
+        return false;
+    }
+
+    Scene initialScene;
+    initialScene.createEntity("Main Camera");
+    initialScene.createEntity("First Entity");
+    const std::string scenePath = (created.rootPath() / created.defaultScene()).string();
+    if (!initialScene.saveToFile(scenePath)) {
+        statusMessage_ = "Projeto criado, mas nao foi possivel criar a cena inicial.";
+        return false;
+    }
+
+    currentProject_ = std::move(created);
+    hasProject_ = true;
+    scene = std::move(initialScene);
+    currentScenePath_ = scenePath;
+    sceneDirty_ = false;
+    selectedEntity_ = InvalidEntity;
+    undoHistory_.clear();
+    redoHistory_.clear();
+    statusMessage_ = "Projeto criado e aberto: " + currentProject_.name();
+    return true;
+}
+
+bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
+    Project opened;
+    std::string error;
+    if (!Project::open(path, opened, &error)) {
+        statusMessage_ = "Nao foi possivel abrir o projeto: " + error;
+        return false;
+    }
+
+    const std::string scenePath = (opened.rootPath() / opened.defaultScene()).string();
+    Scene projectScene;
+    if (std::filesystem::exists(scenePath)) {
+        if (!projectScene.loadFromFile(scenePath)) {
+            statusMessage_ = "Projeto valido, mas a cena inicial nao pode ser carregada.";
+            return false;
+        }
+    } else {
+        projectScene.createEntity("Main Camera");
+        projectScene.createEntity("First Entity");
+        if (!projectScene.saveToFile(scenePath)) {
+            statusMessage_ = "Nao foi possivel criar a cena inicial do projeto.";
+            return false;
+        }
+    }
+
+    currentProject_ = std::move(opened);
+    hasProject_ = true;
+    scene = std::move(projectScene);
+    currentScenePath_ = scenePath;
+    sceneDirty_ = false;
+    selectedEntity_ = InvalidEntity;
+    undoHistory_.clear();
+    redoHistory_.clear();
+    statusMessage_ = "Projeto aberto: " + currentProject_.name();
+    return true;
 }
 
 bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
@@ -288,7 +387,7 @@ bool Editor::handleCloseRequest() {
 void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
 
-    if (closePopupRequested_) {
+    drawProjectDialog(scene);\n\n    if (closePopupRequested_) {
         ImGui::OpenPopup("Sair da AIGE");
         closePopupRequested_ = false;
     }
@@ -384,7 +483,7 @@ void Editor::drawMenuBar(Scene& scene) {
             }
 
             ImGui::Separator();
-            ImGui::MenuItem("Novo projeto", nullptr, false, false);
+            if (ImGui::MenuItem("Novo projeto...")) {\n                createProjectPopupRequested_ = true;\n            }\n            if (ImGui::MenuItem("Abrir projeto...")) {\n                requestOpenProjectDialog();\n            }
             if (ImGui::MenuItem("Sair")) handleCloseRequest();
             ImGui::EndMenu();
         }
@@ -404,7 +503,7 @@ void Editor::drawMenuBar(Scene& scene) {
     }
 }
 
-void Editor::drawHierarchy(Scene& scene) {
+void Editor::drawProjectDialog(Scene& scene) {\n    if (createProjectPopupRequested_) {\n        ImGui::OpenPopup("Criar projeto AIGE");\n        createProjectPopupRequested_ = false;\n    }\n    if (ImGui::BeginPopupModal("Criar projeto AIGE", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {\n        ImGui::TextWrapped("Crie a estrutura inicial do seu jogo.");\n        ImGui::SetNextItemWidth(420.0f);\n        ImGui::InputText("Nome do projeto", newProjectName_, sizeof(newProjectName_));\n        ImGui::SetNextItemWidth(420.0f);\n        ImGui::InputText("Pasta de destino", newProjectLocation_, sizeof(newProjectLocation_));\n        ImGui::TextDisabled("A AIGE criara Assets, Scenes e Scripts.");\n        if (ImGui::Button("Criar e abrir", ImVec2(150, 0))) {\n            if (createProjectFromForm(scene)) ImGui::CloseCurrentPopup();\n        }\n        ImGui::SameLine();\n        if (ImGui::Button("Cancelar", ImVec2(120, 0))) ImGui::CloseCurrentPopup();\n        ImGui::EndPopup();\n    }\n}\n\nvoid Editor::drawHierarchy(Scene& scene) {
     ImGui::SetNextWindowPos(ImVec2(10, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(240, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Hierarchy");
@@ -544,7 +643,7 @@ void Editor::drawConsole() {
     ImGui::SetNextWindowSize(ImVec2(700, 180), ImGuiCond_FirstUseEver);
     ImGui::Begin("Console");
     ImGui::Text("%s", statusMessage_.c_str());
-    ImGui::Text("Renderer: OpenGL 3.3 Core");
+    ImGui::Text("Projeto: %s", hasProject_ ? currentProject_.name().c_str() : "Nenhum projeto aberto");\n    ImGui::Text("Renderer: OpenGL 3.3 Core");
     ImGui::Text("Interface: Dear ImGui");
     ImGui::TextWrapped("Arquivo da cena: %s", currentScenePath_.empty() ? "Nenhuma cena salva" : currentScenePath_.c_str());
     if (sceneDirty_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Alteracoes nao salvas (*)");
