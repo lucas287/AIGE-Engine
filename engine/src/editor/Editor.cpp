@@ -112,7 +112,7 @@ void Editor::requestOpenProjectDialog() {
     const auto state = dialogState_;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
-        if (state->action != DialogAction::None && !state->ready) {
+        if (state->action != DialogAction::None) {
             statusMessage_ = "Ja existe um dialogo de arquivos aberto.";
             return;
         }
@@ -128,7 +128,7 @@ void Editor::requestOpenProjectDialog() {
         nativeWindow_,
         filters,
         1,
-        hasProject_ ? currentProject_.rootPath().string().c_str() : nullptr,
+        nullptr,
         false
     );
     statusMessage_ = "Selecione o arquivo project.aige do projeto.";
@@ -196,21 +196,28 @@ void Editor::processFileDialogResult(Scene& scene) {
         statusMessage_ = "Operacao cancelada.";
         return;
     }
+
     if (action == DialogAction::SaveScene) {
         const bool saved = saveSceneToPath(scene, path);
         if (closeAfterSave_) {
             closeAfterSave_ = false;
             if (saved) closeRequested_ = true;
         }
-    } else if (action == DialogAction::OpenScene) {
+        return;
+    }
+
+    if (action == DialogAction::OpenScene || action == DialogAction::OpenProject) {
         if (sceneDirty_) {
             pendingOpenPath_ = path;
+            pendingOpenIsProject_ = action == DialogAction::OpenProject;
             confirmOpenDiscard_ = true;
             ImGui::OpenPopup("Alteracoes nao salvas");
             statusMessage_ = "A cena atual possui alteracoes nao salvas.";
-        } else {
-            if (pendingOpenIsProject_) openProjectFromPath(scene, path);\n            else loadSceneFromPath(scene, path);
+            return;
         }
+
+        if (action == DialogAction::OpenProject) openProjectFromPath(scene, path);
+        else loadSceneFromPath(scene, path);
     }
 }
 
@@ -387,7 +394,9 @@ bool Editor::handleCloseRequest() {
 void Editor::drawMenuBar(Scene& scene) {
     processFileDialogResult(scene);
 
-    drawProjectDialog(scene);\n\n    if (closePopupRequested_) {
+    drawProjectDialog(scene);
+
+    if (closePopupRequested_) {
         ImGui::OpenPopup("Sair da AIGE");
         closePopupRequested_ = false;
     }
@@ -420,17 +429,21 @@ void Editor::drawMenuBar(Scene& scene) {
 
     if (ImGui::BeginPopupModal("Alteracoes nao salvas", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("A cena atual tem alteracoes que ainda nao foram salvas.");
-        ImGui::TextWrapped("Deseja descartar essas alteracoes e abrir outra cena?");
-        if (ImGui::Button("Descartar e abrir")) {
+        ImGui::TextWrapped("Deseja descartar essas alteracoes e continuar?");
+        if (ImGui::Button("Descartar e continuar")) {
             const std::string path = pendingOpenPath_;
+            const bool openProject = pendingOpenIsProject_;
             pendingOpenPath_.clear();
+            pendingOpenIsProject_ = false;
             confirmOpenDiscard_ = false;
             ImGui::CloseCurrentPopup();
-            loadSceneFromPath(scene, path);
+            if (openProject) openProjectFromPath(scene, path);
+            else loadSceneFromPath(scene, path);
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancelar")) {
             pendingOpenPath_.clear();
+            pendingOpenIsProject_ = false;
             confirmOpenDiscard_ = false;
             ImGui::CloseCurrentPopup();
         }
@@ -483,7 +496,12 @@ void Editor::drawMenuBar(Scene& scene) {
             }
 
             ImGui::Separator();
-            if (ImGui::MenuItem("Novo projeto...")) {\n                createProjectPopupRequested_ = true;\n            }\n            if (ImGui::MenuItem("Abrir projeto...")) {\n                requestOpenProjectDialog();\n            }
+            if (ImGui::MenuItem("Novo projeto...")) {
+                createProjectPopupRequested_ = true;
+            }
+            if (ImGui::MenuItem("Abrir projeto...")) {
+                requestOpenProjectDialog();
+            }
             if (ImGui::MenuItem("Sair")) handleCloseRequest();
             ImGui::EndMenu();
         }
@@ -503,7 +521,28 @@ void Editor::drawMenuBar(Scene& scene) {
     }
 }
 
-void Editor::drawProjectDialog(Scene& scene) {\n    if (createProjectPopupRequested_) {\n        ImGui::OpenPopup("Criar projeto AIGE");\n        createProjectPopupRequested_ = false;\n    }\n    if (ImGui::BeginPopupModal("Criar projeto AIGE", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {\n        ImGui::TextWrapped("Crie a estrutura inicial do seu jogo.");\n        ImGui::SetNextItemWidth(420.0f);\n        ImGui::InputText("Nome do projeto", newProjectName_, sizeof(newProjectName_));\n        ImGui::SetNextItemWidth(420.0f);\n        ImGui::InputText("Pasta de destino", newProjectLocation_, sizeof(newProjectLocation_));\n        ImGui::TextDisabled("A AIGE criara Assets, Scenes e Scripts.");\n        if (ImGui::Button("Criar e abrir", ImVec2(150, 0))) {\n            if (createProjectFromForm(scene)) ImGui::CloseCurrentPopup();\n        }\n        ImGui::SameLine();\n        if (ImGui::Button("Cancelar", ImVec2(120, 0))) ImGui::CloseCurrentPopup();\n        ImGui::EndPopup();\n    }\n}\n\nvoid Editor::drawHierarchy(Scene& scene) {
+void Editor::drawProjectDialog(Scene& scene) {
+    if (createProjectPopupRequested_) {
+        ImGui::OpenPopup("Criar projeto AIGE");
+        createProjectPopupRequested_ = false;
+    }
+    if (ImGui::BeginPopupModal("Criar projeto AIGE", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Crie a estrutura inicial do seu jogo.");
+        ImGui::SetNextItemWidth(420.0f);
+        ImGui::InputText("Nome do projeto", newProjectName_, sizeof(newProjectName_));
+        ImGui::SetNextItemWidth(420.0f);
+        ImGui::InputText("Pasta de destino", newProjectLocation_, sizeof(newProjectLocation_));
+        ImGui::TextDisabled("A AIGE criara Assets, Scenes e Scripts.");
+        if (ImGui::Button("Criar e abrir", ImVec2(150, 0))) {
+            if (createProjectFromForm(scene)) ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void Editor::drawHierarchy(Scene& scene) {
     ImGui::SetNextWindowPos(ImVec2(10, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(240, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Hierarchy");
@@ -643,7 +682,8 @@ void Editor::drawConsole() {
     ImGui::SetNextWindowSize(ImVec2(700, 180), ImGuiCond_FirstUseEver);
     ImGui::Begin("Console");
     ImGui::Text("%s", statusMessage_.c_str());
-    ImGui::Text("Projeto: %s", hasProject_ ? currentProject_.name().c_str() : "Nenhum projeto aberto");\n    ImGui::Text("Renderer: OpenGL 3.3 Core");
+    ImGui::Text("Projeto: %s", hasProject_ ? currentProject_.name().c_str() : "Nenhum projeto aberto");
+    ImGui::Text("Renderer: OpenGL 3.3 Core");
     ImGui::Text("Interface: Dear ImGui");
     ImGui::TextWrapped("Arquivo da cena: %s", currentScenePath_.empty() ? "Nenhuma cena salva" : currentScenePath_.c_str());
     if (sceneDirty_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Alteracoes nao salvas (*)");
