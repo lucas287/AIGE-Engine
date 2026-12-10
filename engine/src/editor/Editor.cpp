@@ -800,6 +800,10 @@ void Editor::drawInspector(Scene& scene) {
         std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", entityName->value.c_str());
     }
     ImGui::SetNextItemWidth(-1.0f);
+    if (focusSelectedName_) {
+        ImGui::SetKeyboardFocusHere();
+        focusSelectedName_ = false;
+    }
     const bool nameChanged = ImGui::InputText("Nome", nameBuffer, sizeof(nameBuffer));
     if (ImGui::IsItemActivated()) pushUndo(scene);
     if (nameChanged) {
@@ -994,6 +998,11 @@ void Editor::render(Scene& scene) {
     drawMenuBar(scene);
 
     ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false) &&
+        selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
+        focusSelectedName_ = true;
+    }
+
     if (io.KeyCtrl && !io.WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusHierarchyFilter_ = true;
         if (ImGui::IsKeyPressed(ImGuiKey_1, false)) transformMode_ = 0;
