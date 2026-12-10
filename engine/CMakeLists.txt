@@ -40,6 +40,7 @@ add_executable(aige_runtime
     src/project/Project.cpp
     src/project/RecentProjects.cpp
     src/assets/AssetRegistry.cpp
+    src/assets/ObjLoader.cpp
     src/scene/Scene.cpp
     src/renderer/Renderer.cpp
     src/scripting/LuaRuntime.cpp
@@ -112,6 +113,11 @@ if(BUILD_TESTING)
         tests/AssetRegistryTests.cpp
         src/assets/AssetRegistry.cpp
     )
+
+    add_executable(aige_obj_loader_tests
+        tests/ObjLoaderTests.cpp
+        src/assets/ObjLoader.cpp
+    )
     target_include_directories(aige_asset_registry_tests PRIVATE include)
     target_include_directories(aige_recent_projects_tests PRIVATE include)
     target_include_directories(aige_project_tests PRIVATE
@@ -123,15 +129,18 @@ if(BUILD_TESTING)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_recent_projects_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_asset_registry_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_obj_loader_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_recent_projects_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_asset_registry_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_obj_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
     add_test(NAME aige_recent_projects_tests COMMAND aige_recent_projects_tests)
     add_test(NAME aige_asset_registry_tests COMMAND aige_asset_registry_tests)
+    add_test(NAME aige_obj_loader_tests COMMAND aige_obj_loader_tests)
 endif()
