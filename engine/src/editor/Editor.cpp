@@ -1043,6 +1043,13 @@ void Editor::drawAssetsPanel(Scene& scene) {
         return "Desconhecido";
     };
 
+    static const char* assetTypeFilters[] = {
+        "Todos os tipos", "Modelos", "Texturas", "Audios", "Materiais", "Scripts", "Desconhecidos"
+    };
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::Combo("Filtrar por tipo", &assetTypeFilter_, assetTypeFilters,
+                 IM_ARRAYSIZE(assetTypeFilters));
+
     std::vector<const AssetEntry*> visibleAssets;
     for (const AssetEntry& asset : assetEntries_) {
         const std::string relative = asset.relativePath.generic_string();
@@ -1050,7 +1057,10 @@ void Editor::drawAssetsPanel(Scene& scene) {
         std::string searchable = filename + " " + relative + " " + assetTypeLabel(asset.type);
         std::transform(searchable.begin(), searchable.end(), searchable.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        if (filter.empty() || searchable.find(filter) != std::string::npos) {
+        const bool matchesText = filter.empty() || searchable.find(filter) != std::string::npos;
+        const bool matchesType = assetTypeFilter_ == 0 ||
+            static_cast<int>(asset.type) + 1 == assetTypeFilter_;
+        if (matchesText && matchesType) {
             visibleAssets.push_back(&asset);
         }
     }
