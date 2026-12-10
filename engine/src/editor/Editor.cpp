@@ -745,8 +745,8 @@ void Editor::drawHierarchy(Scene& scene) {
     std::string filter = hierarchyFilter_;
     std::transform(filter.begin(), filter.end(), filter.begin(),
         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    std::size_t visibleCount = 0;
-
+    std::vector<EntityId> visibleEntities;
+    visibleEntities.reserve(scene.entities().size());
     for (const EntityId id : scene.entities()) {
         const NameComponent* entityName = scene.name(id);
         if (!entityName) continue;
@@ -755,6 +755,29 @@ void Editor::drawHierarchy(Scene& scene) {
         std::transform(searchableName.begin(), searchableName.end(), searchableName.begin(),
             [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (!filter.empty() && searchableName.find(filter) == std::string::npos) continue;
+        visibleEntities.push_back(id);
+    }
+
+    if (ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsAnyItemActive() && !visibleEntities.empty()) {
+        const bool moveUp = ImGui::IsKeyPressed(ImGuiKey_UpArrow, false);
+        const bool moveDown = ImGui::IsKeyPressed(ImGuiKey_DownArrow, false);
+        if (moveUp || moveDown) {
+            auto current = std::find(visibleEntities.begin(), visibleEntities.end(), selectedEntity_);
+            if (current == visibleEntities.end()) {
+                selectedEntity_ = moveDown ? visibleEntities.front() : visibleEntities.back();
+            } else if (moveDown && std::next(current) != visibleEntities.end()) {
+                selectedEntity_ = *std::next(current);
+            } else if (moveUp && current != visibleEntities.begin()) {
+                selectedEntity_ = *std::prev(current);
+            }
+        }
+    }
+
+    std::size_t visibleCount = 0;
+    for (const EntityId id : visibleEntities) {
+        const NameComponent* entityName = scene.name(id);
+        if (!entityName) continue;
 
         ++visibleCount;
         ImGui::PushID(static_cast<int>(id));
