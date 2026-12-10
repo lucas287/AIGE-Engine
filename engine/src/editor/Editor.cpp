@@ -1070,13 +1070,14 @@ void Editor::drawAssetsPanel(Scene& scene) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
     } else if (visibleAssets.empty()) {
         ImGui::TextDisabled("Nenhum asset corresponde a pesquisa.");
-    } else if (ImGui::BeginTable("AssetList", 3,
+    } else if (ImGui::BeginTable("AssetList", 4,
                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY |
                ImGuiTableFlags_Sortable, ImVec2(0, 0))) {
         ImGui::TableSetupColumn("Nome");
         ImGui::TableSetupColumn("Tipo", ImGuiTableColumnFlags_WidthFixed, 100.0f);
         ImGui::TableSetupColumn("Caminho");
+        ImGui::TableSetupColumn("Tamanho", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, 100.0f);
         ImGui::TableHeadersRow();
 
         if (ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs()) {
@@ -1134,6 +1135,19 @@ void Editor::drawAssetsPanel(Scene& scene) {
             ImGui::TextUnformatted(type);
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(relative.c_str());
+            ImGui::TableNextColumn();
+            std::error_code sizeError;
+            const std::uintmax_t fileSize = std::filesystem::file_size(
+                currentProject_.assetsPath() / asset.relativePath, sizeError);
+            if (sizeError) {
+                ImGui::TextDisabled("Indisponivel");
+            } else if (fileSize >= 1024ull * 1024ull) {
+                ImGui::Text("%.2f MB", static_cast<double>(fileSize) / (1024.0 * 1024.0));
+            } else if (fileSize >= 1024ull) {
+                ImGui::Text("%.2f KB", static_cast<double>(fileSize) / 1024.0);
+            } else {
+                ImGui::Text("%llu B", static_cast<unsigned long long>(fileSize));
+            }
         }
         ImGui::EndTable();
     }
