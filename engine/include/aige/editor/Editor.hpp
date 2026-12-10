@@ -17,6 +17,7 @@ public:
     bool initialize(Window& window);
     void beginFrame();
     void render(Scene& scene);
+    bool consumeFocusRequest() { const bool requested = focusRequest_; focusRequest_ = false; return requested; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void recordUndo(Scene& scene) { pushUndo(scene); }
     void markSceneDirty() { sceneDirty_ = true; }
@@ -48,6 +49,7 @@ private:
 
     std::shared_ptr<DialogState> dialogState_{std::make_shared<DialogState>()};
     bool initialized_{false};
+    bool focusRequest_{false};
     SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
     int transformMode_{0}; // 0 = mover, 1 = rotacionar, 2 = escala
