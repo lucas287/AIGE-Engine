@@ -751,6 +751,10 @@ void Editor::drawHierarchy(Scene& scene) {
         ImGui::PopID();
     }
 
+    if (!filter.empty() && visibleCount == 0) {
+        ImGui::TextDisabled("Nenhum objeto encontrado.");
+    }
+
     ImGui::TextDisabled("Exibindo %zu de %zu objetos", visibleCount, scene.entities().size());
 
     if (!scene.exists(selectedEntity_)) {
