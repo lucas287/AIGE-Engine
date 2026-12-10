@@ -83,13 +83,13 @@ int main() {
         previousTicks = currentTicks;
         renderer.updateCamera(deltaSeconds);
 
+        renderer.setAssetDirectory(editor.assetDirectory());
         renderer.beginFrame(scene);
 
         editor.beginFrame();
         editor.setSelectedEntity(renderer.selectedEntity());
         editor.render(scene);
         renderer.setSelectedEntity(editor.selectedEntity());
-        renderer.setAssetDirectory(editor.assetDirectory());
 
         renderer.endFrame();
         if (editor.shouldClose()) running = false;
