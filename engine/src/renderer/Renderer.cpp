@@ -257,7 +257,13 @@ bool Renderer::initialize(Window& window) {
 void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
     if (!activeWindow) return;
 
-    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F &&
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_HOME &&
+        !event.key.repeat && !ImGui::GetIO().WantCaptureKeyboard) {
+        cameraTarget_ = glm::vec3(0.0f, 0.0f, 0.0f);
+        cameraYaw_ = 0.5404f;
+        cameraPitch_ = 0.3303f;
+        cameraDistance_ = 6.1644f;
+    } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F &&
         !event.key.repeat && !ImGui::GetIO().WantCaptureKeyboard) {
         const TransformComponent* transform = scene.transform(selectedEntity_);
         if (transform) {
