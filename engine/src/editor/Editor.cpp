@@ -945,6 +945,22 @@ void Editor::drawInspector(Scene& scene) {
         MaterialComponent editedMaterial = *currentMaterial;
         bool materialChanged = false;
         ImGui::TextDisabled("Propriedades basicas do material");
+        if (ImGui::Button("Copiar material")) {
+            materialClipboard_ = editedMaterial;
+            hasMaterialClipboard_ = true;
+            statusMessage_ = "Material copiado para a area interna da AIGE.";
+        }
+        ImGui::SameLine();
+        if (hasMaterialClipboard_ && ImGui::Button("Colar material")) {
+            editedMaterial = materialClipboard_;
+            materialChanged = true;
+            pushUndo(scene);
+        }
+        if (ImGui::Button("Redefinir material")) {
+            editedMaterial = MaterialComponent{};
+            materialChanged = true;
+            pushUndo(scene);
+        }
         const bool colorChanged = ImGui::ColorEdit3("Cor base", glm::value_ptr(editedMaterial.baseColor));
         const bool colorActivated = ImGui::IsItemActivated();
         const bool roughnessChanged = ImGui::SliderFloat("Rugosidade", &editedMaterial.roughness, 0.04f, 1.0f, "%.2f");
