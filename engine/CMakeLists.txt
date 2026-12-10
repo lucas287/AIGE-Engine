@@ -38,6 +38,7 @@ add_executable(aige_runtime
     src/platform/Window.cpp
     src/core/Log.cpp
     src/project/Project.cpp
+    src/project/RecentProjects.cpp
     src/scene/Scene.cpp
     src/renderer/Renderer.cpp
     src/scripting/LuaRuntime.cpp
@@ -100,6 +101,12 @@ if(BUILD_TESTING)
         tests/ProjectTests.cpp
         src/project/Project.cpp
     )
+
+    add_executable(aige_recent_projects_tests
+        tests/RecentProjectsTests.cpp
+        src/project/RecentProjects.cpp
+    )
+    target_include_directories(aige_recent_projects_tests PRIVATE include)
     target_include_directories(aige_project_tests PRIVATE
         include
     )
@@ -107,11 +114,14 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_recent_projects_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_recent_projects_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
+    add_test(NAME aige_recent_projects_tests COMMAND aige_recent_projects_tests)
 endif()
