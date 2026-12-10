@@ -119,6 +119,7 @@ if(BUILD_TESTING)
         src/assets/ObjLoader.cpp
     )
     target_include_directories(aige_asset_registry_tests PRIVATE include)
+    target_include_directories(aige_obj_loader_tests PRIVATE include)
     target_include_directories(aige_recent_projects_tests PRIVATE include)
     target_include_directories(aige_project_tests PRIVATE
         include
