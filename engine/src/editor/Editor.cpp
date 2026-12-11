@@ -87,7 +87,7 @@ void SDLCALL Editor::onFileDialogResult(
 
 void Editor::requestOpenSceneDialog() {
     static const SDL_DialogFileFilter filters[] = {
-        {"AIGE Scene", "aige"}
+        {"AIGE Scene", "aige;scene"}
     };
 
     const auto state = dialogState_;
@@ -113,7 +113,7 @@ void Editor::requestOpenSceneDialog() {
         currentScenePath_.empty() ? nullptr : currentScenePath_.c_str(),
         false
     );
-    statusMessage_ = "Selecione uma cena .aige para abrir.";
+    statusMessage_ = "Selecione uma cena .aige ou .scene para abrir.";
 }
 
 void Editor::requestOpenProjectDialog() {
@@ -147,7 +147,7 @@ void Editor::requestOpenProjectDialog() {
 
 void Editor::requestSaveSceneDialog() {
     static const SDL_DialogFileFilter filters[] = {
-        {"AIGE Scene", "aige"}
+        {"AIGE Scene", "aige;scene"}
     };
 
     const auto state = dialogState_;
