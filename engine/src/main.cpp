@@ -82,6 +82,7 @@ int main() {
             static_cast<float>(SDL_GetPerformanceFrequency());
         previousTicks = currentTicks;
         renderer.updateCamera(deltaSeconds);
+        editor.updatePhysics(scene, deltaSeconds);
 
         renderer.setProjectDirectory(editor.projectDirectory());
         renderer.setAssetDirectory(editor.assetDirectory());
