@@ -88,6 +88,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const MaterialComponent materialCopy = sourceMaterial
         ? *sourceMaterial
         : MaterialComponent{};
+    const PhysicsComponent* sourcePhysics = physics(source);
+    const bool hasPhysicsCopy = sourcePhysics != nullptr;
+    const PhysicsComponent physicsCopy = sourcePhysics ? *sourcePhysics : PhysicsComponent{};
 
     const EntityId duplicate = createEntity(newName);
     if (duplicate == InvalidEntity) return InvalidEntity;
@@ -103,6 +106,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         return InvalidEntity;
     }
     if (hasMaterialCopy && !setMaterial(duplicate, materialCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    if (hasPhysicsCopy && !setPhysics(duplicate, physicsCopy)) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
@@ -147,7 +154,9 @@ SceneSnapshot Scene::createSnapshot() const {
             snapshot.entities.push_back({id, entityName->value, entityTransform->value,
                                          entityMesh ? entityMesh->assetId : std::string{},
                                          entityMaterial ? *entityMaterial : MaterialComponent{},
-                                         entityMaterial != nullptr});
+                                         entityMaterial != nullptr,
+                                         physics(id) ? *physics(id) : PhysicsComponent{},
+                                         physics(id) != nullptr});
         }
     }
     return snapshot;
@@ -165,6 +174,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             !validName(entity.name) || !finiteTransform(entity.transform) ||
             !validMeshAssetPath(entity.meshAsset) ||
             (entity.hasMaterial && !validMaterial(entity.material)) ||
+            (entity.hasPhysics && !finite(entity.physics.body.mass)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -175,6 +185,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.meshes_.emplace(entity.id, MeshComponent{entity.meshAsset});
         if (entity.hasMaterial)
             restored.materials_.emplace(entity.id, entity.material);
+        if (entity.hasPhysics)
+            restored.physics_.emplace(entity.id, entity.physics);
     }
 
     *this = std::move(restored);
