@@ -288,9 +288,10 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 const float playerCrossExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.z : playerExtent.x;
                 if (std::abs(axis) > axisExtent + playerAxisExtent ||
                     std::abs(cross) > crossExtent + playerCrossExtent) continue;
+                const float clampedAxis = std::clamp(axis, -axisExtent, axisExtent);
                 const float progress = ramp.collider.risesTowardPositive
-                    ? (axis + axisExtent) / (2.0f * axisExtent)
-                    : (axisExtent - axis) / (2.0f * axisExtent);
+                    ? (clampedAxis + axisExtent) / (2.0f * axisExtent)
+                    : (axisExtent - clampedAxis) / (2.0f * axisExtent);
                 const float surface = rt->value.position.y - ext.y + progress * 2.0f * ext.y;
                 const float height = surface - feet;
                 if (height <= maxStepHeight && height >= -maxStepHeight)
