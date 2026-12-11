@@ -1,7 +1,7 @@
 -- AIGE reusable player movement controller.
 -- Attach this script to a player entity with a Transform component.
--- Movement is horizontal and uses world axes; jumping and collision-aware
--- character movement will be added with the dedicated character controller.
+-- Movement follows the entity's horizontal facing direction. Jumping and
+-- collision-aware character movement will be added with the dedicated controller.
 
 local WALK_SPEED = 5.0
 local SPRINT_SPEED = 8.0
@@ -22,10 +22,17 @@ function OnUpdate(dt)
     local length = math.sqrt(x * x + z * z)
     if length <= 0.0 then return end
 
-    -- Normalize so diagonal movement is not faster than straight movement.
+    -- Normalize before rotation so diagonal movement is never faster.
     x, z = x / length, z / length
+
+    -- Rotate local movement by the player's world-space yaw (Y axis).
+    local _, yaw, _ = entity.get_rotation()
+    local cosine = math.cos(yaw)
+    local sine = math.sin(yaw)
+    local worldX = x * cosine + z * sine
+    local worldZ = -x * sine + z * cosine
 
     local speed = input.is_action_down("sprint") and SPRINT_SPEED or WALK_SPEED
     local frameTime = math.min(math.max(dt, 0.0), MAX_FRAME_TIME)
-    entity.translate(x * speed * frameTime, 0.0, z * speed * frameTime)
+    entity.translate(worldX * speed * frameTime, 0.0, worldZ * speed * frameTime)
 end

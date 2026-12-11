@@ -44,7 +44,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [ ] Lua engine bindings, script components and hot reload
 - [ ] Physics and collision
 - [ ] Audio
-- [x] Lua player movement prototype with normalized diagonal movement and sprint
+- [x] Lua player movement prototype with normalized diagonal movement, sprint and yaw-relative movement
 - [ ] Animation and full character controller
 - [ ] Terrain, navigation and world streaming
 

@@ -131,9 +131,13 @@ int main() {
             local length = math.sqrt(x * x + z * z)
             if length > 0.0 then
                 x, z = x / length, z / length
+                local _, yaw, _ = entity.get_rotation()
+                local cosine, sine = math.cos(yaw), math.sin(yaw)
+                local worldX = x * cosine + z * sine
+                local worldZ = -x * sine + z * cosine
                 local speed = input.is_action_down("sprint") and SPRINT_SPEED or WALK_SPEED
                 local frameTime = math.min(math.max(dt, 0.0), 0.1)
-                entity.translate(x * speed * frameTime, 0.0, z * speed * frameTime)
+                entity.translate(worldX * speed * frameTime, 0.0, worldZ * speed * frameTime)
             end
         end
     )lua";
@@ -159,6 +163,18 @@ int main() {
     movementRuntime.setKeyDown("W", false);
     movementRuntime.setKeyDown("D", false);
     movementRuntime.setKeyDown("Left Shift", false);
+
+    auto* rotatedTransform = movementScene.transform(player);
+    if (rotatedTransform) rotatedTransform->value.rotationEuler.y = 1.57079632679f;
+    movementRuntime.setKeyDown("W", true);
+    const float beforeRotatedX = rotatedTransform ? rotatedTransform->value.position.x : 0.0f;
+    const float beforeRotatedZ = rotatedTransform ? rotatedTransform->value.position.z : 0.0f;
+    check(movementRuntime.callFunction("OnUpdate", 0.1f),
+          "update movement relative to player facing direction");
+    check(rotatedTransform && std::abs(rotatedTransform->value.position.x - (beforeRotatedX - 0.5f)) < 0.002f &&
+          std::abs(rotatedTransform->value.position.z - beforeRotatedZ) < 0.002f,
+          "rotate forward movement by the player's yaw");
+    movementRuntime.setKeyDown("W", false);
 
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
