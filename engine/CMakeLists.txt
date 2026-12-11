@@ -165,6 +165,7 @@ if(BUILD_TESTING)
     add_executable(aige_lua_runtime_tests
         tests/LuaRuntimeTests.cpp
         src/scripting/LuaRuntime.cpp
+        src/scene/Scene.cpp
         src/core/Log.cpp
     )
     target_include_directories(aige_lua_runtime_tests PRIVATE
