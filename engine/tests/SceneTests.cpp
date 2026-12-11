@@ -76,6 +76,19 @@ int main() {
     invalidTextureMaterial.texturePath = "../outside.png";
     check(!scene.setMaterial(player, invalidTextureMaterial), "reject material texture path traversal");
 
+    aige::ScriptComponent playerScript;
+    playerScript.assetPath = "Scripts/player.lua";
+    playerScript.enabled = false;
+    check(scene.setScript(player, playerScript), "assign relative Lua script component");
+    check(scene.script(player) && !scene.script(player)->enabled,
+          "read Lua script component state");
+    check(!scene.setScript(player, aige::ScriptComponent{"../outside.lua", true}),
+          "reject script path traversal");
+    check(!scene.setScript(player, aige::ScriptComponent{"C:/outside.lua", true}),
+          "reject absolute Lua script path");
+    check(!scene.setScript(player, aige::ScriptComponent{"Scripts/player.txt", true}),
+          "reject non-Lua script asset");
+
     const auto duplicatedPlayer = scene.duplicateEntity(player, "Hero Copy");
     check(duplicatedPlayer != aige::InvalidEntity, "duplicate existing entity");
     const auto* duplicatedTransform = scene.transform(duplicatedPlayer);
@@ -89,6 +102,10 @@ int main() {
           near(scene.material(duplicatedPlayer)->metallic, 0.7f) &&
           scene.material(duplicatedPlayer)->texturePath == "Textures/hero_diffuse.png",
           "duplicate preserves material and texture");
+    check(scene.script(duplicatedPlayer) &&
+          scene.script(duplicatedPlayer)->assetPath == "Scripts/player.lua" &&
+          !scene.script(duplicatedPlayer)->enabled,
+          "duplicate preserves script component and enabled state");
 
     aige::MaterialComponent independentMaterial = *scene.material(duplicatedPlayer);
     independentMaterial.baseColor = {0.9f, 0.1f, 0.1f};
@@ -136,6 +153,9 @@ int main() {
     check(scene.physics(player) && near(scene.physics(player)->body.mass, 3.5f) &&
           !scene.physics(player)->body.useGravity,
           "snapshot restores physics component");
+    check(scene.script(player) && scene.script(player)->assetPath == "Scripts/player.lua" &&
+          !scene.script(player)->enabled,
+          "snapshot restores Lua script component");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
@@ -165,6 +185,9 @@ int main() {
           !loaded.physics(player)->body.useGravity &&
           near(loaded.physics(player)->body.velocity.y, 2.0f),
           "scene file roundtrip preserves rigid-body and collider settings");
+    check(loaded.script(player) && loaded.script(player)->assetPath == "Scripts/player.lua" &&
+          !loaded.script(player)->enabled,
+          "scene file roundtrip preserves Lua script component");
 
     const auto nextEntity = loaded.createEntity("After Load");
     check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
