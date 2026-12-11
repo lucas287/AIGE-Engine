@@ -105,3 +105,12 @@ def test_generate_plan_openai_requires_api_key(tmp_path, monkeypatch):
     response=client.post(f"/api/tasks/{task_id}/generate-plan",json={"provider":"openai"})
     assert response.status_code==503
     assert "OPENAI_API_KEY" in response.json()["detail"]
+
+
+def test_audit_writes_independent_json_lines(tmp_path, monkeypatch):
+    audit_path = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(main, "AUDIT", audit_path)
+    main.audit({"event": "first"})
+    main.audit({"event": "second"})
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["event"] for line in lines] == ["first", "second"]

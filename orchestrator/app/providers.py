@@ -5,14 +5,14 @@ import httpx
 
 ACTION_SCHEMA = {
  "type":"object","additionalProperties":False,
- "properties":{"actions":{"type":"array","minItems":1,"maxItems":100,"items":{
+ "properties":{"actions":{"type":"array","items":{
   "type":"object","additionalProperties":False,
   "properties":{
    "type":{"type":"string","enum":["create_scene","create_entity","set_transform","attach_lua_script"]},
    "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},
-   "position":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
-   "rotation":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
-   "scale":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
+   "position":{"type":["array","null"],"items":{"type":"number"}},
+   "rotation":{"type":["array","null"],"items":{"type":"number"}},
+   "scale":{"type":["array","null"],"items":{"type":"number"}},
    "script_path":{"type":["string","null"]}},
   "required":["type","name","entity_id","position","rotation","scale","script_path"]}}},
  "required":["actions"]}
