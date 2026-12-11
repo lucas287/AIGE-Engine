@@ -138,5 +138,30 @@ int main() {
           sparseWorld.stats().contactsResolved == 0,
           "separated sparse bodies perform no narrowphase tests or contacts");
 
+    // A chain of overlapping boxes needs multiple solver passes to settle.
+    aige::Scene chainScene;
+    aige::PhysicsWorld chainWorld({0.0f, 0.0f, 0.0f});
+    aige::RigidBody chainBody;
+    chainBody.useGravity = false;
+    const auto chainA = chainScene.createEntity("ChainA");
+    const auto chainB = chainScene.createEntity("ChainB");
+    const auto chainC = chainScene.createEntity("ChainC");
+    chainScene.transform(chainA)->value.position.x = -0.75f;
+    chainScene.transform(chainB)->value.position.x = 0.0f;
+    chainScene.transform(chainC)->value.position.x = 0.75f;
+    check(chainWorld.addBoxBody(chainA, {}, chainBody) &&
+          chainWorld.addBoxBody(chainB, {}, chainBody) &&
+          chainWorld.addBoxBody(chainC, {}, chainBody),
+          "register three overlapping bodies in a collision chain");
+    chainWorld.step(chainScene, 1.0f / 60.0f);
+    const float gapAB = chainScene.transform(chainB)->value.position.x -
+                        chainScene.transform(chainA)->value.position.x;
+    const float gapBC = chainScene.transform(chainC)->value.position.x -
+                        chainScene.transform(chainB)->value.position.x;
+    check(gapAB >= 0.99f && gapBC >= 0.99f,
+          "iterative solver separates a chain of simultaneous contacts");
+    check(chainWorld.stats().contactsResolved >= 2,
+          "iterative solver records multiple contact-resolution passes");
+
     return failures == 0 ? 0 : 1;
 }
