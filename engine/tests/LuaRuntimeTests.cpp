@@ -59,6 +59,30 @@ int main() {
     check(runtime.executeString("assert(not input.is_mouse_button_down('right'))"),
           "clear mouse buttons when input focus is lost");
 
+    check(runtime.executeString("assert(type(input.was_key_pressed) == 'function' and type(input.was_key_released) == 'function' and type(input.was_mouse_button_pressed) == 'function' and type(input.was_mouse_button_released) == 'function')"),
+          "register one-frame input transition API");
+    runtime.setKeyDown("Space", true);
+    runtime.setKeyDown("Space", true);
+    check(runtime.executeString("assert(input.is_key_down('space') and input.was_key_pressed('space') and not input.was_key_released('space'))"),
+          "detect a key press once despite repeated key-down events");
+    runtime.endInputFrame();
+    check(runtime.executeString("assert(input.is_key_down('space') and not input.was_key_pressed('space'))"),
+          "key press transition lasts one input frame");
+    runtime.setKeyDown("Space", false);
+    check(runtime.executeString("assert(not input.is_key_down('space') and input.was_key_released('space'))"),
+          "detect key release for one frame");
+    runtime.endInputFrame();
+    runtime.setMouseButtonDown("Right", true);
+    check(runtime.executeString("assert(input.was_mouse_button_pressed('right'))"),
+          "detect mouse button press");
+    runtime.endInputFrame();
+    runtime.setMouseButtonDown("Right", false);
+    check(runtime.executeString("assert(input.was_mouse_button_released('right'))"),
+          "detect mouse button release");
+    runtime.endInputFrame();
+    check(runtime.executeString("assert(not input.was_mouse_button_released('right'))"),
+          "mouse release transition lasts one input frame");
+
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
           "preserve Lua globals between script executions");

@@ -23,6 +23,7 @@ public:
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
     void clearInputKeys();
+    void endInputFrame();
     void stop();
 
     bool isRunning() const { return running_; }

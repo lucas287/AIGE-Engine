@@ -132,15 +132,21 @@ int LuaRuntime::luaSetScale(lua_State* state) {
 void LuaRuntime::setKeyDown(const std::string& key, bool down) {
     const std::string normalized = normalizeKey(key.c_str());
     if (normalized.empty()) return;
-    if (down) pressedKeys_.insert(normalized);
-    else pressedKeys_.erase(normalized);
+    if (down) {
+        if (pressedKeys_.insert(normalized).second) justPressedKeys_.insert(normalized);
+    } else if (pressedKeys_.erase(normalized) > 0) {
+        justReleasedKeys_.insert(normalized);
+    }
 }
 
 void LuaRuntime::setMouseButtonDown(const std::string& button, bool down) {
     const std::string normalized = normalizeKey(button.c_str());
     if (normalized.empty()) return;
-    if (down) pressedMouseButtons_.insert(normalized);
-    else pressedMouseButtons_.erase(normalized);
+    if (down) {
+        if (pressedMouseButtons_.insert(normalized).second) justPressedMouseButtons_.insert(normalized);
+    } else if (pressedMouseButtons_.erase(normalized) > 0) {
+        justReleasedMouseButtons_.insert(normalized);
+    }
 }
 
 void LuaRuntime::setMousePosition(float x, float y) {
@@ -151,7 +157,18 @@ void LuaRuntime::setMousePosition(float x, float y) {
 
 void LuaRuntime::clearInputKeys() {
     pressedKeys_.clear();
+    justPressedKeys_.clear();
+    justReleasedKeys_.clear();
     pressedMouseButtons_.clear();
+    justPressedMouseButtons_.clear();
+    justReleasedMouseButtons_.clear();
+}
+
+void LuaRuntime::endInputFrame() {
+    justPressedKeys_.clear();
+    justReleasedKeys_.clear();
+    justPressedMouseButtons_.clear();
+    justReleasedMouseButtons_.clear();
 }
 
 int LuaRuntime::luaIsKeyDown(lua_State* state) {
@@ -163,12 +180,40 @@ int LuaRuntime::luaIsKeyDown(lua_State* state) {
     return 1;
 }
 
+int LuaRuntime::luaWasKeyPressed(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string key = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !key.empty() && runtime->justPressedKeys_.count(key) > 0);
+    return 1;
+}
+
+int LuaRuntime::luaWasKeyReleased(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string key = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !key.empty() && runtime->justReleasedKeys_.count(key) > 0);
+    return 1;
+}
+
 int LuaRuntime::luaIsMouseButtonDown(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
     const char* button = luaL_checkstring(state, 1);
     const std::string normalized = normalizeKey(button);
     lua_pushboolean(state, runtime && !normalized.empty() &&
         runtime->pressedMouseButtons_.find(normalized) != runtime->pressedMouseButtons_.end());
+    return 1;
+}
+
+int LuaRuntime::luaWasMouseButtonPressed(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string button = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !button.empty() && runtime->justPressedMouseButtons_.count(button) > 0);
+    return 1;
+}
+
+int LuaRuntime::luaWasMouseButtonReleased(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string button = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !button.empty() && runtime->justReleasedMouseButtons_.count(button) > 0);
     return 1;
 }
 
@@ -223,8 +268,20 @@ bool LuaRuntime::initialize() {
     lua_pushcclosure(state_, &LuaRuntime::luaIsKeyDown, 1);
     lua_setfield(state_, -2, "is_key_down");
     lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasKeyPressed, 1);
+    lua_setfield(state_, -2, "was_key_pressed");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasKeyReleased, 1);
+    lua_setfield(state_, -2, "was_key_released");
+    lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaIsMouseButtonDown, 1);
     lua_setfield(state_, -2, "is_mouse_button_down");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasMouseButtonPressed, 1);
+    lua_setfield(state_, -2, "was_mouse_button_pressed");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasMouseButtonReleased, 1);
+    lua_setfield(state_, -2, "was_mouse_button_released");
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaGetMousePosition, 1);
     lua_setfield(state_, -2, "get_mouse_position");

@@ -115,6 +115,7 @@ void ScriptSystem::update(Scene& scene, float deltaSeconds) {
             log(LogLevel::Error, lastError_);
         }
     }
+    endInputFrame();
 }
 
 void ScriptSystem::setKeyDown(const std::string& key, bool down) {
@@ -130,6 +131,10 @@ void ScriptSystem::setMouseButtonDown(const std::string& button, bool down) {
 void ScriptSystem::setMousePosition(float x, float y) {
     if (!running_) return;
     for (auto& entry : scripts_) entry.second->runtime.setMousePosition(x, y);
+}
+
+void ScriptSystem::endInputFrame() {
+    for (auto& entry : scripts_) entry.second->runtime.endInputFrame();
 }
 
 void ScriptSystem::clearInputKeys() {

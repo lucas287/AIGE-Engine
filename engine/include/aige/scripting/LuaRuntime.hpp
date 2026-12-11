@@ -21,6 +21,7 @@ public:
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
     void clearInputKeys();
+    void endInputFrame();
     bool executeFile(const std::string& path);
     bool executeString(const std::string& source, const std::string& chunkName = "AIGE script");
     bool callFunction(const std::string& functionName);
@@ -38,7 +39,11 @@ private:
     static int luaSetScale(lua_State* state);
     static int luaTranslate(lua_State* state);
     static int luaIsKeyDown(lua_State* state);
+    static int luaWasKeyPressed(lua_State* state);
+    static int luaWasKeyReleased(lua_State* state);
     static int luaIsMouseButtonDown(lua_State* state);
+    static int luaWasMouseButtonPressed(lua_State* state);
+    static int luaWasMouseButtonReleased(lua_State* state);
     static int luaGetMousePosition(lua_State* state);
     bool reportLuaError(const char* fallbackMessage);
 
@@ -47,7 +52,11 @@ private:
     Scene* boundScene_{nullptr};
     EntityId boundEntity_{InvalidEntity};
     std::unordered_set<std::string> pressedKeys_;
+    std::unordered_set<std::string> justPressedKeys_;
+    std::unordered_set<std::string> justReleasedKeys_;
     std::unordered_set<std::string> pressedMouseButtons_;
+    std::unordered_set<std::string> justPressedMouseButtons_;
+    std::unordered_set<std::string> justReleasedMouseButtons_;
     float mouseX_{0.0f};
     float mouseY_{0.0f};
 };
