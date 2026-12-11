@@ -679,23 +679,8 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
     if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) return;
 
     const NameComponent* sourceName = scene.name(selectedEntity_);
-    const TransformComponent* sourceTransform = scene.transform(selectedEntity_);
-    if (!sourceName || !sourceTransform) return;
-
-    // Copy component data before creating the entity, since storage may reallocate.
+    if (!sourceName) return;
     const std::string sourceBaseName = sourceName->value;
-    Transform duplicatedTransform = sourceTransform->value;
-    const MeshComponent* sourceMesh = scene.mesh(selectedEntity_);
-    const std::string sourceAsset = sourceMesh ? sourceMesh->assetId : std::string{};
-    const MaterialComponent* sourceMaterial = scene.material(selectedEntity_);
-    const bool hasSourceMaterial = sourceMaterial != nullptr;
-    const MaterialComponent duplicatedMaterial = sourceMaterial
-        ? *sourceMaterial
-        : MaterialComponent{};
-
-    duplicatedTransform.position.x = glm::clamp(
-        duplicatedTransform.position.x + 1.0f, -1000000.0f, 1000000.0f
-    );
 
     constexpr std::size_t maxNameLength = 127;
     const std::string baseName = sourceBaseName.substr(0, maxNameLength - 5) + " Copy";
@@ -716,15 +701,21 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
     }
 
     pushUndo(scene);
-    const EntityId duplicate = scene.createEntity(duplicateName);
-    if (TransformComponent* transform = scene.transform(duplicate)) {
-        transform->value = duplicatedTransform;
-        if (!sourceAsset.empty()) scene.setMesh(duplicate, sourceAsset);
-        if (hasSourceMaterial) scene.setMaterial(duplicate, duplicatedMaterial);
-        sceneDirty_ = true;
-        selectedEntity_ = duplicate;
-        statusMessage_ = "Objeto duplicado com seus componentes: " + duplicateName;
+    const EntityId duplicate = scene.duplicateEntity(selectedEntity_, duplicateName);
+    if (duplicate == InvalidEntity) {
+        statusMessage_ = "Nao foi possivel duplicar o objeto selecionado.";
+        return;
     }
+
+    if (TransformComponent* duplicatedTransform = scene.transform(duplicate)) {
+        duplicatedTransform->value.position.x = glm::clamp(
+            duplicatedTransform->value.position.x + 1.0f, -1000000.0f, 1000000.0f
+        );
+    }
+
+    sceneDirty_ = true;
+    selectedEntity_ = duplicate;
+    statusMessage_ = "Objeto duplicado com seus componentes: " + duplicateName;
 }
 
 void Editor::drawHierarchy(Scene& scene) {
