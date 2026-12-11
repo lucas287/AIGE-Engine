@@ -74,6 +74,41 @@ EntityId Scene::createEntity(const std::string& name) {
     return id;
 }
 
+EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
+    if (!exists(source) || !validName(newName)) return InvalidEntity;
+
+    const TransformComponent* sourceTransform = transform(source);
+    if (!sourceTransform) return InvalidEntity;
+    const Transform transformCopy = sourceTransform->value;
+
+    const MeshComponent* sourceMesh = mesh(source);
+    const std::string meshCopy = sourceMesh ? sourceMesh->assetId : std::string{};
+    const MaterialComponent* sourceMaterial = material(source);
+    const bool hasMaterialCopy = sourceMaterial != nullptr;
+    const MaterialComponent materialCopy = sourceMaterial
+        ? *sourceMaterial
+        : MaterialComponent{};
+
+    const EntityId duplicate = createEntity(newName);
+    if (duplicate == InvalidEntity) return InvalidEntity;
+
+    TransformComponent* duplicateTransform = transform(duplicate);
+    if (!duplicateTransform) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    duplicateTransform->value = transformCopy;
+    if (!meshCopy.empty() && !setMesh(duplicate, meshCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    if (hasMaterialCopy && !setMaterial(duplicate, materialCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    return duplicate;
+}
+
 bool Scene::destroyEntity(EntityId id) {
     if (!exists(id)) return false;
     std::erase(alive_, id);
