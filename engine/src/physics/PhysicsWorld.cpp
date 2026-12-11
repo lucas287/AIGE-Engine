@@ -197,6 +197,7 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
                 b.body.velocity += impulse * invB;
             }
         }
-    }}
+    }
+}
 
 } // namespace aige
