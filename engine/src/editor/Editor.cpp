@@ -525,7 +525,7 @@ void Editor::drawMenuBar(Scene& scene) {
     if (!io.WantTextInput && !io.WantCaptureKeyboard &&
         ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
         if (!playModeEnabled_ && hasProject_) {
-            if (scriptSystem_.start(scene, assetDirectory())) {
+            if (scriptSystem_.start(scene, assetDirectory(), &physicsWorld_)) {
                 playModeEnabled_ = true;
                 statusMessage_ = scriptSystem_.lastError().empty()
                     ? "Modo de jogo iniciado. Scripts Lua em execucao."

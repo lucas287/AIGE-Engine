@@ -1,7 +1,7 @@
 -- AIGE reusable player movement controller.
 -- Attach this script to a player entity with a Transform component.
 -- Movement follows the entity's horizontal facing direction. Jumping and
--- collision-aware character movement will be added with the dedicated controller.
+-- physics-backed jumping is available when this entity has a Physics component.
 
 local WALK_SPEED = 5.0
 local SPRINT_SPEED = 8.0
@@ -12,6 +12,10 @@ function OnStart()
 end
 
 function OnUpdate(dt)
+    if input.was_action_pressed("jump") then
+        physics.jump(7.0)
+    end
+
     local x, z = 0.0, 0.0
 
     if input.is_action_down("move_forward") then z = z - 1.0 end

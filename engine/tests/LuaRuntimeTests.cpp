@@ -1,5 +1,6 @@
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -113,6 +114,35 @@ int main() {
     runtime.endInputFrame();
     check(runtime.executeString("assert(not input.was_mouse_button_released('right'))"),
           "mouse release transition lasts one input frame");
+
+    aige::Scene jumpScene;
+    const aige::EntityId jumpFloor = jumpScene.createEntity("Jump Floor");
+    const aige::EntityId jumpPlayer = jumpScene.createEntity("Jump Player");
+    aige::PhysicsWorld jumpWorld;
+    check(jumpWorld.addBoxBody(jumpFloor, {}, aige::RigidBody{1.0f, 0.0f, {}, false, true}) &&
+          jumpWorld.addBoxBody(jumpPlayer, {}, aige::RigidBody{}),
+          "create physics bodies for Lua jump integration");
+    auto* jumpFloorTransform = jumpScene.transform(jumpFloor);
+    auto* jumpPlayerTransform = jumpScene.transform(jumpPlayer);
+    if (jumpFloorTransform) jumpFloorTransform->value.position.y = 0.0f;
+    if (jumpPlayerTransform) jumpPlayerTransform->value.position.y = 1.0f;
+    aige::PhysicsComponent floorPhysics;
+    floorPhysics.body.isStatic = true;
+    aige::PhysicsComponent playerPhysics;
+    check(jumpScene.setPhysics(jumpFloor, floorPhysics) &&
+          jumpScene.setPhysics(jumpPlayer, playerPhysics),
+          "attach persistent physics components to Lua jump test entities");
+    aige::LuaRuntime jumpRuntime;
+    check(jumpRuntime.initialize() && jumpRuntime.bindEntity(jumpScene, jumpPlayer),
+          "initialize Lua runtime for physics-backed player");
+    jumpRuntime.bindPhysicsWorld(jumpWorld);
+    check(jumpRuntime.executeString("assert(physics.is_grounded()); assert(physics.jump(7.0))"),
+          "Lua detects ground contact and triggers a jump");
+    const aige::PhysicsComponent* jumpedPhysics = jumpScene.physics(jumpPlayer);
+    check(jumpedPhysics && std::abs(jumpedPhysics->body.velocity.y - 7.0f) < 0.001f,
+          "Lua jump persists upward velocity into the scene component");
+    check(jumpRuntime.executeString("assert(not physics.jump(7.0))"),
+          "Lua cannot trigger a second jump while rising");
 
     aige::Scene movementScene;
     const aige::EntityId player = movementScene.createEntity("Player");

@@ -1,6 +1,7 @@
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -75,6 +76,47 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
 
     lastError_.clear();
     return true;
+}
+
+void LuaRuntime::bindPhysicsWorld(PhysicsWorld& physicsWorld) {
+    if (!state_ || !boundScene_ || boundEntity_ == InvalidEntity) return;
+    physicsWorld_ = &physicsWorld;
+    lua_newtable(state_);
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaIsGrounded, 1);
+    lua_setfield(state_, -2, "is_grounded");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaJump, 1);
+    lua_setfield(state_, -2, "jump");
+    lua_setglobal(state_, "physics");
+}
+
+int LuaRuntime::luaIsGrounded(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const bool grounded = runtime && runtime->physicsWorld_ && runtime->boundScene_ &&
+        runtime->physicsWorld_->isGrounded(*runtime->boundScene_, runtime->boundEntity_);
+    lua_pushboolean(state, grounded);
+    return 1;
+}
+
+int LuaRuntime::luaJump(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const float upwardSpeed = static_cast<float>(luaL_checknumber(state, 1));
+    if (!std::isfinite(upwardSpeed) || upwardSpeed <= 0.0f)
+        return luaL_error(state, "jump speed must be finite and greater than zero");
+    const bool jumped = runtime && runtime->physicsWorld_ && runtime->boundScene_ &&
+        runtime->physicsWorld_->jump(*runtime->boundScene_, runtime->boundEntity_, upwardSpeed);
+    if (jumped) {
+        const RigidBody* body = runtime->physicsWorld_->rigidBody(runtime->boundEntity_);
+        const PhysicsComponent* stored = runtime->boundScene_->physics(runtime->boundEntity_);
+        if (body && stored) {
+            PhysicsComponent updated = *stored;
+            updated.body.velocity = body->velocity;
+            runtime->boundScene_->setPhysics(runtime->boundEntity_, updated);
+        }
+    }
+    lua_pushboolean(state, jumped);
+    return 1;
 }
 
 int LuaRuntime::luaGetPosition(lua_State* state) {

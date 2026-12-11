@@ -8,6 +8,7 @@
 
 namespace aige {
 class Scene;
+class PhysicsWorld;
 
 class ScriptSystem {
 public:
@@ -17,7 +18,7 @@ public:
     ScriptSystem(const ScriptSystem&) = delete;
     ScriptSystem& operator=(const ScriptSystem&) = delete;
 
-    bool start(Scene& scene, const std::string& assetsDirectory);
+    bool start(Scene& scene, const std::string& assetsDirectory, PhysicsWorld* physicsWorld = nullptr);
     void update(Scene& scene, float deltaSeconds);
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);

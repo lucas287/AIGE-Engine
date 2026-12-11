@@ -1,6 +1,7 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
 #include "aige/core/Log.hpp"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ ScriptSystem::~ScriptSystem() {
     stop();
 }
 
-bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory) {
+bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory, PhysicsWorld* physicsWorld) {
     stop();
     lastError_.clear();
     if (assetsDirectory.empty()) {
@@ -82,6 +83,7 @@ bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory) {
             log(LogLevel::Error, lastError_);
             continue;
         }
+        if (physicsWorld) instance->runtime.bindPhysicsWorld(*physicsWorld);
         if (!instance->runtime.callFunction("OnStart")) {
             lastError_ = "OnStart failed for entity " + std::to_string(id) +
                 ": " + instance->runtime.lastError();

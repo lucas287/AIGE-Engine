@@ -9,6 +9,7 @@ struct lua_State;
 
 namespace aige {
 class Scene;
+class PhysicsWorld;
 class LuaRuntime {
 public:
     LuaRuntime() = default;
@@ -19,6 +20,7 @@ public:
 
     bool initialize();
     bool bindEntity(Scene& scene, EntityId entity);
+    void bindPhysicsWorld(PhysicsWorld& physicsWorld);
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
@@ -40,6 +42,8 @@ private:
     static int luaGetScale(lua_State* state);
     static int luaSetScale(lua_State* state);
     static int luaTranslate(lua_State* state);
+    static int luaIsGrounded(lua_State* state);
+    static int luaJump(lua_State* state);
     static int luaIsKeyDown(lua_State* state);
     static int luaWasKeyPressed(lua_State* state);
     static int luaWasKeyReleased(lua_State* state);
@@ -58,6 +62,7 @@ private:
     lua_State* state_{nullptr};
     std::string lastError_;
     Scene* boundScene_{nullptr};
+    PhysicsWorld* physicsWorld_{nullptr};
     EntityId boundEntity_{InvalidEntity};
     std::unordered_set<std::string> pressedKeys_;
     std::unordered_set<std::string> justPressedKeys_;
