@@ -73,7 +73,9 @@ bool validPhysics(const PhysicsComponent& value) {
            (value.body.isStatic || value.body.mass > 0.0f) &&
            std::isfinite(value.body.restitution) &&
            value.body.restitution >= 0.0f && value.body.restitution <= 1.0f &&
-           finiteVec3(value.body.velocity);
+           finiteVec3(value.body.velocity) &&
+           (!value.isRamp || value.body.isStatic) &&
+           (value.rampRiseAxis == RampAxis::X || value.rampRiseAxis == RampAxis::Z);
 }
 
 bool finiteTransform(const Transform& value) {
@@ -365,7 +367,10 @@ bool Scene::saveToFile(const std::string& path) const {
                 file << ' ' << 1 << ' ' << collider.halfExtents.x << ' ' << collider.halfExtents.y << ' ' << collider.halfExtents.z
                      << ' ' << body.mass << ' ' << body.restitution
                      << ' ' << body.velocity.x << ' ' << body.velocity.y << ' ' << body.velocity.z
-                     << ' ' << (body.useGravity ? 1 : 0) << ' ' << (body.isStatic ? 1 : 0);
+                     << ' ' << (body.useGravity ? 1 : 0) << ' ' << (body.isStatic ? 1 : 0)
+                     << ' ' << (physicsValue->isRamp ? 1 : 0)
+                     << ' ' << static_cast<int>(physicsValue->rampRiseAxis)
+                     << ' ' << (physicsValue->rampRisesTowardPositive ? 1 : 0);
             } else {
                 file << " 0";
             }
@@ -427,7 +432,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7)) {
+        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8)) {
         return false;
     }
 
@@ -456,6 +461,9 @@ bool Scene::loadFromFile(const std::string& path) {
         int hasPhysics = 0;
         int useGravity = 1;
         int isStatic = 0;
+        int isRamp = 0;
+        int rampAxis = 0;
+        int rampPositive = 1;
         ScriptComponent scriptValue{};
         int hasScript = 0;
         int scriptEnabled = 1;
@@ -492,6 +500,14 @@ bool Scene::loadFromFile(const std::string& path) {
             if (useGravity < 0 || useGravity > 1 || isStatic < 0 || isStatic > 1) return false;
             physicsValue.body.useGravity = useGravity != 0;
             physicsValue.body.isStatic = isStatic != 0;
+            if (version >= 8 && hasPhysics == 1) {
+                if (!(file >> isRamp >> rampAxis >> rampPositive) ||
+                    (isRamp != 0 && isRamp != 1) || (rampAxis != 0 && rampAxis != 1) ||
+                    (rampPositive != 0 && rampPositive != 1)) return false;
+                physicsValue.isRamp = isRamp != 0;
+                physicsValue.rampRiseAxis = rampAxis == 0 ? RampAxis::X : RampAxis::Z;
+                physicsValue.rampRisesTowardPositive = rampPositive != 0;
+            }
         }
         if (version >= 7) {
             if (!(file >> hasScript) || (hasScript != 0 && hasScript != 1)) return false;

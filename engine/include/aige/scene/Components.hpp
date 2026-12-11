@@ -22,9 +22,13 @@ struct RigidBodyComponent {
     bool useGravity{true};
     bool isStatic{false};
 };
+enum class RampAxis { X, Z };
 struct PhysicsComponent {
     BoxColliderComponent collider{};
     RigidBodyComponent body{};
+    bool isRamp{false};
+    RampAxis rampRiseAxis{RampAxis::X};
+    bool rampRisesTowardPositive{true};
 };
 struct ScriptComponent {
     std::string assetPath;

@@ -999,6 +999,21 @@ void Editor::drawInspector(Scene& scene) {
         PhysicsComponent edited = *stored;
         bool changed = false;
         changed |= ImGui::Checkbox("Estatico", &edited.body.isStatic);
+        bool rampEnabled = edited.isRamp;
+        if (ImGui::Checkbox("Colisor de rampa", &rampEnabled)) {
+            edited.isRamp = rampEnabled;
+            if (rampEnabled) { edited.body.isStatic = true; edited.body.useGravity = false; }
+            changed = true;
+        }
+        if (edited.isRamp) {
+            int rampAxis = edited.rampRiseAxis == RampAxis::X ? 0 : 1;
+            const char* axes[] = {"Subida no eixo X", "Subida no eixo Z"};
+            if (ImGui::Combo("Direcao da rampa", &rampAxis, axes, 2)) {
+                edited.rampRiseAxis = rampAxis == 0 ? RampAxis::X : RampAxis::Z;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox("Sobe no sentido positivo", &edited.rampRisesTowardPositive);
+        }
         ImGui::BeginDisabled(edited.body.isStatic);
         changed |= ImGui::DragFloat("Massa", &edited.body.mass, 0.05f, 0.05f, 10000.0f, "%.2f");
         ImGui::EndDisabled();
@@ -1011,10 +1026,17 @@ void Editor::drawInspector(Scene& scene) {
         if (changed && scene.setPhysics(selectedEntity_, edited)) {
             sceneDirty_ = true;
             physicsWorld_.removeBody(selectedEntity_);
-            physicsWorld_.addBoxBody(selectedEntity_,
-                BoxCollider{edited.collider.halfExtents},
-                RigidBody{edited.body.mass, edited.body.restitution, edited.body.velocity,
-                          edited.body.useGravity, edited.body.isStatic});
+            if (edited.isRamp) {
+                physicsWorld_.addRampBody(selectedEntity_,
+                    RampCollider{edited.collider.halfExtents, edited.rampRiseAxis, edited.rampRisesTowardPositive},
+                    RigidBody{edited.body.mass, edited.body.restitution, edited.body.velocity,
+                              false, true});
+            } else {
+                physicsWorld_.addBoxBody(selectedEntity_,
+                    BoxCollider{edited.collider.halfExtents},
+                    RigidBody{edited.body.mass, edited.body.restitution, edited.body.velocity,
+                              edited.body.useGravity, edited.body.isStatic});
+            }
         }
     }
 
@@ -1583,10 +1605,16 @@ void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
             continue;
         }
         physicsWorld_.removeBody(id);
-        physicsWorld_.addBoxBody(id,
-            BoxCollider{stored->collider.halfExtents},
-            RigidBody{stored->body.mass, stored->body.restitution, stored->body.velocity,
-                      stored->body.useGravity, stored->body.isStatic});
+        if (stored->isRamp) {
+            physicsWorld_.addRampBody(id,
+                RampCollider{stored->collider.halfExtents, stored->rampRiseAxis, stored->rampRisesTowardPositive},
+                RigidBody{stored->body.mass, stored->body.restitution, stored->body.velocity, false, true});
+        } else {
+            physicsWorld_.addBoxBody(id,
+                BoxCollider{stored->collider.halfExtents},
+                RigidBody{stored->body.mass, stored->body.restitution, stored->body.velocity,
+                          stored->body.useGravity, stored->body.isStatic});
+        }
     }
     if (!physicsSimulationEnabled_) {
         physicsWorld_.resetAccumulator();

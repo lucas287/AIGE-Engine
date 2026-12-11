@@ -131,10 +131,17 @@ int main() {
     playerPhysics.body.restitution = 0.35f;
     playerPhysics.body.velocity = {1.0f, 2.0f, 3.0f};
     playerPhysics.body.useGravity = false;
+    playerPhysics.isRamp = true;
+    playerPhysics.body.isStatic = true;
+    playerPhysics.rampRiseAxis = aige::RampAxis::Z;
+    playerPhysics.rampRisesTowardPositive = false;
     check(scene.setPhysics(player, playerPhysics), "assign valid physics component");
     aige::PhysicsComponent invalidPhysics = playerPhysics;
     invalidPhysics.collider.halfExtents.x = -1.0f;
     check(!scene.setPhysics(player, invalidPhysics), "reject invalid physics collider dimensions");
+    aige::PhysicsComponent invalidRamp = playerPhysics;
+    invalidRamp.body.isStatic = false;
+    check(!scene.setPhysics(player, invalidRamp), "reject dynamic ramp colliders");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -151,7 +158,9 @@ int main() {
           near(scene.material(player)->metallic, 0.7f) &&
           scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
     check(scene.physics(player) && near(scene.physics(player)->body.mass, 3.5f) &&
-          !scene.physics(player)->body.useGravity,
+          !scene.physics(player)->body.useGravity && scene.physics(player)->isRamp &&
+           scene.physics(player)->rampRiseAxis == aige::RampAxis::Z &&
+           !scene.physics(player)->rampRisesTowardPositive,
           "snapshot restores physics component");
     check(scene.script(player) && scene.script(player)->assetPath == "Scripts/player.lua" &&
           !scene.script(player)->enabled,

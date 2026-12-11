@@ -13,8 +13,6 @@ struct BoxCollider {
     glm::vec3 halfExtents{0.5f};
 };
 
-enum class RampAxis { X, Z };
-
 struct RampCollider {
     glm::vec3 halfExtents{2.0f, 0.5f, 1.0f};
     RampAxis riseAxis{RampAxis::X};
