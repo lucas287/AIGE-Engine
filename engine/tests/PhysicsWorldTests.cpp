@@ -224,7 +224,7 @@ int main() {
     aige::PhysicsWorld descendingRampWorld({0.0f, -9.81f, 0.0f});
     const auto descendingPlayer = descendingRampScene.createEntity("Descending Ramp Player");
     const auto descendingRamp = descendingRampScene.createEntity("Descending Ramp");
-    descendingRampScene.transform(descendingPlayer)->value.position = {1.8f, 1.45f, 0.0f};
+    descendingRampScene.transform(descendingPlayer)->value.position = {-1.8f, 1.45f, 0.0f};
     descendingRampScene.transform(descendingRamp)->value.position = {0.0f, 0.5f, 0.0f};
     aige::RampCollider descendingRampShape;
     descendingRampShape.halfExtents = {2.0f, 0.5f, 1.0f};
@@ -236,7 +236,7 @@ int main() {
     check(descendingRampWorld.isGrounded(descendingRampScene, descendingPlayer, 0.08f),
           "grounded detection supports reverse-direction ramp");
     const float descendingStartY = descendingRampScene.transform(descendingPlayer)->value.position.y;
-    check(descendingRampWorld.moveCharacter(descendingRampScene, descendingPlayer, {-0.5f, 0.0f, 0.0f}),
+    check(descendingRampWorld.moveCharacter(descendingRampScene, descendingPlayer, {0.5f, 0.0f, 0.0f}),
           "move character down a reverse-direction ramp");
     check(descendingRampScene.transform(descendingPlayer)->value.position.y < descendingStartY,
           "character descends when moving down the ramp");
