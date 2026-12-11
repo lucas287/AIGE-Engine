@@ -73,5 +73,45 @@ int main() {
     check(near(cappedWorld.fixedTimeStep(), 1.0f / 60.0f),
           "default simulation rate is 60 Hz");
 
+
+    aige::Scene pairScene;
+    aige::PhysicsWorld pairWorld({0.0f, 0.0f, 0.0f});
+    const auto left = pairScene.createEntity("Left");
+    const auto right = pairScene.createEntity("Right");
+    pairScene.transform(left)->value.position.x = -0.375f;
+    pairScene.transform(right)->value.position.x = 0.375f;
+    aige::RigidBody leftBody;
+    leftBody.useGravity = false;
+    leftBody.velocity = {1.0f, 0.0f, 0.0f};
+    aige::RigidBody rightBody;
+    rightBody.useGravity = false;
+    rightBody.velocity = {-1.0f, 0.0f, 0.0f};
+    check(pairWorld.addBoxBody(left, {}, leftBody) &&
+          pairWorld.addBoxBody(right, {}, rightBody),
+          "register two dynamic bodies for collision response");
+    pairWorld.step(pairScene, 1.0f / 60.0f);
+    check(pairScene.transform(left)->value.position.x <
+          pairScene.transform(right)->value.position.x - 0.999f,
+          "dynamic bodies are separated after overlap");
+    check(near(pairWorld.rigidBody(left)->velocity.x, 0.0f) &&
+          near(pairWorld.rigidBody(right)->velocity.x, 0.0f),
+          "inelastic dynamic collision conserves center-of-mass momentum");
+
+    aige::Scene bounceScene;
+    aige::PhysicsWorld bounceWorld({0.0f, 0.0f, 0.0f});
+    const auto bouncingLeft = bounceScene.createEntity("BouncingLeft");
+    const auto bouncingRight = bounceScene.createEntity("BouncingRight");
+    bounceScene.transform(bouncingLeft)->value.position.x = -0.375f;
+    bounceScene.transform(bouncingRight)->value.position.x = 0.375f;
+    leftBody.restitution = 1.0f;
+    rightBody.restitution = 1.0f;
+    check(bounceWorld.addBoxBody(bouncingLeft, {}, leftBody) &&
+          bounceWorld.addBoxBody(bouncingRight, {}, rightBody),
+          "register elastic collision bodies");
+    bounceWorld.step(bounceScene, 1.0f / 60.0f);
+    check(bounceWorld.rigidBody(bouncingLeft)->velocity.x < -0.99f &&
+          bounceWorld.rigidBody(bouncingRight)->velocity.x > 0.99f,
+          "restitution produces an elastic bounce");
+
     return failures == 0 ? 0 : 1;
 }
