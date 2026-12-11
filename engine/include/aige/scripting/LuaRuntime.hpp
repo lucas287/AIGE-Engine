@@ -1,4 +1,5 @@
 #pragma once
+#include "aige/core/Types.hpp"
 #include <string>
 
 struct lua_State;
