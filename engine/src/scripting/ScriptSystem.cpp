@@ -122,6 +122,16 @@ void ScriptSystem::setKeyDown(const std::string& key, bool down) {
     for (auto& entry : scripts_) entry.second->runtime.setKeyDown(key, down);
 }
 
+void ScriptSystem::setMouseButtonDown(const std::string& button, bool down) {
+    if (!running_) return;
+    for (auto& entry : scripts_) entry.second->runtime.setMouseButtonDown(button, down);
+}
+
+void ScriptSystem::setMousePosition(float x, float y) {
+    if (!running_) return;
+    for (auto& entry : scripts_) entry.second->runtime.setMousePosition(x, y);
+}
+
 void ScriptSystem::clearInputKeys() {
     for (auto& entry : scripts_) entry.second->runtime.clearInputKeys();
 }

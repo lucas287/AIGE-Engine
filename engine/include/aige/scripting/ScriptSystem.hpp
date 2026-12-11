@@ -20,6 +20,8 @@ public:
     bool start(Scene& scene, const std::string& assetsDirectory);
     void update(Scene& scene, float deltaSeconds);
     void setKeyDown(const std::string& key, bool down);
+    void setMouseButtonDown(const std::string& button, bool down);
+    void setMousePosition(float x, float y);
     void clearInputKeys();
     void stop();
 

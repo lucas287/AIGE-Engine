@@ -136,8 +136,22 @@ void LuaRuntime::setKeyDown(const std::string& key, bool down) {
     else pressedKeys_.erase(normalized);
 }
 
+void LuaRuntime::setMouseButtonDown(const std::string& button, bool down) {
+    const std::string normalized = normalizeKey(button.c_str());
+    if (normalized.empty()) return;
+    if (down) pressedMouseButtons_.insert(normalized);
+    else pressedMouseButtons_.erase(normalized);
+}
+
+void LuaRuntime::setMousePosition(float x, float y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    mouseX_ = x;
+    mouseY_ = y;
+}
+
 void LuaRuntime::clearInputKeys() {
     pressedKeys_.clear();
+    pressedMouseButtons_.clear();
 }
 
 int LuaRuntime::luaIsKeyDown(lua_State* state) {
@@ -147,6 +161,22 @@ int LuaRuntime::luaIsKeyDown(lua_State* state) {
     lua_pushboolean(state, runtime && !normalized.empty() &&
         runtime->pressedKeys_.find(normalized) != runtime->pressedKeys_.end());
     return 1;
+}
+
+int LuaRuntime::luaIsMouseButtonDown(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* button = luaL_checkstring(state, 1);
+    const std::string normalized = normalizeKey(button);
+    lua_pushboolean(state, runtime && !normalized.empty() &&
+        runtime->pressedMouseButtons_.find(normalized) != runtime->pressedMouseButtons_.end());
+    return 1;
+}
+
+int LuaRuntime::luaGetMousePosition(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    lua_pushnumber(state, runtime ? runtime->mouseX_ : 0.0f);
+    lua_pushnumber(state, runtime ? runtime->mouseY_ : 0.0f);
+    return 2;
 }
 
 int LuaRuntime::luaTranslate(lua_State* state) {
@@ -192,6 +222,12 @@ bool LuaRuntime::initialize() {
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaIsKeyDown, 1);
     lua_setfield(state_, -2, "is_key_down");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaIsMouseButtonDown, 1);
+    lua_setfield(state_, -2, "is_mouse_button_down");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaGetMousePosition, 1);
+    lua_setfield(state_, -2, "get_mouse_position");
     lua_setglobal(state_, "input");
 
     // Remove base-library entry points that could load arbitrary files or code.

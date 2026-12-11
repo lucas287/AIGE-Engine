@@ -1554,6 +1554,20 @@ void Editor::processInputEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
         const char* keyName = SDL_GetKeyName(event.key.key);
         if (keyName) scriptSystem_.setKeyDown(keyName, event.type == SDL_EVENT_KEY_DOWN);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        const char* buttonName = nullptr;
+        switch (event.button.button) {
+            case SDL_BUTTON_LEFT: buttonName = "left"; break;
+            case SDL_BUTTON_MIDDLE: buttonName = "middle"; break;
+            case SDL_BUTTON_RIGHT: buttonName = "right"; break;
+            case SDL_BUTTON_X1: buttonName = "x1"; break;
+            case SDL_BUTTON_X2: buttonName = "x2"; break;
+            default: break;
+        }
+        if (buttonName) scriptSystem_.setMouseButtonDown(
+            buttonName, event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        scriptSystem_.setMousePosition(event.motion.x, event.motion.y);
     } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         scriptSystem_.clearInputKeys();
     }

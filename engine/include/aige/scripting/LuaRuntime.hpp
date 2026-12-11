@@ -18,6 +18,8 @@ public:
     bool initialize();
     bool bindEntity(Scene& scene, EntityId entity);
     void setKeyDown(const std::string& key, bool down);
+    void setMouseButtonDown(const std::string& button, bool down);
+    void setMousePosition(float x, float y);
     void clearInputKeys();
     bool executeFile(const std::string& path);
     bool executeString(const std::string& source, const std::string& chunkName = "AIGE script");
@@ -36,6 +38,8 @@ private:
     static int luaSetScale(lua_State* state);
     static int luaTranslate(lua_State* state);
     static int luaIsKeyDown(lua_State* state);
+    static int luaIsMouseButtonDown(lua_State* state);
+    static int luaGetMousePosition(lua_State* state);
     bool reportLuaError(const char* fallbackMessage);
 
     lua_State* state_{nullptr};
@@ -43,5 +47,8 @@ private:
     Scene* boundScene_{nullptr};
     EntityId boundEntity_{InvalidEntity};
     std::unordered_set<std::string> pressedKeys_;
+    std::unordered_set<std::string> pressedMouseButtons_;
+    float mouseX_{0.0f};
+    float mouseY_{0.0f};
 };
 }

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace {
@@ -39,6 +40,24 @@ int main() {
     runtime.clearInputKeys();
     check(runtime.executeString("assert(not input.is_key_down('leftshift'))"),
           "clear pressed keys when input focus is lost");
+    check(runtime.executeString("assert(type(input.is_mouse_button_down) == 'function' and type(input.get_mouse_position) == 'function')"),
+          "register gameplay mouse input API");
+    runtime.setMouseButtonDown("Left", true);
+    check(runtime.executeString("assert(input.is_mouse_button_down('left') and input.is_mouse_button_down('LEFT'))"),
+          "Lua detects a pressed mouse button case-insensitively");
+    runtime.setMouseButtonDown("Left", false);
+    check(runtime.executeString("assert(not input.is_mouse_button_down('left'))"),
+          "Lua detects a released mouse button");
+    runtime.setMousePosition(123.5f, 45.25f);
+    check(runtime.executeString("local x, y = input.get_mouse_position(); assert(math.abs(x - 123.5) < 0.001 and math.abs(y - 45.25) < 0.001)"),
+          "Lua receives mouse position");
+    runtime.setMousePosition(std::numeric_limits<float>::infinity(), 10.0f);
+    check(runtime.executeString("local x, y = input.get_mouse_position(); assert(math.abs(x - 123.5) < 0.001 and math.abs(y - 45.25) < 0.001)"),
+          "ignore non-finite mouse coordinates");
+    runtime.setMouseButtonDown("Right", true);
+    runtime.clearInputKeys();
+    check(runtime.executeString("assert(not input.is_mouse_button_down('right'))"),
+          "clear mouse buttons when input focus is lost");
 
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
