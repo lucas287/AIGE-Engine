@@ -282,7 +282,7 @@ bool Scene::saveToFile(const std::string& path) const {
         if (!file.is_open()) return false;
 
         // Version 5 adds an optional texture path to material data.
-        file << "AIGE_SCENE 5\n";
+        file << "AIGE_SCENE 6\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -308,6 +308,16 @@ bool Scene::saveToFile(const std::string& path) const {
                 file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
                      << ' ' << value->roughness << ' ' << value->metallic
                      << ' ' << std::quoted(value->texturePath);
+            } else {
+                file << " 0";
+            }
+            if (const PhysicsComponent* physicsValue = physics(id)) {
+                const auto& body = physicsValue->body;
+                const auto& collider = physicsValue->collider;
+                file << ' ' << 1 << ' ' << collider.halfExtents.x << ' ' << collider.halfExtents.y << ' ' << collider.halfExtents.z
+                     << ' ' << body.mass << ' ' << body.restitution
+                     << ' ' << body.velocity.x << ' ' << body.velocity.y << ' ' << body.velocity.z
+                     << ' ' << (body.useGravity ? 1 : 0) << ' ' << (body.isStatic ? 1 : 0);
             } else {
                 file << " 0";
             }
@@ -358,7 +368,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5)) {
+        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6)) {
         return false;
     }
 
@@ -383,6 +393,10 @@ bool Scene::loadFromFile(const std::string& path) {
         std::string meshAsset;
         MaterialComponent materialValue{};
         int hasMaterial = 0;
+        PhysicsComponent physicsValue{};
+        int hasPhysics = 0;
+        int useGravity = 1;
+        int isStatic = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -407,6 +421,16 @@ bool Scene::loadFromFile(const std::string& path) {
             !(file >> materialValue.baseColor.r >> materialValue.baseColor.g >> materialValue.baseColor.b
                    >> materialValue.roughness >> materialValue.metallic)) return false;
         if (version >= 5 && hasMaterial == 1 && !(file >> std::quoted(materialValue.texturePath))) return false;
+        if (version >= 6) {
+            if (!(file >> hasPhysics) || (hasPhysics != 0 && hasPhysics != 1)) return false;
+            if (hasPhysics == 1 && !(file >> physicsValue.collider.halfExtents.x >> physicsValue.collider.halfExtents.y >> physicsValue.collider.halfExtents.z
+                >> physicsValue.body.mass >> physicsValue.body.restitution
+                >> physicsValue.body.velocity.x >> physicsValue.body.velocity.y >> physicsValue.body.velocity.z
+                >> useGravity >> isStatic)) return false;
+            if (useGravity < 0 || useGravity > 1 || isStatic < 0 || isStatic > 1) return false;
+            physicsValue.body.useGravity = useGravity != 0;
+            physicsValue.body.isStatic = isStatic != 0;
+        }
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
@@ -421,6 +445,7 @@ bool Scene::loadFromFile(const std::string& path) {
         loaded.transforms_.emplace(id, TransformComponent{transformValue});
         if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset});
         if (hasMaterial == 1) loaded.materials_.emplace(id, materialValue);
+        if (hasPhysics == 1 && !loaded.setPhysics(id, physicsValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
