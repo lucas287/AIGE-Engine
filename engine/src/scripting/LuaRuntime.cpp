@@ -52,11 +52,6 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("translate", &LuaRuntime::luaTranslate);
     lua_setglobal(state_, "entity");
 
-    lua_newtable(state_);
-    lua_pushlightuserdata(state_, this);
-    lua_pushcclosure(state_, &LuaRuntime::luaIsKeyDown, 1);
-    lua_setfield(state_, -2, "is_key_down");
-    lua_setglobal(state_, "input");
     lastError_.clear();
     return true;
 }
@@ -191,6 +186,13 @@ bool LuaRuntime::initialize() {
     lua_pop(state_, 1);
     luaL_requiref(state_, LUA_MATHLIBNAME, luaopen_math, 1);
     lua_pop(state_, 1);
+
+    // Input exists for every runtime, including standalone script tests.
+    lua_newtable(state_);
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaIsKeyDown, 1);
+    lua_setfield(state_, -2, "is_key_down");
+    lua_setglobal(state_, "input");
 
     // Remove base-library entry points that could load arbitrary files or code.
     lua_pushnil(state_);
