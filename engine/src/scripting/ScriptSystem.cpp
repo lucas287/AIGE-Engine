@@ -1,0 +1,120 @@
+#include "aige/scripting/ScriptSystem.hpp"
+#include "aige/scripting/LuaRuntime.hpp"
+#include "aige/scene/Scene.hpp"
+#include "aige/core/Log.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <system_error>
+
+namespace aige {
+struct ScriptSystem::ScriptInstance {
+    LuaRuntime runtime;
+    bool started{false};
+    bool failed{false};
+};
+
+namespace {
+bool resolveScriptPath(const std::filesystem::path& root,
+                       const std::string& relativePath,
+                       std::filesystem::path& resolved) {
+    if (root.empty() || relativePath.empty()) return false;
+
+    const std::filesystem::path relative(relativePath);
+    if (relative.is_absolute() || relative.has_root_name() || relative.has_root_directory()) {
+        return false;
+    }
+    for (const auto& part : relative) {
+        if (part == "." || part == "..") return false;
+    }
+    if (relative.extension() != ".lua") return false;
+
+    std::error_code error;
+    const auto canonicalRoot = std::filesystem::weakly_canonical(root, error);
+    if (error) return false;
+    const auto candidate = std::filesystem::weakly_canonical(canonicalRoot / relative, error);
+    if (error || !std::filesystem::is_regular_file(candidate, error) || error) return false;
+
+    const auto withinRoot = std::filesystem::relative(candidate, canonicalRoot, error);
+    if (error || withinRoot.empty() || withinRoot.is_absolute()) return false;
+    for (const auto& part : withinRoot) {
+        if (part == "..") return false;
+    }
+    resolved = candidate;
+    return true;
+}
+}
+
+ScriptSystem::~ScriptSystem() {
+    stop();
+}
+
+bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory) {
+    stop();
+    if (assetsDirectory.empty()) {
+        lastError_ = "Cannot start Lua scripts without an open project's Assets directory.";
+        return false;
+    }
+
+    const std::filesystem::path root(assetsDirectory);
+    for (EntityId id : scene.entities()) {
+        const ScriptComponent* component = scene.script(id);
+        if (!component || !component->enabled) continue;
+
+        std::filesystem::path scriptPath;
+        if (!resolveScriptPath(root, component->assetPath, scriptPath)) {
+            lastError_ = "Invalid or unavailable Lua script for entity " + std::to_string(id) +
+                ": " + component->assetPath;
+            log(LogLevel::Error, lastError_);
+            continue;
+        }
+
+        auto instance = std::make_unique<ScriptInstance>();
+        if (!instance->runtime.initialize() || !instance->runtime.executeFile(scriptPath.string())) {
+            lastError_ = "Failed to initialize script for entity " + std::to_string(id) +
+                ": " + instance->runtime.lastError();
+            log(LogLevel::Error, lastError_);
+            continue;
+        }
+        if (!instance->runtime.callFunction("OnStart")) {
+            lastError_ = "OnStart failed for entity " + std::to_string(id) +
+                ": " + instance->runtime.lastError();
+            log(LogLevel::Error, lastError_);
+            instance->failed = true;
+        } else {
+            instance->started = true;
+        }
+        scripts_.emplace(id, std::move(instance));
+    }
+
+    running_ = true;
+    return true;
+}
+
+void ScriptSystem::update(Scene& scene, float deltaSeconds) {
+    if (!running_ || !std::isfinite(deltaSeconds) || deltaSeconds < 0.0f) return;
+
+    for (auto& entry : scripts_) {
+        const EntityId id = entry.first;
+        ScriptInstance& instance = *entry.second;
+        if (instance.failed || !instance.started || !scene.exists(id)) continue;
+
+        const ScriptComponent* component = scene.script(id);
+        if (!component || !component->enabled) continue;
+
+        if (!instance.runtime.callFunction("OnUpdate", deltaSeconds)) {
+            instance.failed = true;
+            lastError_ = "OnUpdate failed for entity " + std::to_string(id) +
+                ": " + instance.runtime.lastError();
+            log(LogLevel::Error, lastError_);
+        }
+    }
+}
+
+void ScriptSystem::stop() {
+    scripts_.clear();
+    running_ = false;
+}
+}
