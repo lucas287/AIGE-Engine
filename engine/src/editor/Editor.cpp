@@ -982,6 +982,52 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::TextDisabled("Componentes fisicos salvos junto com a cena.");
 
     ImGui::Separator();
+    ImGui::Text("Script Lua");
+    const ScriptComponent* currentScript = scene.script(selectedEntity_);
+    if (!currentScript) {
+        ImGui::TextDisabled("Este objeto ainda nao possui script.");
+        ImGui::BeginDisabled(selectedScriptPath_.empty());
+        if (ImGui::Button("Adicionar script selecionado", ImVec2(-1, 0))) {
+            pushUndo(scene);
+            if (scene.setScript(selectedEntity_, ScriptComponent{selectedScriptPath_, true})) {
+                sceneDirty_ = true;
+                statusMessage_ = "Script Lua adicionado ao objeto.";
+            } else {
+                statusMessage_ = "Nao foi possivel adicionar o script selecionado.";
+            }
+        }
+        ImGui::EndDisabled();
+    } else {
+        ScriptComponent editedScript = *currentScript;
+        ImGui::TextWrapped("Arquivo: %s", editedScript.assetPath.c_str());
+        if (ImGui::Checkbox("Script habilitado", &editedScript.enabled)) {
+            pushUndo(scene);
+            if (scene.setScript(selectedEntity_, editedScript)) {
+                sceneDirty_ = true;
+                statusMessage_ = editedScript.enabled ? "Script habilitado." : "Script desabilitado.";
+            }
+        }
+        if (!selectedScriptPath_.empty() && selectedScriptPath_ != editedScript.assetPath &&
+            ImGui::Button("Trocar pelo script selecionado", ImVec2(-1, 0))) {
+            pushUndo(scene);
+            editedScript.assetPath = selectedScriptPath_;
+            if (scene.setScript(selectedEntity_, editedScript)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Script do objeto atualizado.";
+            }
+        }
+        if (ImGui::Button("Remover script", ImVec2(-1, 0))) {
+            pushUndo(scene);
+            scene.removeScript(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Script removido do objeto.";
+        }
+    }
+    if (!selectedScriptPath_.empty()) {
+        ImGui::TextWrapped("Script selecionado nos Assets: %s", selectedScriptPath_.c_str());
+    }
+
+    ImGui::Separator();
     ImGui::Text("Material");
     const MaterialComponent* currentMaterial = scene.material(selectedEntity_);
     if (!currentMaterial) {
@@ -1132,6 +1178,20 @@ void Editor::drawAssetsPanel(Scene& scene) {
         std::string scanError;
         if (AssetRegistry::scan(currentProject_.assetsPath(), assetEntries_, &scanError)) {
             assetsRefreshRequested_ = false;
+            if (!selectedScriptPath_.empty()) {
+                const bool scriptStillValid = std::any_of(
+                    assetEntries_.begin(), assetEntries_.end(),
+                    [this](const AssetEntry& asset) {
+                        return asset.type == AssetType::Script &&
+                            asset.relativePath.extension() == ".lua" &&
+                            asset.relativePath.generic_string() == selectedScriptPath_;
+                    }
+                );
+                if (!scriptStillValid) {
+                    selectedScriptPath_.clear();
+                    statusMessage_ = "Selecao removida: o script Lua nao esta mais disponivel.";
+                }
+            }
             if (!selectedTexturePath_.empty()) {
                 const bool textureStillValid = std::any_of(
                     assetEntries_.begin(), assetEntries_.end(),
@@ -1301,15 +1361,19 @@ void Editor::drawAssetsPanel(Scene& scene) {
             const bool isSelectableModel = asset.type == AssetType::Model &&
                 asset.relativePath.extension() == ".obj";
             const bool isSelectableTexture = asset.type == AssetType::Texture;
-            if (isSelectableModel || isSelectableTexture) {
+            const bool isSelectableScript = asset.type == AssetType::Script &&
+                asset.relativePath.extension() == ".lua";
+            if (isSelectableModel || isSelectableTexture || isSelectableScript) {
                 const bool selected = isSelectableModel
                     ? selectedAssetPath_ == relative
-                    : selectedTexturePath_ == relative;
+                    : isSelectableTexture ? selectedTexturePath_ == relative
+                    : selectedScriptPath_ == relative;
                 const std::string selectableLabel = filename + "##asset_" + relative;
                 if (ImGui::Selectable(selectableLabel.c_str(), selected,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
                     if (isSelectableModel) selectedAssetPath_ = relative;
                     if (isSelectableTexture) selectedTexturePath_ = relative;
+                    if (isSelectableScript) selectedScriptPath_ = relative;
                 }
             } else {
                 ImGui::TextUnformatted(filename.c_str());
@@ -1337,6 +1401,13 @@ void Editor::drawAssetsPanel(Scene& scene) {
                     if (ImGui::MenuItem("Mostrar detalhes")) {
                         selectedTexturePath_ = relative;
                         statusMessage_ = "Textura selecionada: " + relative;
+                    }
+                }
+                if (isSelectableScript) {
+                    if (ImGui::MenuItem("Selecionar script Lua")) selectedScriptPath_ = relative;
+                    if (ImGui::MenuItem("Mostrar detalhes")) {
+                        selectedScriptPath_ = relative;
+                        statusMessage_ = "Script Lua selecionado: " + relative;
                     }
                 }
                 if (ImGui::MenuItem("Abrir local do arquivo")) {
@@ -1388,6 +1459,11 @@ void Editor::drawAssetsPanel(Scene& scene) {
         ImGui::Separator();
         ImGui::TextWrapped("Textura selecionada: %s", selectedTexturePath_.c_str());
         if (ImGui::SmallButton("Limpar textura selecionada")) selectedTexturePath_.clear();
+    }
+    if (!selectedScriptPath_.empty()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("Script Lua selecionado: %s", selectedScriptPath_.c_str());
+        if (ImGui::SmallButton("Limpar script selecionado")) selectedScriptPath_.clear();
     }
 
     if (!selectedAssetPath_.empty()) {
