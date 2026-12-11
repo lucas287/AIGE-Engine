@@ -22,6 +22,22 @@ int main() {
     const auto falling = scene.createEntity("Falling");
     check(world.addBoxBody(falling), "register a dynamic box body");
     check(!world.addBoxBody(falling), "reject duplicate physics body");
+
+    const auto shapeExclusive = scene.createEntity("Exclusive Collider Shape");
+    aige::RampCollider exclusiveRamp;
+    aige::RigidBody exclusiveStatic;
+    exclusiveStatic.isStatic = true;
+    exclusiveStatic.useGravity = false;
+    aige::PhysicsWorld shapeWorld;
+    check(shapeWorld.addRampBody(shapeExclusive, exclusiveRamp, exclusiveStatic),
+          "register ramp collider for shape exclusivity test");
+    check(!shapeWorld.addBoxBody(shapeExclusive),
+          "reject box collider when entity already has a ramp collider");
+    check(shapeWorld.removeBody(shapeExclusive) &&
+          shapeWorld.addBoxBody(shapeExclusive),
+          "allow box collider after removing ramp collider");
+    check(!shapeWorld.addRampBody(shapeExclusive, exclusiveRamp, exclusiveStatic),
+          "reject ramp collider when entity already has a box collider");
     check(!world.addBoxBody(aige::InvalidEntity), "reject invalid entity ID");
     aige::BoxCollider invalidCollider;
     invalidCollider.halfExtents.x = 0.0f;

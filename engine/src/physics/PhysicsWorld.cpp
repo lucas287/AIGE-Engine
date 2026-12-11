@@ -26,7 +26,7 @@ PhysicsWorld::PhysicsWorld(const glm::vec3& gravity) {
 
 bool PhysicsWorld::addBoxBody(EntityId entity, const BoxCollider& collider,
                               const RigidBody& body) {
-    if (entity == InvalidEntity || bodies_.contains(entity) ||
+    if (entity == InvalidEntity || bodies_.contains(entity) || ramps_.contains(entity) ||
         !finiteVec3(collider.halfExtents) ||
         collider.halfExtents.x <= 0.0f || collider.halfExtents.y <= 0.0f ||
         collider.halfExtents.z <= 0.0f || !finite(body.mass) ||
