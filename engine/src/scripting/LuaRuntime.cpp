@@ -1,14 +1,139 @@
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/core/Log.hpp"
+#include "aige/scene/Scene.hpp"
+#include <cmath>
 #include <lua.hpp>
 
 namespace aige {
+namespace {
+LuaRuntime* runtimeFromLua(lua_State* state) {
+    return static_cast<LuaRuntime*>(lua_touserdata(state, lua_upvalueindex(1)));
+}
+}
+
 
 LuaRuntime::~LuaRuntime() {
     if (state_) {
         lua_close(state_);
         state_ = nullptr;
     }
+}
+
+
+bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
+    if (!state_ || !scene.exists(entity) || !scene.transform(entity)) {
+        lastError_ = "Cannot bind Lua runtime to an invalid scene entity.";
+        return false;
+    }
+    boundScene_ = &scene;
+    boundEntity_ = entity;
+
+    lua_newtable(state_);
+    const auto addFunction = [this](const char* name, lua_CFunction function) {
+        lua_pushlightuserdata(state_, this);
+        lua_pushcclosure(state_, function, 1);
+        lua_setfield(state_, -2, name);
+    };
+    addFunction("get_position", &LuaRuntime::luaGetPosition);
+    addFunction("set_position", &LuaRuntime::luaSetPosition);
+    addFunction("get_rotation", &LuaRuntime::luaGetRotation);
+    addFunction("set_rotation", &LuaRuntime::luaSetRotation);
+    addFunction("get_scale", &LuaRuntime::luaGetScale);
+    addFunction("set_scale", &LuaRuntime::luaSetScale);
+    addFunction("translate", &LuaRuntime::luaTranslate);
+    lua_setglobal(state_, "entity");
+    lastError_.clear();
+    return true;
+}
+
+int LuaRuntime::luaGetPosition(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const auto& v = component->value.position;
+    lua_pushnumber(state, v.x); lua_pushnumber(state, v.y); lua_pushnumber(state, v.z);
+    return 3;
+}
+
+int LuaRuntime::luaSetPosition(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const float x = static_cast<float>(luaL_checknumber(state, 1));
+    const float y = static_cast<float>(luaL_checknumber(state, 2));
+    const float z = static_cast<float>(luaL_checknumber(state, 3));
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        return luaL_error(state, "position values must be finite");
+    component->value.position = {x, y, z};
+    return 0;
+}
+
+int LuaRuntime::luaGetRotation(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const auto& v = component->value.rotationEuler;
+    lua_pushnumber(state, v.x); lua_pushnumber(state, v.y); lua_pushnumber(state, v.z);
+    return 3;
+}
+
+int LuaRuntime::luaSetRotation(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const float x = static_cast<float>(luaL_checknumber(state, 1));
+    const float y = static_cast<float>(luaL_checknumber(state, 2));
+    const float z = static_cast<float>(luaL_checknumber(state, 3));
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        return luaL_error(state, "rotation values must be finite");
+    component->value.rotationEuler = {x, y, z};
+    return 0;
+}
+
+int LuaRuntime::luaGetScale(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const auto& v = component->value.scale;
+    lua_pushnumber(state, v.x); lua_pushnumber(state, v.y); lua_pushnumber(state, v.z);
+    return 3;
+}
+
+int LuaRuntime::luaSetScale(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const float x = static_cast<float>(luaL_checknumber(state, 1));
+    const float y = static_cast<float>(luaL_checknumber(state, 2));
+    const float z = static_cast<float>(luaL_checknumber(state, 3));
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        x <= 0.0f || y <= 0.0f || z <= 0.0f)
+        return luaL_error(state, "scale values must be finite and greater than zero");
+    component->value.scale = {x, y, z};
+    return 0;
+}
+
+int LuaRuntime::luaTranslate(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    auto* component = runtime && runtime->boundScene_
+        ? runtime->boundScene_->transform(runtime->boundEntity_) : nullptr;
+    if (!component) return luaL_error(state, "bound entity no longer exists");
+    const float x = static_cast<float>(luaL_checknumber(state, 1));
+    const float y = static_cast<float>(luaL_checknumber(state, 2));
+    const float z = static_cast<float>(luaL_checknumber(state, 3));
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        return luaL_error(state, "translation values must be finite");
+    const auto next = component->value.position + glm::vec3{x, y, z};
+    if (!std::isfinite(next.x) || !std::isfinite(next.y) || !std::isfinite(next.z))
+        return luaL_error(state, "resulting position must be finite");
+    component->value.position = next;
+    return 0;
 }
 
 bool LuaRuntime::initialize() {
