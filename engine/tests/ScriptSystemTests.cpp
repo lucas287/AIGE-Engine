@@ -38,10 +38,17 @@ int main() {
     check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
           "attach valid Lua script");
 
+    const auto secondEntity = scene.createEntity("Second Scripted Entity");
+    writeFile(root / "Assets" / "second.lua",
+        "function OnStart() entity.set_position(10, 20, 30) end\\n"
+        "function OnUpdate(dt) entity.translate(0, dt, 0) end\\n");
+    check(scene.setScript(secondEntity, aige::ScriptComponent{"second.lua", true}),
+          "attach second independent Lua script");
+
     aige::ScriptSystem system;
     check(system.start(scene, (root / "Assets").string()), "start script system");
     check(system.isRunning(), "system reports running");
-    check(system.activeScriptCount() == 1, "one script instance created");
+    check(system.activeScriptCount() == 2, "two independent script instances created");
     system.update(scene, 0.25f);
     system.update(scene, 0.5f);
     const auto* moved = scene.transform(entity);
@@ -51,6 +58,10 @@ int main() {
           "Lua can set entity rotation");
     check(moved && moved->value.scale.x == 2.0f,
           "Lua can set entity scale");
+    const auto* secondMoved = scene.transform(secondEntity);
+    check(secondMoved && secondMoved->value.position.x == 10.0f &&
+          secondMoved->value.position.y > 20.7f && secondMoved->value.position.z == 30.0f,
+          "each Lua state controls only its own bound entity");
     system.stop();
     check(!system.isRunning(), "system stops");
     check(system.activeScriptCount() == 0, "stop clears script instances");
@@ -65,7 +76,7 @@ int main() {
     check(scene.setScript(disabled, aige::ScriptComponent{"disabled.lua", false}),
           "attach disabled script");
     check(system.start(scene, (root / "Assets").string()), "start with disabled script");
-    check(system.activeScriptCount() == 1, "disabled script is skipped");
+    check(system.activeScriptCount() == 2, "disabled script is skipped while enabled scripts start");
     system.stop();
 
     const auto invalid = scene.createEntity("Traversal Script");
