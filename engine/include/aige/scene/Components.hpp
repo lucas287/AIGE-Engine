@@ -12,4 +12,18 @@ struct MaterialComponent {
     float metallic{0.0f};
     std::string texturePath;
 };
+struct BoxColliderComponent {
+    glm::vec3 halfExtents{0.5f};
+};
+struct RigidBodyComponent {
+    float mass{1.0f};
+    float restitution{0.0f};
+    glm::vec3 velocity{0.0f};
+    bool useGravity{true};
+    bool isStatic{false};
+};
+struct PhysicsComponent {
+    BoxColliderComponent collider{};
+    RigidBodyComponent body{};
+};
 }
