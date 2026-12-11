@@ -89,6 +89,20 @@ int main() {
           near(scene.material(duplicatedPlayer)->metallic, 0.7f) &&
           scene.material(duplicatedPlayer)->texturePath == "Textures/hero_diffuse.png",
           "duplicate preserves material and texture");
+
+    aige::MaterialComponent independentMaterial = *scene.material(duplicatedPlayer);
+    independentMaterial.baseColor = {0.9f, 0.1f, 0.1f};
+    check(scene.setMaterial(duplicatedPlayer, independentMaterial) &&
+          near(scene.material(player)->baseColor.r, 0.2f),
+          "duplicated material is independent from source");
+    scene.transform(duplicatedPlayer)->value.position.x = 9.0f;
+    check(near(scene.transform(player)->value.position.x, 3.0f),
+          "duplicated transform is independent from source");
+
+    const auto plainEntity = scene.createEntity("Plain");
+    const auto plainCopy = scene.duplicateEntity(plainEntity, "Plain Copy");
+    check(plainCopy != aige::InvalidEntity && !scene.mesh(plainCopy) &&
+          !scene.material(plainCopy), "duplicate entity without optional components");
     check(scene.duplicateEntity(999999, "Invalid Copy") == aige::InvalidEntity,
           "reject duplication of missing entity");
     check(scene.duplicateEntity(player, "   ") == aige::InvalidEntity,
