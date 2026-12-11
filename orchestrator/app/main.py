@@ -23,13 +23,14 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "attach_lua_script"]
+    type: Literal["create_scene", "create_entity", "set_transform", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     rotation: list[float] | None = None
     scale: list[float] | None = None
     script_path: str | None = Field(default=None, max_length=240)
+    script_content: str | None = Field(default=None, max_length=16384)
     model_config = {"extra": "forbid"}
 
 class PlanRequest(BaseModel):
@@ -242,6 +243,14 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 script=Path(action.script_path)
                 if script.is_absolute() or ".." in script.parts or script.suffix.lower()!=".lua":
                     raise ValueError("Script path must be a relative .lua path inside the project")
+            if action.type == "create_lua_script":
+                if not action.entity_id or not action.script_path or not action.script_content:
+                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
+                script=Path(action.script_path)
+                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
+                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
+                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
+                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
             if action.type == "create_lua_script":
                 if not action.entity_id or not action.script_path or not action.script_content:
                     raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
