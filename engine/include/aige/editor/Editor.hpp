@@ -6,6 +6,7 @@
 #include "aige/project/Project.hpp"
 #include "aige/project/RecentProjects.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
+#include "aige/scripting/ScriptSystem.hpp"
 #include <mutex>
 #include <memory>
 #include <string>
@@ -19,6 +20,7 @@ public:
     void beginFrame();
     void render(Scene& scene);
     void updatePhysics(Scene& scene, float deltaSeconds);
+    void updateScripts(Scene& scene, float deltaSeconds);
     bool consumeFocusRequest() { const bool requested = focusRequest_; focusRequest_ = false; return requested; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void recordUndo(Scene& scene) { pushUndo(scene); }
@@ -52,6 +54,8 @@ private:
     std::shared_ptr<DialogState> dialogState_{std::make_shared<DialogState>()};
     bool initialized_{false};
     PhysicsWorld physicsWorld_;
+    ScriptSystem scriptSystem_;
+    bool playModeEnabled_{false};
     bool physicsSimulationEnabled_{false};
     bool focusRequest_{false};
     SDL_Window* nativeWindow_{nullptr};
