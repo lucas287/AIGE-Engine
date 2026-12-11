@@ -28,9 +28,11 @@ public:
     bool addBoxBody(EntityId entity, const BoxCollider& collider = {},
                     const RigidBody& body = {});
     bool removeBody(EntityId entity);
+    void clear();
     bool hasBody(EntityId entity) const;
     RigidBody* rigidBody(EntityId entity);
     const RigidBody* rigidBody(EntityId entity) const;
+    BoxCollider* boxCollider(EntityId entity);
     const BoxCollider* boxCollider(EntityId entity) const;
 
     void setGravity(const glm::vec3& gravity);
