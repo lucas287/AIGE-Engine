@@ -40,8 +40,8 @@ int main() {
 
     const auto secondEntity = scene.createEntity("Second Scripted Entity");
     writeFile(root / "Assets" / "second.lua",
-        "function OnStart() entity.set_position(10, 20, 30) end\\n"
-        "function OnUpdate(dt) entity.translate(0, dt, 0) end\\n");
+        "function OnStart() entity.set_position(10, 20, 30) end\n"
+        "function OnUpdate(dt) entity.translate(0, dt, 0) end\n");
     check(scene.setScript(secondEntity, aige::ScriptComponent{"second.lua", true}),
           "attach second independent Lua script");
 
