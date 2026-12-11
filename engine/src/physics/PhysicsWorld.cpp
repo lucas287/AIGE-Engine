@@ -126,17 +126,43 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
         transform->value.position += entry.body.velocity * deltaSeconds;
     }
 
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        for (std::size_t j = i + 1; j < ids.size(); ++j) {
-            BodyEntry& a = bodies_.at(ids[i]);
-            BodyEntry& b = bodies_.at(ids[j]);
+    struct SweepProxy {
+        EntityId id;
+        float minX;
+        float maxX;
+    };
+    std::vector<SweepProxy> proxies;
+    proxies.reserve(ids.size());
+    for (EntityId id : ids) {
+        const TransformComponent* transform = scene.transform(id);
+        if (!transform) continue;
+        const BodyEntry& entry = bodies_.at(id);
+        const float extentX = entry.collider.halfExtents.x *
+                              std::abs(transform->value.scale.x);
+        proxies.push_back({id,
+            transform->value.position.x - extentX,
+            transform->value.position.x + extentX});
+    }
+    std::stable_sort(proxies.begin(), proxies.end(),
+        [](const SweepProxy& a, const SweepProxy& b) {
+            if (a.minX != b.minX) return a.minX < b.minX;
+            return a.id < b.id;
+        });
+
+    // Sweep along X to avoid testing pairs whose intervals cannot overlap.
+    // Full three-axis AABB overlap is still checked before resolving contact.
+    for (std::size_t i = 0; i < proxies.size(); ++i) {
+        for (std::size_t j = i + 1; j < proxies.size(); ++j) {
+            if (proxies[j].minX >= proxies[i].maxX) break;
+            BodyEntry& a = bodies_.at(proxies[i].id);
+            BodyEntry& b = bodies_.at(proxies[j].id);
             const float invA = inverseMass(a.body);
             const float invB = inverseMass(b.body);
             const float invTotal = invA + invB;
             if (invTotal <= 0.0f) continue;
 
-            TransformComponent* ta = scene.transform(ids[i]);
-            TransformComponent* tb = scene.transform(ids[j]);
+            TransformComponent* ta = scene.transform(proxies[i].id);
+            TransformComponent* tb = scene.transform(proxies[j].id);
             if (!ta || !tb) continue;
 
             const glm::vec3 scaleA = glm::abs(ta->value.scale);
@@ -152,7 +178,7 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
             if (overlap.z < overlap[axis]) axis = 2;
             const float direction = delta[axis] >= 0.0f ? 1.0f : -1.0f;
             const float penetration = overlap[axis];
-            const glm::vec3 normal = glm::vec3(0.0f) + glm::vec3(
+            const glm::vec3 normal(
                 axis == 0 ? direction : 0.0f,
                 axis == 1 ? direction : 0.0f,
                 axis == 2 ? direction : 0.0f);
@@ -171,7 +197,6 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
                 b.body.velocity += impulse * invB;
             }
         }
-    }
-}
+    }}
 
 } // namespace aige
