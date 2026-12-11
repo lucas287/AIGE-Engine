@@ -1812,6 +1812,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     if (actions.size() != actionCount) { rejectPlan("quantidade de acoes nao corresponde ao arquivo."); return; }
 
     std::unordered_map<std::string, EntityId> targets;
+    std::vector<std::string> plannedNames;
     for (const EntityId id : scene.entities()) {
         if (const NameComponent* entityName = scene.name(id)) {
             if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
@@ -1822,8 +1823,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         if (action.type == "CREATE_ENTITY") {
             if (targets.contains(action.name)) { rejectPlan("nome de objeto duplicado ou ambiguo."); return; }
             targets.emplace(action.name, InvalidEntity);
-        } else if (!targets.contains(action.target) || targets[action.target] == InvalidEntity) {
-            rejectPlan("objeto alvo inexistente ou ambiguo: " + action.target); return;
+            plannedNames.push_back(action.name);
+        } else {
+            const auto target = targets.find(action.target);
+            const bool isPlanned = std::find(plannedNames.begin(), plannedNames.end(), action.target) != plannedNames.end();
+            if (target == targets.end() || (target->second == InvalidEntity && !isPlanned)) {
+                rejectPlan("objeto alvo inexistente ou ambiguo: " + action.target); return;
+            }
         }
     }
 
