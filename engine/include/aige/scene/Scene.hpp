@@ -17,6 +17,8 @@ struct SceneSnapshotEntity {
     bool hasMaterial{false};
     PhysicsComponent physics{};
     bool hasPhysics{false};
+    ScriptComponent script{};
+    bool hasScript{false};
 };
 
 struct SceneSnapshot {
@@ -43,6 +45,9 @@ public:
     const PhysicsComponent* physics(EntityId id) const;
     bool setPhysics(EntityId id, const PhysicsComponent& physics);
     bool removePhysics(EntityId id);
+    const ScriptComponent* script(EntityId id) const;
+    bool setScript(EntityId id, const ScriptComponent& script);
+    bool removeScript(EntityId id);
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
