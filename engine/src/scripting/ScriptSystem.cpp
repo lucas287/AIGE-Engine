@@ -47,6 +47,8 @@ bool resolveScriptPath(const std::filesystem::path& root,
 }
 }
 
+ScriptSystem::ScriptSystem() = default;
+
 ScriptSystem::~ScriptSystem() {
     stop();
 }
