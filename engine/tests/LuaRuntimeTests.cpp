@@ -25,6 +25,20 @@ int main() {
     check(runtime.initialize(), "initialize Lua runtime");
     check(runtime.isInitialized(), "runtime reports initialized state");
     check(runtime.initialize(), "initialization is idempotent");
+    check(runtime.executeString("assert(type(input) == 'table' and type(input.is_key_down) == 'function')"),
+          "register gameplay input API");
+    runtime.setKeyDown("W", true);
+    check(runtime.executeString("assert(input.is_key_down('w') and input.is_key_down('W'))"),
+          "Lua detects a pressed key case-insensitively");
+    runtime.setKeyDown("W", false);
+    check(runtime.executeString("assert(not input.is_key_down('w'))"),
+          "Lua detects a released key");
+    runtime.setKeyDown("Left Shift", true);
+    check(runtime.executeString("assert(input.is_key_down('leftshift'))"),
+          "normalize named keys from SDL");
+    runtime.clearInputKeys();
+    check(runtime.executeString("assert(not input.is_key_down('leftshift'))"),
+          "clear pressed keys when input focus is lost");
 
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),

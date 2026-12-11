@@ -19,6 +19,8 @@ public:
 
     bool start(Scene& scene, const std::string& assetsDirectory);
     void update(Scene& scene, float deltaSeconds);
+    void setKeyDown(const std::string& key, bool down);
+    void clearInputKeys();
     void stop();
 
     bool isRunning() const { return running_; }

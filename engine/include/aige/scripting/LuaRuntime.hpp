@@ -1,6 +1,7 @@
 #pragma once
 #include "aige/core/Types.hpp"
 #include <string>
+#include <unordered_set>
 
 struct lua_State;
 
@@ -16,6 +17,8 @@ public:
 
     bool initialize();
     bool bindEntity(Scene& scene, EntityId entity);
+    void setKeyDown(const std::string& key, bool down);
+    void clearInputKeys();
     bool executeFile(const std::string& path);
     bool executeString(const std::string& source, const std::string& chunkName = "AIGE script");
     bool callFunction(const std::string& functionName);
@@ -32,11 +35,13 @@ private:
     static int luaGetScale(lua_State* state);
     static int luaSetScale(lua_State* state);
     static int luaTranslate(lua_State* state);
+    static int luaIsKeyDown(lua_State* state);
     bool reportLuaError(const char* fallbackMessage);
 
     lua_State* state_{nullptr};
     std::string lastError_;
     Scene* boundScene_{nullptr};
     EntityId boundEntity_{InvalidEntity};
+    std::unordered_set<std::string> pressedKeys_;
 };
 }

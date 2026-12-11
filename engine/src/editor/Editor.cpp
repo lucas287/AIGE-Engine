@@ -1549,6 +1549,16 @@ void Editor::updateScripts(Scene& scene, float deltaSeconds) {
     if (playModeEnabled_) scriptSystem_.update(scene, deltaSeconds);
 }
 
+void Editor::processInputEvent(const SDL_Event& event) {
+    if (!playModeEnabled_) return;
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
+        const char* keyName = SDL_GetKeyName(event.key.key);
+        if (keyName) scriptSystem_.setKeyDown(keyName, event.type == SDL_EVENT_KEY_DOWN);
+    } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        scriptSystem_.clearInputKeys();
+    }
+}
+
 void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
     // The scene is the source of truth; rebuild the lightweight runtime body
     // records so save/load and undo always restore the same physics settings.

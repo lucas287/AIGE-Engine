@@ -2,12 +2,21 @@
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
 #include <cmath>
+#include <cctype>
 #include <lua.hpp>
 
 namespace aige {
 namespace {
 LuaRuntime* runtimeFromLua(lua_State* state) {
     return static_cast<LuaRuntime*>(lua_touserdata(state, lua_upvalueindex(1)));
+}
+std::string normalizeKey(const char* key) {
+    std::string normalized;
+    if (!key) return normalized;
+    for (unsigned char ch : std::string(key)) {
+        if (std::isalnum(ch)) normalized.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return normalized;
 }
 }
 
@@ -42,6 +51,12 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("set_scale", &LuaRuntime::luaSetScale);
     addFunction("translate", &LuaRuntime::luaTranslate);
     lua_setglobal(state_, "entity");
+
+    lua_newtable(state_);
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaIsKeyDown, 1);
+    lua_setfield(state_, -2, "is_key_down");
+    lua_setglobal(state_, "input");
     lastError_.clear();
     return true;
 }
@@ -117,6 +132,26 @@ int LuaRuntime::luaSetScale(lua_State* state) {
         return luaL_error(state, "scale values must be finite and greater than zero");
     component->value.scale = {x, y, z};
     return 0;
+}
+
+void LuaRuntime::setKeyDown(const std::string& key, bool down) {
+    const std::string normalized = normalizeKey(key.c_str());
+    if (normalized.empty()) return;
+    if (down) pressedKeys_.insert(normalized);
+    else pressedKeys_.erase(normalized);
+}
+
+void LuaRuntime::clearInputKeys() {
+    pressedKeys_.clear();
+}
+
+int LuaRuntime::luaIsKeyDown(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* key = luaL_checkstring(state, 1);
+    const std::string normalized = normalizeKey(key);
+    lua_pushboolean(state, runtime && !normalized.empty() &&
+        runtime->pressedKeys_.find(normalized) != runtime->pressedKeys_.end());
+    return 1;
 }
 
 int LuaRuntime::luaTranslate(lua_State* state) {

@@ -117,6 +117,15 @@ void ScriptSystem::update(Scene& scene, float deltaSeconds) {
     }
 }
 
+void ScriptSystem::setKeyDown(const std::string& key, bool down) {
+    if (!running_) return;
+    for (auto& entry : scripts_) entry.second->runtime.setKeyDown(key, down);
+}
+
+void ScriptSystem::clearInputKeys() {
+    for (auto& entry : scripts_) entry.second->runtime.clearInputKeys();
+}
+
 void ScriptSystem::stop() {
     scripts_.clear();
     running_ = false;
