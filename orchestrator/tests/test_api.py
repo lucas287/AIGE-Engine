@@ -42,3 +42,36 @@ def test_context_lists_only_supported_files(tmp_path, monkeypatch):
     assert response.status_code == 200
     paths = [item["path"] for item in response.json()["files"]]
     assert paths == ["scene.scene"]
+
+
+def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Crie uma cena"}).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_scene", "name": "Floresta"},
+        {"type": "create_entity", "name": "Player"}
+    ]})
+    assert response.status_code == 200
+    assert response.json()["status"] == "planned"
+    assert len(response.json()["plan"]) == 2
+    assert "not been executed" in response.json()["note"]
+
+def test_plan_rejects_path_traversal_and_unknown_fields(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Adicionar script"}).json()["task_id"]
+    bad_path = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "attach_lua_script", "entity_id": "player", "script_path": "../../evil.lua"}
+    ]})
+    assert bad_path.status_code == 422
+    extra = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player", "shell": "rm -rf /"}
+    ]})
+    assert extra.status_code == 422

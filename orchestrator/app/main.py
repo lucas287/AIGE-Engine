@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from typing import Literal
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -18,6 +19,20 @@ TASKS.mkdir(parents=True, exist_ok=True)
 
 IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
+
+class PlannedAction(BaseModel):
+    type: Literal["create_scene", "create_entity", "set_transform", "attach_lua_script"]
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    entity_id: str | None = Field(default=None, min_length=1, max_length=80)
+    position: list[float] | None = None
+    rotation: list[float] | None = None
+    scale: list[float] | None = None
+    script_path: str | None = Field(default=None, max_length=240)
+    model_config = {"extra": "forbid"}
+
+class PlanRequest(BaseModel):
+    actions: list[PlannedAction] = Field(min_length=1, max_length=100)
+    provider: Literal["mock", "openai", "anthropic", "other"] = "mock"
 
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -102,6 +117,37 @@ def create_task(request: TaskRequest):
 @app.get("/api/tasks/{task_id}")
 def get_task(task_id: str):
     return read_task(task_id)
+
+@app.post("/api/tasks/{task_id}/plan")
+def propose_plan(task_id: str, request: PlanRequest):
+    task = read_task(task_id)
+    validated = []
+    for action in request.actions:
+        item = action.model_dump(exclude_none=True)
+        if action.type in {"create_scene", "create_entity"} and not action.name:
+            raise HTTPException(status_code=422, detail=f"{action.type} requires name")
+        if action.type == "set_transform":
+            if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
+                raise HTTPException(status_code=422, detail="set_transform requires entity_id and a transform")
+            for vector in (action.position, action.rotation, action.scale):
+                if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
+                    raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
+        if action.type == "attach_lua_script":
+            if not action.entity_id or not action.script_path:
+                raise HTTPException(status_code=422, detail="attach_lua_script requires entity_id and script_path")
+            script = Path(action.script_path)
+            if script.is_absolute() or ".." in script.parts or script.suffix.lower() != ".lua":
+                raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside the project")
+        validated.append(item)
+    task["plan"] = validated
+    task["provider"] = request.provider
+    task["status"] = "planned"
+    task["updated_at"] = datetime.now(timezone.utc).isoformat()
+    task["note"] = "Validated proposal only. Actions have not been executed."
+    TASKS.mkdir(parents=True, exist_ok=True)
+    task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+    audit({"event": "plan_proposed", "task_id": task_id, "action_count": len(validated), "provider": request.provider})
+    return task
 
 @app.get("/api/policy")
 def policy():
