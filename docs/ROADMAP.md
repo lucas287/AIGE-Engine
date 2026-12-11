@@ -1,6 +1,6 @@
 # AIGE Roadmap
 
-Este roadmap separa o que já existe no repositório do que ainda precisa ser implementado e validado.
+Este roadmap separa o que já existe no repositório do que ainda precisa ser implementado e validado. Itens marcados como validação manual dependem de teste no Windows com a GPU do usuário.
 
 ## Fundação implementada
 
@@ -13,38 +13,41 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Dear ImGui editor with Hierarchy, Inspector and Console
 - [x] Basic entity creation, deletion, duplication and selection
 - [x] Basic undo/redo history
-- [x] Scene serialization v2 with stable IDs and v1 read compatibility
+- [x] Scene serialization with versioned backward compatibility
 - [x] Native scene open/save dialogs
 - [x] Lua 5.4 runtime initialization
 - [x] Initial FastAPI orchestrator endpoints and explicit autonomy policy
-- [x] Initial automated scene regression tests and Windows CI integration
+- [x] Automated scene regression tests and Windows CI integration
 
 ## Estabilização do editor e da fundação
 
-- [ ] Confirm all current Windows CI jobs and automated scene tests pass
+- [x] Windows CI build and automated tests pass on the latest verified revision
 - [ ] Build and manually validate the latest revision on the target Windows machine
-- [x] Add undo snapshots for hierarchy actions, Inspector edits, keyboard transforms and transform gizmo drags
+- [x] Undo snapshots for hierarchy actions, Inspector edits, keyboard transforms and transform gizmo drags
 - [x] Confirm before discarding unsaved changes when opening another scene
 - [x] Confirm before closing the editor, with save, discard and cancel choices
 - [ ] Manually validate save/discard/cancel behavior when closing the editor
-- [x] Use shared callback state to avoid accessing a destroyed editor from asynchronous file-dialog callbacks
+- [x] Safe shared callback state for asynchronous file-dialog callbacks
 - [x] Preserve native file-dialog errors and distinguish them from user cancellation
 - [ ] Manually validate native open/save dialogs on the target Windows machine
-- [ ] Add project creation/opening and recent-project management
-- [ ] Add project structure for Assets, Scenes and Scripts
-- [ ] Add an asset browser and asset import pipeline
-- [ ] Add runtime/editor automated smoke tests
+- [x] Project creation/opening and recent-project management
+- [x] Project structure for Assets, Scenes and Scripts
+- [x] Asset browser and initial asset import pipeline
+- [ ] Expand import pipeline and add runtime/editor automated smoke tests
 
 ## Engine systems
 
-- [ ] Render imported meshes instead of rendering every entity as a placeholder cube
-- [ ] Materials, textures, lighting and shader management
+- [ ] Render imported meshes in the viewport instead of relying on placeholder geometry in all cases
+- [x] Material components, texture loading, texture cache/reload, lighting and shader support (initial implementation)
 - [x] Configure a 24-bit depth buffer and use physical pixel dimensions for the OpenGL viewport
-- [ ] Manually validate depth behavior and HiDPI scaling on the target Windows machine
-- [ ] Lua engine bindings, script components and hot reload
-- [ ] Physics and collision
+- [ ] Manually validate depth behavior, texture rendering and HiDPI scaling on the target Windows machine
+- [x] Lua engine bindings, script components and play-mode execution
+- [ ] Script hot reload
+- [x] Initial physics and AABB box collision system (fixed-step, gravity, restitution and broadphase)
+- [ ] Character-controller movement integrated with collision resolution
 - [ ] Audio
 - [x] Lua player movement prototype with normalized diagonal movement, sprint and yaw-relative movement
+- [x] Lua physics bridge for grounded checks and jumping
 - [ ] Animation and full character controller
 - [ ] Terrain, navigation and world streaming
 
