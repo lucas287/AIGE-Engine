@@ -165,9 +165,9 @@ def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text().splitlines()
-    assert lines[3] == "CREATE_ENTITY\\tPlayer"
-    assert lines[4] == "SET_TRANSFORM\\tPlayer\\t1.0\\t2.0\\t3.0\\t\\t\\t\\t2.0\\t2.0\\t2.0"
-    assert lines[5] == "ATTACH_LUA_SCRIPT\\tPlayer\\tScripts/player.lua"
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
+    assert lines[4] == "SET_TRANSFORM\tPlayer\t1.0\t2.0\t3.0\t\t\t\t2.0\t2.0\t2.0"
+    assert lines[5] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
 def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):

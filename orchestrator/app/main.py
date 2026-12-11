@@ -333,7 +333,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=409, detail="An approved plan is already waiting for the editor")
 
     lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
-    lines.extend("\\t".join(action) for action in editor_actions)
+    lines.extend("\t".join(action) for action in editor_actions)
     payload = "\n".join(lines) + "\n"
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
     try:
