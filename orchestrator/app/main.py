@@ -173,6 +173,14 @@ def propose_plan(task_id: str, request: PlanRequest):
             script = Path(action.script_path)
             if script.is_absolute() or ".." in script.parts or script.suffix.lower() != ".lua":
                 raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside the project")
+        if action.type == "create_lua_script":
+            if not action.entity_id or not action.script_path or not action.script_content:
+                raise HTTPException(status_code=422, detail="create_lua_script requires entity_id, script_path, and script_content")
+            script = Path(action.script_path)
+            if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower() != ".lua":
+                raise HTTPException(status_code=422, detail="Generated script path must be a safe relative .lua path inside Assets")
+            if chr(0) in action.script_content or not action.script_content.strip():
+                raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
         validated.append(item)
     task["plan"] = validated
     task["provider"] = request.provider
