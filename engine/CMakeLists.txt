@@ -170,6 +170,7 @@ if(BUILD_TESTING)
     target_include_directories(aige_lua_runtime_tests PRIVATE
         include
         "${LUA_INCLUDE_DIR}"
+        "${GLM_INCLUDE_DIR}"
     )
     target_link_libraries(aige_lua_runtime_tests PRIVATE "${LUA_LIBRARY}")
     target_include_directories(aige_asset_registry_tests PRIVATE include)
