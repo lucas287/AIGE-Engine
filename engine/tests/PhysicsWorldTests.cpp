@@ -92,10 +92,6 @@ int main() {
           {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
           "reject non-finite character movement");
 
-    check(!characterWorld.moveCharacter(characterScene, character,
-          {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
-          "reject non-finite character movement");
-
     // A grounded character can climb a low box step, but not a taller wall.
     aige::Scene stepScene;
     aige::PhysicsWorld stepWorld({0.0f, -9.81f, 0.0f});
@@ -147,6 +143,42 @@ int main() {
     check(ceilingScene.transform(ceilingPlayer)->value.position.y < 0.51f &&
           ceilingScene.transform(ceilingPlayer)->value.position.x < 0.501f,
           "do not step upward into a low ceiling");
+
+    // Static wedge support and character movement along an inclined surface.
+    aige::Scene rampScene;
+    aige::PhysicsWorld rampWorld({0.0f, -9.81f, 0.0f});
+    const auto rampPlayer = rampScene.createEntity("Ramp Player");
+    const auto rampFloor = rampScene.createEntity("Ramp Floor");
+    const auto rampEntity = rampScene.createEntity("Ramp");
+    rampScene.transform(rampPlayer)->value.position = {-1.8f, 0.5f, 0.0f};
+    rampScene.transform(rampFloor)->value.position = {0.0f, -0.5f, 0.0f};
+    rampScene.transform(rampEntity)->value.position = {0.0f, 0.5f, 0.0f};
+    aige::RigidBody rampPlayerBody;
+    rampPlayerBody.useGravity = false;
+    aige::RigidBody rampStaticBody;
+    rampStaticBody.isStatic = true;
+    rampStaticBody.useGravity = false;
+    aige::RampCollider rampShape;
+    rampShape.halfExtents = {2.0f, 0.5f, 1.0f};
+    check(rampWorld.addBoxBody(rampPlayer, {{0.5f, 0.5f, 0.5f}}, rampPlayerBody) &&
+          rampWorld.addBoxBody(rampFloor, {{5.0f, 0.5f, 5.0f}}, rampStaticBody) &&
+          rampWorld.addRampBody(rampEntity, rampShape, rampStaticBody),
+          "register player, floor and static ramp collider");
+    check(rampWorld.isGrounded(rampScene, rampPlayer, 0.08f),
+          "grounded query recognizes the ramp surface");
+    check(rampWorld.moveCharacter(rampScene, rampPlayer, {0.5f, 0.0f, 0.0f}),
+          "accept character movement onto the ramp");
+    check(rampScene.transform(rampPlayer)->value.position.y > 0.60f &&
+          rampScene.transform(rampPlayer)->value.position.y < 0.70f,
+          "character rises with the ramp surface");
+    check(rampWorld.isGrounded(rampScene, rampPlayer, 0.08f),
+          "character remains grounded while traversing the ramp");
+    check(rampWorld.moveCharacter(rampScene, rampPlayer, {1.0f, 0.0f, 0.0f}),
+          "continue moving uphill along the ramp");
+    check(rampScene.transform(rampPlayer)->value.position.y > 0.85f,
+          "ramp height increases consistently along its incline");
+    check(rampWorld.removeBody(rampEntity) && !rampWorld.hasBody(rampEntity),
+          "remove ramp collider from physics world");
 
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,

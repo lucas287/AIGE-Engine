@@ -13,6 +13,14 @@ struct BoxCollider {
     glm::vec3 halfExtents{0.5f};
 };
 
+enum class RampAxis { X, Z };
+
+struct RampCollider {
+    glm::vec3 halfExtents{2.0f, 0.5f, 1.0f};
+    RampAxis riseAxis{RampAxis::X};
+    bool risesTowardPositive{true};
+};
+
 struct RigidBody {
     float mass{1.0f};
     float restitution{0.0f};
@@ -36,6 +44,9 @@ public:
 
     bool addBoxBody(EntityId entity, const BoxCollider& collider = {},
                     const RigidBody& body = {});
+    // Static wedge support for grounded character movement.
+    bool addRampBody(EntityId entity, const RampCollider& collider = {},
+                     const RigidBody& body = {});
     bool removeBody(EntityId entity);
     void clear();
     bool hasBody(EntityId entity) const;
@@ -72,7 +83,9 @@ private:
     float fixedTimeStep_{1.0f / 60.0f};
     float accumulator_{0.0f};
     PhysicsStats stats_{};
+    struct RampEntry { RampCollider collider; RigidBody body; };
     std::unordered_map<EntityId, BodyEntry> bodies_;
+    std::unordered_map<EntityId, RampEntry> ramps_;
 };
 
 } // namespace aige

@@ -40,18 +40,34 @@ bool PhysicsWorld::addBoxBody(EntityId entity, const BoxCollider& collider,
     return true;
 }
 
+bool PhysicsWorld::addRampBody(EntityId entity, const RampCollider& collider,
+                              const RigidBody& body) {
+    if (entity == InvalidEntity || bodies_.contains(entity) || ramps_.contains(entity) ||
+        !body.isStatic || !finite(body.mass) || !finite(body.restitution) ||
+        !finiteVec3(body.velocity) || body.restitution < 0.0f || body.restitution > 1.0f ||
+        !finiteVec3(collider.halfExtents) ||
+        collider.halfExtents.x <= 0.0f || collider.halfExtents.y <= 0.0f ||
+        collider.halfExtents.z <= 0.0f ||
+        (collider.riseAxis != RampAxis::X && collider.riseAxis != RampAxis::Z)) return false;
+    ramps_.emplace(entity, RampEntry{collider, body});
+    return true;
+}
+
 bool PhysicsWorld::removeBody(EntityId entity) {
-    return bodies_.erase(entity) != 0;
+    const bool removedBox = bodies_.erase(entity) != 0;
+    const bool removedRamp = ramps_.erase(entity) != 0;
+    return removedBox || removedRamp;
 }
 
 void PhysicsWorld::clear() {
     bodies_.clear();
+    ramps_.clear();
     resetAccumulator();
     stats_ = {};
 }
 
 bool PhysicsWorld::hasBody(EntityId entity) const {
-    return bodies_.contains(entity);
+    return bodies_.contains(entity) || ramps_.contains(entity);
 }
 
 RigidBody* PhysicsWorld::rigidBody(EntityId entity) {
@@ -95,31 +111,46 @@ const PhysicsStats& PhysicsWorld::stats() const { return stats_; }
 
 bool PhysicsWorld::isGrounded(const Scene& scene, EntityId entity, float tolerance) const {
     if (!finite(tolerance) || tolerance < 0.0f) return false;
-    const auto bodyIt = bodies_.find(entity);
     const TransformComponent* transform = scene.transform(entity);
-    if (bodyIt == bodies_.end() || !transform) return false;
+    const auto bodyIt = bodies_.find(entity);
+    if (!transform || bodyIt == bodies_.end()) return false;
 
-    const glm::vec3 playerScale = glm::abs(transform->value.scale);
-    const glm::vec3 playerExtent = bodyIt->second.collider.halfExtents * playerScale;
+    const glm::vec3 playerExtent =
+        bodyIt->second.collider.halfExtents * glm::abs(transform->value.scale);
     const float playerBottom = transform->value.position.y - playerExtent.y;
 
     for (const auto& [otherId, otherEntry] : bodies_) {
         if (otherId == entity || !scene.exists(otherId)) continue;
         const TransformComponent* otherTransform = scene.transform(otherId);
         if (!otherTransform) continue;
+        const glm::vec3 otherExtent =
+            otherEntry.collider.halfExtents * glm::abs(otherTransform->value.scale);
+        const glm::vec3 delta = glm::abs(otherTransform->value.position - transform->value.position);
+        const float gap = playerBottom - (otherTransform->value.position.y + otherExtent.y);
+        if (gap >= -tolerance && gap <= tolerance &&
+            delta.x < playerExtent.x + otherExtent.x &&
+            delta.z < playerExtent.z + otherExtent.z) return true;
+    }
 
-        const glm::vec3 otherScale = glm::abs(otherTransform->value.scale);
-        const glm::vec3 otherExtent = otherEntry.collider.halfExtents * otherScale;
-        const float otherTop = otherTransform->value.position.y + otherExtent.y;
-        const float verticalGap = playerBottom - otherTop;
-        if (verticalGap < -tolerance || verticalGap > tolerance) continue;
-
-        const glm::vec3 horizontalDelta =
-            glm::abs(otherTransform->value.position - transform->value.position);
-        if (horizontalDelta.x < playerExtent.x + otherExtent.x &&
-            horizontalDelta.z < playerExtent.z + otherExtent.z) {
-            return true;
-        }
+    for (const auto& [rampId, ramp] : ramps_) {
+        if (rampId == entity || !scene.exists(rampId)) continue;
+        const TransformComponent* rampTransform = scene.transform(rampId);
+        if (!rampTransform) continue;
+        const glm::vec3 ext = ramp.collider.halfExtents * glm::abs(rampTransform->value.scale);
+        const glm::vec3 local = transform->value.position - rampTransform->value.position;
+        const float axis = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
+        const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
+        const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
+        const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
+        if (std::abs(axis) > axisExtent + playerExtent.x + playerExtent.z ||
+            std::abs(cross) >= crossExtent + playerExtent.x + playerExtent.z) continue;
+        const float clamped = std::clamp(axis, -axisExtent, axisExtent);
+        const float progress = ramp.collider.risesTowardPositive
+            ? (clamped + axisExtent) / (2.0f * axisExtent)
+            : (axisExtent - clamped) / (2.0f * axisExtent);
+        const float surface = rampTransform->value.position.y - ext.y + progress * 2.0f * ext.y;
+        const float gap = playerBottom - surface;
+        if (gap >= -tolerance && gap <= tolerance) return true;
     }
     return false;
 }
@@ -146,7 +177,8 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
     const glm::vec3 playerExtent = bodyIt->second.collider.halfExtents * playerScale;
     constexpr float skin = 0.001f;
     constexpr float overlapEpsilon = 0.0001f;
-    bool canStep = maxStepHeight > 0.0f && isGrounded(scene, entity, 0.08f);
+    const bool startedGrounded = isGrounded(scene, entity, 0.08f);
+    bool canStep = maxStepHeight > 0.0f && startedGrounded;
 
     // A step is accepted only when the raised character has clear headroom.
     // Touching a collider face is allowed; actual volume overlap is not.
@@ -223,6 +255,45 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 travel = std::max(travel, std::min(0.0f, otherMax - playerMin + skin));
         }
         transform->value.position[axis] += travel;
+
+        if (startedGrounded) {
+            const float feet = transform->value.position.y - playerExtent.y;
+            float bestSupport = -std::numeric_limits<float>::infinity();
+            for (const auto& [otherId, otherEntry] : bodies_) {
+                if (otherId == entity || !scene.exists(otherId)) continue;
+                const TransformComponent* otherTransform = scene.transform(otherId);
+                if (!otherTransform) continue;
+                const glm::vec3 ext =
+                    otherEntry.collider.halfExtents * glm::abs(otherTransform->value.scale);
+                const glm::vec3 delta = glm::abs(otherTransform->value.position - transform->value.position);
+                const float top = otherTransform->value.position.y + ext.y;
+                const float height = top - feet;
+                if (delta.x < playerExtent.x + ext.x && delta.z < playerExtent.z + ext.z &&
+                    height <= maxStepHeight && height >= -maxStepHeight)
+                    bestSupport = std::max(bestSupport, top);
+            }
+            for (const auto& [rampId, ramp] : ramps_) {
+                if (!scene.exists(rampId)) continue;
+                const TransformComponent* rt = scene.transform(rampId);
+                if (!rt) continue;
+                const glm::vec3 ext = ramp.collider.halfExtents * glm::abs(rt->value.scale);
+                const glm::vec3 local = transform->value.position - rt->value.position;
+                const float axis = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
+                const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
+                const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
+                const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
+                if (std::abs(axis) > axisExtent || std::abs(cross) > crossExtent) continue;
+                const float progress = ramp.collider.risesTowardPositive
+                    ? (axis + axisExtent) / (2.0f * axisExtent)
+                    : (axisExtent - axis) / (2.0f * axisExtent);
+                const float surface = rt->value.position.y - ext.y + progress * 2.0f * ext.y;
+                const float height = surface - feet;
+                if (height <= maxStepHeight && height >= -maxStepHeight)
+                    bestSupport = std::max(bestSupport, surface);
+            }
+            if (std::isfinite(bestSupport))
+                transform->value.position.y = bestSupport + playerExtent.y + skin;
+        }
     }
     return true;
 }
