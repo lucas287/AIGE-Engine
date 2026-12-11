@@ -1,0 +1,77 @@
+#include "aige/physics/PhysicsWorld.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+
+namespace {
+int failures = 0;
+void check(bool condition, const char* message) {
+    if (condition) std::cout << "[PASS] " << message << '\n';
+    else { std::cerr << "[FAIL] " << message << '\n'; ++failures; }
+}
+bool near(float a, float b, float epsilon = 0.001f) {
+    return std::fabs(a - b) <= epsilon;
+}
+}
+
+int main() {
+    aige::Scene scene;
+    aige::PhysicsWorld world;
+    const auto falling = scene.createEntity("Falling");
+    check(world.addBoxBody(falling), "register a dynamic box body");
+    check(!world.addBoxBody(falling), "reject duplicate physics body");
+    check(!world.addBoxBody(aige::InvalidEntity), "reject invalid entity ID");
+    aige::BoxCollider invalidCollider;
+    invalidCollider.halfExtents.x = 0.0f;
+    check(!world.addBoxBody(100, invalidCollider), "reject zero-sized collider");
+
+    const float startY = scene.transform(falling)->value.position.y;
+    const auto steps = world.step(scene, 1.0f / 30.0f);
+    check(steps == 2, "fixed timestep runs the expected number of substeps");
+    check(scene.transform(falling)->value.position.y < startY,
+          "gravity moves dynamic body downward");
+    check(world.rigidBody(falling) &&
+          world.rigidBody(falling)->velocity.y < 0.0f,
+          "gravity updates rigid body velocity");
+
+    const auto floor = scene.createEntity("Floor");
+    scene.transform(floor)->value.position.y = -1.0f;
+    aige::RigidBody staticBody;
+    staticBody.isStatic = true;
+    staticBody.useGravity = false;
+    check(world.addBoxBody(floor, {{5.0f, 0.5f, 5.0f}}, staticBody),
+          "register static floor collider");
+
+    scene.transform(falling)->value.position = {0.0f, 0.2f, 0.0f};
+    world.rigidBody(falling)->velocity = {0.0f, -2.0f, 0.0f};
+    for (int i = 0; i < 12; ++i) world.step(scene, 1.0f / 60.0f);
+    check(scene.transform(falling)->value.position.y >= -0.001f,
+          "box collision prevents dynamic body passing through floor");
+    check(world.rigidBody(falling)->velocity.y >= -0.001f,
+          "inelastic floor collision removes downward velocity");
+
+    const auto beforeInvalid = scene.transform(falling)->value.position;
+    check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
+          "ignore non-finite frame delta");
+    check(world.step(scene, -1.0f) == 0, "ignore negative frame delta");
+    check(near(scene.transform(falling)->value.position.y, beforeInvalid.y),
+          "invalid frame delta does not move bodies");
+
+    scene.destroyEntity(falling);
+    const auto orphanFloorStep = world.step(scene, 1.0f / 60.0f);
+    check(orphanFloorStep == 1, "world safely skips entities removed from scene");
+    check(world.removeBody(floor) && !world.hasBody(floor),
+          "remove physics body");
+    check(!world.removeBody(floor), "removing missing body reports failure");
+
+    aige::PhysicsWorld cappedWorld;
+    const auto cappedEntity = scene.createEntity("Capped");
+    check(cappedWorld.addBoxBody(cappedEntity), "register body for catch-up cap");
+    check(cappedWorld.step(scene, 10.0f) <= 8,
+          "cap catch-up work after a long frame");
+    check(near(cappedWorld.fixedTimeStep(), 1.0f / 60.0f),
+          "default simulation rate is 60 Hz");
+
+    return failures == 0 ? 0 : 1;
+}
