@@ -30,6 +30,7 @@ def project_path(name: str) -> Path:
     return path
 
 def audit(event: dict):
+    AUDIT.parent.mkdir(parents=True, exist_ok=True)
     record = {"time": datetime.now(timezone.utc).isoformat(), **event}
     with AUDIT.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
@@ -93,6 +94,7 @@ def create_task(request: TaskRequest):
         "provider": None,
         "note": "Queued for the planner. No model or file execution has run yet."
     }
+    TASKS.mkdir(parents=True, exist_ok=True)
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({"event": "task_queued", "task_id": task_id, "project": request.project})
     return task
