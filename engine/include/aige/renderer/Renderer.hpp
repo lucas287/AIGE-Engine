@@ -82,6 +82,9 @@ private:
 
     unsigned int gridVao_{0};
     unsigned int gridVbo_{0};
+    unsigned int rampVao_{0};
+    unsigned int rampVbo_{0};
+    int rampVertexCount_{0};
     unsigned int gizmoVao_{0};
     unsigned int gizmoVbo_{0};
     int gridVertexCount_{0};

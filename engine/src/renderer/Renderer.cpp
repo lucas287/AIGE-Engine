@@ -234,6 +234,52 @@ bool Renderer::initialize(Window& window) {
 
     glBindVertexArray(0);
 
+    // Shared triangular-prism mesh used to visualize static ramp colliders.
+    std::vector<float> rampVertices;
+    rampVertices.reserve(24 * 6);
+    const auto addRampTriangle = [&rampVertices](const glm::vec3& a,
+                                                  const glm::vec3& b,
+                                                  const glm::vec3& c,
+                                                  const glm::vec3& color) {
+        for (const glm::vec3& p : {a, b, c}) {
+            rampVertices.insert(rampVertices.end(),
+                {p.x, p.y, p.z, color.r, color.g, color.b});
+        }
+    };
+    const auto addRampQuad = [&addRampTriangle](const glm::vec3& a,
+                                                 const glm::vec3& b,
+                                                 const glm::vec3& c,
+                                                 const glm::vec3& d,
+                                                 const glm::vec3& color) {
+        addRampTriangle(a, b, c, color);
+        addRampTriangle(a, c, d, color);
+    };
+    const glm::vec3 a(-1.0f, -1.0f, -1.0f);
+    const glm::vec3 b( 1.0f, -1.0f, -1.0f);
+    const glm::vec3 c( 1.0f,  1.0f, -1.0f);
+    const glm::vec3 d(-1.0f, -1.0f,  1.0f);
+    const glm::vec3 e( 1.0f, -1.0f,  1.0f);
+    const glm::vec3 f( 1.0f,  1.0f,  1.0f);
+    addRampQuad(a, b, e, d, {0.18f, 0.48f, 0.58f});
+    addRampQuad(b, c, f, e, {0.22f, 0.66f, 0.76f});
+    addRampQuad(a, c, f, d, {0.30f, 0.82f, 0.90f});
+    addRampTriangle(a, b, c, {0.20f, 0.60f, 0.70f});
+    addRampTriangle(d, f, e, {0.20f, 0.60f, 0.70f});
+    rampVertexCount_ = static_cast<int>(rampVertices.size() / 6);
+    glGenVertexArrays(1, &rampVao_);
+    glGenBuffers(1, &rampVbo_);
+    glBindVertexArray(rampVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, rampVbo_);
+    glBufferData(GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(rampVertices.size() * sizeof(float)),
+        rampVertices.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                          (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+
     // Build a simple editor floor grid on the XZ plane.
     std::vector<float> gridVertices;
     gridVertices.reserve(21 * 2 * 2 * 6 * 2);
@@ -995,6 +1041,42 @@ void Renderer::beginFrame(const Scene& scene) {
         );
         glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
 
+        const PhysicsComponent* physics = scene.physics(id);
+        if (physics && physics->isRamp) {
+            const glm::vec3 entityScale = glm::abs(transform->value.scale);
+            const glm::vec3 extents = physics->collider.halfExtents * entityScale;
+            const bool alongZ = physics->rampRiseAxis == RampAxis::Z;
+            const float orientationAngle = alongZ
+                ? (physics->rampRisesTowardPositive ? -glm::half_pi<float>() : glm::half_pi<float>())
+                : (physics->rampRisesTowardPositive ? 0.0f : glm::pi<float>());
+            glm::mat4 model(1.0f);
+            model = glm::translate(model, transform->value.position);
+            model = glm::rotate(model, transform->value.rotationEuler.z, {0.0f, 0.0f, 1.0f});
+            model = glm::rotate(model, transform->value.rotationEuler.y, {0.0f, 1.0f, 0.0f});
+            model = glm::rotate(model, transform->value.rotationEuler.x, {1.0f, 0.0f, 0.0f});
+            model = glm::rotate(model, orientationAngle, {0.0f, 1.0f, 0.0f});
+            const glm::vec3 localExtents = alongZ
+                ? glm::vec3(extents.z, extents.y, extents.x)
+                : extents;
+            model = glm::scale(model, localExtents);
+            const glm::mat4 rampMvp = projection * view * model;
+            glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(rampMvp));
+            glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(model));
+            const glm::mat3 identityNormal(1.0f);
+            glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE,
+                               glm::value_ptr(identityNormal));
+            glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
+            glUniform1i(useLightingLocation_, 0);
+            glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
+            glUniform1f(roughnessLocation, 0.5f);
+            glUniform1f(metallicLocation, 0.0f);
+            glUniform1i(glGetUniformLocation(shaderProgram_, "uHasTexture"), 0);
+            glBindVertexArray(rampVao_);
+            glDrawArrays(GL_TRIANGLES, 0, rampVertexCount_);
+            glBindVertexArray(vao_);
+            continue;
+        }
+
         const MeshComponent* mesh = scene.mesh(id);
         GpuMesh importedMesh;
         if (mesh && loadMesh(mesh->assetId, importedMesh)) {
@@ -1084,6 +1166,8 @@ void Renderer::shutdown() {
     if (ebo_) glDeleteBuffers(1, &ebo_);
     if (gridVao_) glDeleteVertexArrays(1, &gridVao_);
     if (gridVbo_) glDeleteBuffers(1, &gridVbo_);
+    if (rampVao_) glDeleteVertexArrays(1, &rampVao_);
+    if (rampVbo_) glDeleteBuffers(1, &rampVbo_);
     if (gizmoVao_) glDeleteVertexArrays(1, &gizmoVao_);
     if (gizmoVbo_) glDeleteBuffers(1, &gizmoVbo_);
     if (shaderProgram_) glDeleteProgram(shaderProgram_);
@@ -1093,6 +1177,9 @@ void Renderer::shutdown() {
     ebo_ = 0;
     gridVao_ = 0;
     gridVbo_ = 0;
+    rampVao_ = 0;
+    rampVbo_ = 0;
+    rampVertexCount_ = 0;
     gizmoVao_ = 0;
     gizmoVbo_ = 0;
     gridVertexCount_ = 0;
