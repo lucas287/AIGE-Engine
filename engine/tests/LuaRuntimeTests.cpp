@@ -119,28 +119,13 @@ int main() {
     aige::LuaRuntime movementRuntime;
     check(movementRuntime.initialize() && movementRuntime.bindEntity(movementScene, player),
           "initialize and bind a player movement script");
-    const std::string movementScript = R"lua(
-        local WALK_SPEED = 5.0
-        local SPRINT_SPEED = 8.0
-        function OnUpdate(dt)
-            local x, z = 0.0, 0.0
-            if input.is_action_down("move_forward") then z = z - 1.0 end
-            if input.is_action_down("move_backward") then z = z + 1.0 end
-            if input.is_action_down("move_left") then x = x - 1.0 end
-            if input.is_action_down("move_right") then x = x + 1.0 end
-            local length = math.sqrt(x * x + z * z)
-            if length > 0.0 then
-                x, z = x / length, z / length
-                local _, yaw, _ = entity.get_rotation()
-                local cosine, sine = math.cos(yaw), math.sin(yaw)
-                local worldX = x * cosine + z * sine
-                local worldZ = -x * sine + z * cosine
-                local speed = input.is_action_down("sprint") and SPRINT_SPEED or WALK_SPEED
-                local frameTime = math.min(math.max(dt, 0.0), 0.1)
-                entity.translate(worldX * speed * frameTime, 0.0, worldZ * speed * frameTime)
-            end
-        end
-    )lua";
+    const auto movementScriptPath = std::filesystem::path(AIGE_SOURCE_DIR) /
+        "engine/scripts/character_controller.lua";
+    check(movementRuntime.executeFile(movementScriptPath.string()),
+          "load the actual reusable player movement controller from the repository");
+    check(movementRuntime.callFunction("OnStart"),
+          "run the player movement controller startup callback");
+
     check(movementRuntime.executeString(movementScript), "load reusable player movement controller");
     movementRuntime.setKeyDown("W", true);
     check(movementRuntime.callFunction("OnUpdate", 0.1f),
@@ -174,6 +159,25 @@ int main() {
     check(rotatedTransform && std::abs(rotatedTransform->value.position.x - (beforeRotatedX - 0.5f)) < 0.002f &&
           std::abs(rotatedTransform->value.position.z - beforeRotatedZ) < 0.002f,
           "rotate forward movement by the player's yaw");
+    movementRuntime.setKeyDown("W", false);
+
+    const float beforeCappedX = rotatedTransform ? rotatedTransform->value.position.x : 0.0f;
+    const float beforeCappedZ = rotatedTransform ? rotatedTransform->value.position.z : 0.0f;
+    movementRuntime.setKeyDown("W", true);
+    check(movementRuntime.callFunction("OnUpdate", 10.0f),
+          "update movement with an unusually large frame delta");
+    check(rotatedTransform &&
+          std::abs(rotatedTransform->value.position.x - (beforeCappedX - 0.5f)) < 0.002f &&
+          std::abs(rotatedTransform->value.position.z - beforeCappedZ) < 0.002f,
+          "cap large frame deltas to prevent movement spikes");
+    const float beforeNegativeX = rotatedTransform ? rotatedTransform->value.position.x : 0.0f;
+    const float beforeNegativeZ = rotatedTransform ? rotatedTransform->value.position.z : 0.0f;
+    check(movementRuntime.callFunction("OnUpdate", -1.0f),
+          "update movement with a negative frame delta");
+    check(rotatedTransform &&
+          std::abs(rotatedTransform->value.position.x - beforeNegativeX) < 0.001f &&
+          std::abs(rotatedTransform->value.position.z - beforeNegativeZ) < 0.001f,
+          "ignore negative frame deltas safely");
     movementRuntime.setKeyDown("W", false);
 
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");

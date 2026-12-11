@@ -174,6 +174,7 @@ if(BUILD_TESTING)
         "${GLM_INCLUDE_DIR}"
     )
     target_link_libraries(aige_lua_runtime_tests PRIVATE "${LUA_LIBRARY}")
+    target_compile_definitions(aige_lua_runtime_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
     target_include_directories(aige_asset_registry_tests PRIVATE include)
     target_include_directories(aige_obj_loader_tests PRIVATE include)
     target_include_directories(aige_image_loader_tests PRIVATE include external/stb)
