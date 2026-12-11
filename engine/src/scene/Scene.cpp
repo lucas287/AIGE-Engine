@@ -116,6 +116,7 @@ bool Scene::destroyEntity(EntityId id) {
     transforms_.erase(id);
     meshes_.erase(id);
     materials_.erase(id);
+    physics_.erase(id);
     return true;
 }
 
@@ -224,6 +225,31 @@ bool Scene::setMaterial(EntityId id, const MaterialComponent& value) {
 bool Scene::removeMaterial(EntityId id) {
     if (!exists(id)) return false;
     materials_.erase(id);
+    return true;
+}
+
+const PhysicsComponent* Scene::physics(EntityId id) const {
+    const auto it = physics_.find(id);
+    return it == physics_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setPhysics(EntityId id, const PhysicsComponent& value) {
+    const auto finiteVec3 = [](const glm::vec3& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    if (!exists(id) || !finiteVec3(value.collider.halfExtents) ||
+        value.collider.halfExtents.x <= 0.0f || value.collider.halfExtents.y <= 0.0f ||
+        value.collider.halfExtents.z <= 0.0f || !std::isfinite(value.body.mass) ||
+        (!value.body.isStatic && value.body.mass <= 0.0f) ||
+        !std::isfinite(value.body.restitution) || value.body.restitution < 0.0f ||
+        value.body.restitution > 1.0f || !finiteVec3(value.body.velocity)) return false;
+    physics_[id] = value;
+    return true;
+}
+
+bool Scene::removePhysics(EntityId id) {
+    if (!exists(id)) return false;
+    physics_.erase(id);
     return true;
 }
 
