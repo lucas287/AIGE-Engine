@@ -1,0 +1,33 @@
+#pragma once
+
+#include "aige/core/Types.hpp"
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+namespace aige {
+class Scene;
+
+class ScriptSystem {
+public:
+    ScriptSystem() = default;
+    ~ScriptSystem();
+
+    ScriptSystem(const ScriptSystem&) = delete;
+    ScriptSystem& operator=(const ScriptSystem&) = delete;
+
+    bool start(Scene& scene, const std::string& assetsDirectory);
+    void update(Scene& scene, float deltaSeconds);
+    void stop();
+
+    bool isRunning() const { return running_; }
+    const std::string& lastError() const { return lastError_; }
+    std::size_t activeScriptCount() const { return scripts_.size(); }
+
+private:
+    struct ScriptInstance;
+    std::unordered_map<EntityId, std::unique_ptr<ScriptInstance>> scripts_;
+    bool running_{false};
+    std::string lastError_;
+};
+}
