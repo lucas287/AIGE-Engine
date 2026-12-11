@@ -298,6 +298,8 @@ bool Editor::createProjectFromForm(Scene& scene) {
     hasProject_ = true;
     assetsRefreshRequested_ = true;
     scene = std::move(initialScene);
+    physicsWorld_.clear();
+    physicsSimulationEnabled_ = false;
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
     selectedEntity_ = InvalidEntity;
@@ -337,6 +339,8 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
     hasProject_ = true;
     assetsRefreshRequested_ = true;
     scene = std::move(projectScene);
+    physicsWorld_.clear();
+    physicsSimulationEnabled_ = false;
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
     selectedEntity_ = InvalidEntity;
@@ -377,6 +381,8 @@ bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
     }
 
     currentScenePath_ = path;
+    physicsWorld_.clear();
+    physicsSimulationEnabled_ = false;
     sceneDirty_ = false;
     selectedEntity_ = InvalidEntity;
     undoHistory_.clear();
@@ -744,6 +750,7 @@ void Editor::drawHierarchy(Scene& scene) {
     if (ImGui::Button("Excluir selecionado  (Delete)", ImVec2(-1, 0)) && canDeleteSelection) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
+        physicsWorld_.removeBody(selectedEntity_);
         sceneDirty_ = true;
         selectedEntity_ = InvalidEntity;
         statusMessage_ = "Objeto excluido.";
@@ -924,6 +931,45 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
+
+    ImGui::Separator();
+    ImGui::Text("Physics");
+
+    bool hasPhysicsBody = physicsWorld_.hasBody(selectedEntity_);
+    if (ImGui::Checkbox("Corpo fisico", &hasPhysicsBody)) {
+        if (hasPhysicsBody) {
+            if (physicsWorld_.addBoxBody(selectedEntity_)) {
+                statusMessage_ = "Corpo fisico AABB adicionado (configuracao temporaria).";
+            } else {
+                statusMessage_ = "Nao foi possivel adicionar o corpo fisico.";
+            }
+        } else {
+            physicsWorld_.removeBody(selectedEntity_);
+            statusMessage_ = "Corpo fisico removido.";
+        }
+    }
+
+    if (hasPhysicsBody) {
+        RigidBody* body = physicsWorld_.rigidBody(selectedEntity_);
+        BoxCollider* collider = physicsWorld_.boxCollider(selectedEntity_);
+        if (body && collider) {
+            ImGui::Checkbox("Estatico", &body->isStatic);
+            ImGui::BeginDisabled(body->isStatic);
+            ImGui::DragFloat("Massa", &body->mass, 0.05f, 0.05f, 10000.0f, "%.2f");
+            ImGui::EndDisabled();
+            body->mass = glm::clamp(body->mass, 0.05f, 10000.0f);
+            ImGui::SliderFloat("Restituicao", &body->restitution, 0.0f, 1.0f, "%.2f");
+            ImGui::Checkbox("Usar gravidade", &body->useGravity);
+            ImGui::DragFloat3("Velocidade", glm::value_ptr(body->velocity), 0.05f, -1000.0f, 1000.0f, "%.2f");
+            ImGui::DragFloat3("Colisor (meias dimensoes)", glm::value_ptr(collider->halfExtents), 0.02f, 0.05f, 1000.0f, "%.2f");
+            collider->halfExtents = glm::clamp(collider->halfExtents, glm::vec3(0.05f), glm::vec3(1000.0f));
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::Checkbox("Executar simulacao fisica", &physicsSimulationEnabled_);
+    ImGui::TextDisabled(physicsSimulationEnabled_ ? "Simulacao em execucao" : "Simulacao pausada");
+    ImGui::TextDisabled("Configuracoes dos corpos ainda temporarias; nao sao salvas na cena.");
 
     ImGui::Separator();
     ImGui::Text("Material");
@@ -1371,6 +1417,14 @@ void Editor::drawAssetsPanel(Scene& scene) {
     ImGui::End();
 }
 
+void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
+    if (!physicsSimulationEnabled_) {
+        physicsWorld_.resetAccumulator();
+        return;
+    }
+    if (physicsWorld_.step(scene, deltaSeconds) > 0) sceneDirty_ = true;
+}
+
 void Editor::render(Scene& scene) {
     if (!initialized_) return;
 
@@ -1393,6 +1447,7 @@ void Editor::render(Scene& scene) {
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_)) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
+        physicsWorld_.removeBody(selectedEntity_);
         selectedEntity_ = InvalidEntity;
         sceneDirty_ = true;
         statusMessage_ = "Objeto excluido (Delete).";
@@ -1478,6 +1533,7 @@ void Editor::render(Scene& scene) {
 
 void Editor::shutdown() {
     if (!initialized_) return;
+    physicsWorld_.clear();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
