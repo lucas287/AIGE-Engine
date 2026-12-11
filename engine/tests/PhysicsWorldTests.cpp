@@ -67,6 +67,31 @@ int main() {
     check(!world.isGrounded(scene, falling),
           "grounded query becomes false after the player leaves the floor");
 
+    aige::Scene characterScene;
+    aige::PhysicsWorld characterWorld({0.0f, 0.0f, 0.0f});
+    const auto character = characterScene.createEntity("Character");
+    const auto wall = characterScene.createEntity("Wall");
+    characterScene.transform(wall)->value.position = {2.0f, 0.0f, 0.0f};
+    aige::RigidBody characterBody;
+    characterBody.useGravity = false;
+    aige::RigidBody wallBody;
+    wallBody.isStatic = true;
+    wallBody.useGravity = false;
+    check(characterWorld.addBoxBody(character, {{0.5f, 0.5f, 0.5f}}, characterBody) &&
+          characterWorld.addBoxBody(wall, {{0.5f, 2.0f, 2.0f}}, wallBody),
+          "register character and wall for collision-aware movement");
+    check(characterWorld.moveCharacter(characterScene, character, {10.0f, 0.0f, 0.0f}),
+          "accept finite horizontal character movement");
+    check(characterScene.transform(character)->value.position.x < 1.001f &&
+          characterScene.transform(character)->value.position.x > 0.99f,
+          "character movement stops at a wall without tunneling");
+    check(characterWorld.moveCharacter(characterScene, character, {0.0f, 0.0f, 3.0f}) &&
+          near(characterScene.transform(character)->value.position.z, 3.0f),
+          "character can slide along a wall on the unobstructed axis");
+    check(!characterWorld.moveCharacter(characterScene, character,
+          {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
+          "reject non-finite character movement");
+
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
           "ignore non-finite frame delta");

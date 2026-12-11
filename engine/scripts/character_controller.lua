@@ -38,5 +38,5 @@ function OnUpdate(dt)
 
     local speed = input.is_action_down("sprint") and SPRINT_SPEED or WALK_SPEED
     local frameTime = math.min(math.max(dt, 0.0), MAX_FRAME_TIME)
-    entity.translate(worldX * speed * frameTime, 0.0, worldZ * speed * frameTime)
+    physics.move_character(worldX * speed * frameTime, worldZ * speed * frameTime)
 end

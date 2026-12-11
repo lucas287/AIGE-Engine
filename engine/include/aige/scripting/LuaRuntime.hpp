@@ -44,6 +44,7 @@ private:
     static int luaTranslate(lua_State* state);
     static int luaIsGrounded(lua_State* state);
     static int luaJump(lua_State* state);
+    static int luaMoveCharacter(lua_State* state);
     static int luaIsKeyDown(lua_State* state);
     static int luaWasKeyPressed(lua_State* state);
     static int luaWasKeyReleased(lua_State* state);

@@ -88,6 +88,9 @@ void LuaRuntime::bindPhysicsWorld(PhysicsWorld& physicsWorld) {
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaJump, 1);
     lua_setfield(state_, -2, "jump");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaMoveCharacter, 1);
+    lua_setfield(state_, -2, "move_character");
     lua_setglobal(state_, "physics");
 }
 
@@ -96,6 +99,19 @@ int LuaRuntime::luaIsGrounded(lua_State* state) {
     const bool grounded = runtime && runtime->physicsWorld_ && runtime->boundScene_ &&
         runtime->physicsWorld_->isGrounded(*runtime->boundScene_, runtime->boundEntity_);
     lua_pushboolean(state, grounded);
+    return 1;
+}
+
+int LuaRuntime::luaMoveCharacter(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const float x = static_cast<float>(luaL_checknumber(state, 1));
+    const float z = static_cast<float>(luaL_checknumber(state, 2));
+    if (!std::isfinite(x) || !std::isfinite(z))
+        return luaL_error(state, "character movement must be finite");
+    const bool moved = runtime && runtime->physicsWorld_ && runtime->boundScene_ &&
+        runtime->physicsWorld_->moveCharacter(*runtime->boundScene_, runtime->boundEntity_,
+                                               {x, 0.0f, z});
+    lua_pushboolean(state, moved);
     return 1;
 }
 

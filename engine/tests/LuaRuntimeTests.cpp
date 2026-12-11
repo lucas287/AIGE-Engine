@@ -147,8 +147,16 @@ int main() {
     aige::Scene movementScene;
     const aige::EntityId player = movementScene.createEntity("Player");
     aige::LuaRuntime movementRuntime;
+    aige::PhysicsWorld movementWorld({0.0f, 0.0f, 0.0f});
+    aige::RigidBody movementBody;
+    movementBody.useGravity = false;
+    check(movementWorld.addBoxBody(player, {}, movementBody),
+          "register player body for collision-aware Lua movement");
     check(movementRuntime.initialize() && movementRuntime.bindEntity(movementScene, player),
           "initialize and bind a player movement script");
+    movementRuntime.bindPhysicsWorld(movementWorld);
+    check(movementRuntime.executeString("assert(type(physics.move_character) == 'function')"),
+          "register collision-aware character movement in Lua physics API");
     const auto movementScriptPath = std::filesystem::path(AIGE_SOURCE_DIR) /
         "engine/scripts/character_controller.lua";
     check(movementRuntime.executeFile(movementScriptPath.string()),
@@ -189,6 +197,23 @@ int main() {
           std::abs(rotatedTransform->value.position.z - beforeRotatedZ) < 0.002f,
           "rotate forward movement by the player's yaw");
     movementRuntime.setKeyDown("W", false);
+
+    const auto movementWall = movementScene.createEntity("Movement Wall");
+    movementScene.transform(movementWall)->value.position = {
+        playerTransform->value.position.x + 1.5f,
+        playerTransform->value.position.y,
+        playerTransform->value.position.z
+    };
+    aige::RigidBody movementWallBody;
+    movementWallBody.isStatic = true;
+    movementWallBody.useGravity = false;
+    check(movementWorld.addBoxBody(movementWall, {{0.5f, 2.0f, 2.0f}}, movementWallBody),
+          "register wall for Lua controller collision test");
+    const float beforeWallX = playerTransform->value.position.x;
+    check(movementRuntime.executeString("assert(physics.move_character(10.0, 0.0))"),
+          "Lua character movement uses physics collision checks");
+    check(playerTransform->value.position.x < beforeWallX + 1.001f,
+          "Lua movement cannot pass through a wall");
 
     const float beforeCappedX = rotatedTransform ? rotatedTransform->value.position.x : 0.0f;
     const float beforeCappedZ = rotatedTransform ? rotatedTransform->value.position.z : 0.0f;
