@@ -148,6 +148,28 @@ def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeyp
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
 
 
+def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie e configure o jogador"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [1, 2, 3], "scale": [2, 2, 2]},
+        {"type": "attach_lua_script", "entity_id": "Player", "script_path": "Scripts/player.lua"}
+    ]})
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text().splitlines()
+    assert lines[3] == "CREATE_ENTITY\\tPlayer"
+    assert lines[4] == "SET_TRANSFORM\\tPlayer\\t1\\t2\\t3\\t\\t\\t\\t2\\t2\\t2"
+    assert lines[5] == "ATTACH_LUA_SCRIPT\\tPlayer\\tScripts/player.lua"
+
+
 def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -161,8 +183,8 @@ def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, m
         "type": "set_transform", "entity_id": "1", "position": [1, 2, 3]
     }]})
     response = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    assert response.status_code == 422
-    assert not (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()
+    assert response.status_code == 200
+    assert (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()
 
 
 

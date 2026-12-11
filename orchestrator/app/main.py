@@ -268,23 +268,48 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if task.get("status") != "planned" or not task.get("plan"):
         raise HTTPException(status_code=409, detail="Only a non-empty planned task can be approved")
 
-    # The first editor bridge deliberately supports entity creation only.
-    # Scene labels are planning metadata; transforms/scripts wait for later bridge versions.
+    # The editor bridge supports entity creation, transforms, and Lua attachment.
+    # Scene labels remain planning metadata.
     editor_actions = []
     for action in task["plan"]:
         action_type = action.get("type")
         if action_type == "create_scene":
             continue
-        if action_type != "create_entity":
-            raise HTTPException(
-                status_code=422,
-                detail=f"Editor bridge does not support action type: {action_type}",
-            )
-        name = action.get("name", "")
-        if (not isinstance(name, str) or not name or len(name) > 80 or
-                any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
-            raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
-        editor_actions.append(name)
+        if action_type == "create_entity":
+            name = action.get("name", "")
+            if (not isinstance(name, str) or not name or len(name) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+                raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
+            editor_actions.append(("CREATE_ENTITY", name))
+        elif action_type == "set_transform":
+            target = action.get("entity_id", "")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Transform target must be an entity name")
+            vectors = []
+            for key in ("position", "rotation", "scale"):
+                vector = action.get(key)
+                if vector is not None and (len(vector) != 3 or any(not isinstance(v, (int, float)) or not __import__("math").isfinite(v) or abs(v) > 100000 for v in vector)):
+                    raise HTTPException(status_code=422, detail="Transform vectors must contain 3 finite bounded numbers")
+                vectors.extend([str(v) for v in vector] if vector is not None else ["", "", ""])
+            if action.get("scale") is not None and any(v <= 0 for v in action["scale"]):
+                raise HTTPException(status_code=422, detail="Scale values must be positive")
+            if all(value == "" for value in vectors):
+                raise HTTPException(status_code=422, detail="Transform must change at least one vector")
+            editor_actions.append(("SET_TRANSFORM", target, *vectors))
+        elif action_type == "attach_lua_script":
+            target = action.get("entity_id", "")
+            script_path = action.get("script_path", "")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Script target must be an entity name")
+            script = Path(script_path)
+            if (not isinstance(script_path, str) or not script_path or len(script_path) > 240 or
+                    script.is_absolute() or ".." in script.parts or "." in script.parts or script.suffix.lower() != ".lua"):
+                raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside Assets")
+            editor_actions.append(("ATTACH_LUA_SCRIPT", target, script_path))
+        else:
+            raise HTTPException(status_code=422, detail=f"Editor bridge does not support action type: {action_type}")
 
     if not editor_actions:
         raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
@@ -308,7 +333,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=409, detail="An approved plan is already waiting for the editor")
 
     lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
-    lines.extend(f"CREATE_ENTITY\t{name}" for name in editor_actions)
+    lines.extend("\\t".join(action) for action in editor_actions)
     payload = "\n".join(lines) + "\n"
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
     try:

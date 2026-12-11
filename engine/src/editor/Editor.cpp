@@ -15,6 +15,8 @@
 #include <fstream>
 #include <sstream>
 #include <utility>
+#include <unordered_map>
+#include <cmath>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL.h>
 
@@ -1707,48 +1709,151 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         return;
     }
 
-    std::vector<std::string> entityNames;
-    entityNames.reserve(actionCount);
+    struct ApprovedAction {
+        std::string type;
+        std::string target;
+        std::string name;
+        std::string scriptPath;
+        glm::vec3 position{};
+        glm::vec3 rotation{};
+        glm::vec3 scale{1.0f};
+        bool hasPosition{false};
+        bool hasRotation{false};
+        bool hasScale{false};
+    };
+    const auto splitTabs = [](const std::string& value) {
+        std::vector<std::string> fields;
+        std::istringstream stream(value);
+        std::string field;
+        while (std::getline(stream, field, '\t')) fields.push_back(field);
+        if (!value.empty() && value.back() == '\t') fields.emplace_back();
+        return fields;
+    };
+    const auto validLabel = [](const std::string& value) {
+        return !value.empty() && value.size() <= 80 &&
+            std::none_of(value.begin(), value.end(), [](unsigned char ch) {
+                return ch < 32 || ch == 127;
+            });
+    };
+    const auto parseFloat = [](const std::string& value, float& output) {
+        try {
+            std::size_t used = 0;
+            const float parsed = std::stof(value, &used);
+            if (used != value.size() || !std::isfinite(parsed) || std::abs(parsed) > 100000.0f)
+                return false;
+            output = parsed;
+            return true;
+        } catch (...) { return false; }
+    };
+
+    std::vector<ApprovedAction> actions;
+    actions.reserve(actionCount);
     std::string line;
     while (std::getline(input, line)) {
-        constexpr const char* prefix = "CREATE_ENTITY\t";
-        constexpr std::size_t prefixLength = 14;
-        if (line.rfind(prefix, 0) != 0) {
-            rejectPlan("acao desconhecida no arquivo.");
+        const auto fields = splitTabs(line);
+        if (fields.empty()) { rejectPlan("acao vazia."); return; }
+        ApprovedAction action;
+        if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && validLabel(fields[1])) {
+            action.type = fields[0];
+            action.name = fields[1];
+        } else if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 && validLabel(fields[1])) {
+            action.type = fields[0];
+            action.target = fields[1];
+            float* vectors[] = {&action.position.x, &action.position.y, &action.position.z,
+                                &action.rotation.x, &action.rotation.y, &action.rotation.z,
+                                &action.scale.x, &action.scale.y, &action.scale.z};
+            for (std::size_t i = 0; i < 9; ++i) {
+                if (fields[i + 2].empty()) continue;
+                if (!parseFloat(fields[i + 2], *vectors[i])) {
+                    rejectPlan("valor de transformacao invalido."); return;
+                }
+                if (i < 3) action.hasPosition = true;
+                else if (i < 6) action.hasRotation = true;
+                else action.hasScale = true;
+            }
+            if (!action.hasPosition && !action.hasRotation && !action.hasScale) {
+                rejectPlan("transformacao vazia."); return;
+            }
+            if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0)) {
+                rejectPlan("escala precisa ser positiva."); return;
+            }
+        } else if (fields[0] == "ATTACH_LUA_SCRIPT" && fields.size() == 3 &&
+                   validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
+            action.type = fields[0];
+            action.target = fields[1];
+            action.scriptPath = fields[2];
+            const std::filesystem::path relative(action.scriptPath);
+            if (relative.is_absolute() || relative.has_root_name() ||
+                relative.has_root_directory() || relative.extension() != ".lua") {
+                rejectPlan("caminho do script invalido."); return;
+            }
+            for (const auto& part : relative) {
+                if (part == "." || part == "..") { rejectPlan("caminho do script invalido."); return; }
+            }
+            std::error_code pathError;
+            const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), pathError);
+            if (pathError) { rejectPlan("pasta Assets indisponivel."); return; }
+            const auto scriptFile = std::filesystem::weakly_canonical(assetsRoot / relative, pathError);
+            if (pathError || !std::filesystem::is_regular_file(scriptFile, pathError) || pathError) {
+                rejectPlan("script Lua nao encontrado em Assets."); return;
+            }
+            const auto relativeCheck = std::filesystem::relative(scriptFile, assetsRoot, pathError);
+            if (pathError || relativeCheck.empty() || relativeCheck.is_absolute() ||
+                std::any_of(relativeCheck.begin(), relativeCheck.end(), [](const auto& part) { return part == ".."; })) {
+                rejectPlan("script Lua fora de Assets."); return;
+            }
+        } else {
+            rejectPlan("acao desconhecida ou campos invalidos.");
             return;
         }
-        const std::string name = line.substr(prefixLength);
-        if (name.empty() || name.size() > 80 ||
-            std::any_of(name.begin(), name.end(), [](unsigned char ch) {
-                return ch < 32 || ch == 127;
-            })) {
-            rejectPlan("nome de objeto invalido.");
-            return;
-        }
-        entityNames.push_back(name);
-        if (entityNames.size() > actionCount) {
-            rejectPlan("mais acoes que o declarado.");
-            return;
+        actions.push_back(std::move(action));
+        if (actions.size() > actionCount) { rejectPlan("mais acoes que o declarado."); return; }
+    }
+    if (actions.size() != actionCount) { rejectPlan("quantidade de acoes nao corresponde ao arquivo."); return; }
+
+    std::unordered_map<std::string, EntityId> targets;
+    for (const EntityId id : scene.entities()) {
+        if (const NameComponent* entityName = scene.name(id)) {
+            if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
+            else targets.emplace(entityName->value, id);
         }
     }
-    if (entityNames.size() != actionCount) {
-        rejectPlan("quantidade de acoes nao corresponde ao arquivo.");
-        return;
+    for (const auto& action : actions) {
+        if (action.type == "CREATE_ENTITY") {
+            if (targets.contains(action.name)) { rejectPlan("nome de objeto duplicado ou ambiguo."); return; }
+            targets.emplace(action.name, InvalidEntity);
+        } else if (!targets.contains(action.target) || targets[action.target] == InvalidEntity) {
+            rejectPlan("objeto alvo inexistente ou ambiguo: " + action.target); return;
+        }
     }
 
+    const SceneSnapshot before = scene.createSnapshot();
     pushUndo(scene);
     EntityId lastCreated = InvalidEntity;
-    for (const std::string& name : entityNames) {
-        lastCreated = scene.createEntity(name);
-        if (lastCreated == InvalidEntity) {
-            rejectPlan("nao foi possivel criar todos os objetos.");
-            return;
+    for (const auto& action : actions) {
+        if (action.type == "CREATE_ENTITY") {
+            lastCreated = scene.createEntity(action.name);
+            if (lastCreated == InvalidEntity) {
+                scene.restoreSnapshot(before);
+                rejectPlan("nao foi possivel criar todos os objetos."); return;
+            }
+            targets[action.name] = lastCreated;
+        } else if (action.type == "SET_TRANSFORM") {
+            TransformComponent* transform = scene.transform(targets[action.target]);
+            if (!transform) { scene.restoreSnapshot(before); rejectPlan("transformacao nao aplicada."); return; }
+            if (action.hasPosition) transform->value.position = action.position;
+            if (action.hasRotation) transform->value.rotationEuler = action.rotation;
+            if (action.hasScale) transform->value.scale = action.scale;
+        } else if (action.type == "ATTACH_LUA_SCRIPT") {
+            if (!scene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
+                scene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
+            }
         }
     }
-    selectedEntity_ = lastCreated;
+    if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
     sceneDirty_ = true;
-    statusMessage_ = "IA aplicou " + std::to_string(entityNames.size()) +
-        " objeto(s) aprovados na cena. Tarefa: " + taskId;
+    statusMessage_ = "IA aplicou " + std::to_string(actions.size()) +
+        " acao(oes) aprovadas na cena. Tarefa: " + taskId;
     std::filesystem::remove(processingPath, filesystemError);
 
     const std::filesystem::path resultPath =
@@ -1756,7 +1861,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     std::ofstream result(resultPath, std::ios::trunc);
     if (result) {
         result << "AIGE_RESULT_V1\n" << taskId << "\napplied\n"
-               << entityNames.size() << "\n";
+               << actions.size() << "\n";
     }
 }
 
