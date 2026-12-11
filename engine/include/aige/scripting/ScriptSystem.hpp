@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aige/core/Types.hpp"
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <unordered_map>
