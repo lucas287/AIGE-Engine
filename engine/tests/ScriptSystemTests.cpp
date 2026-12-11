@@ -33,8 +33,8 @@ int main() {
     const auto scriptPath = root / "Assets" / "lifecycle.lua";
     writeFile(scriptPath,
         "starts = 0\nupdates = 0\n"
-        "function OnStart() starts = starts + 1 end\n"
-        "function OnUpdate(dt) updates = updates + 1; last_dt = dt end\n");
+        "function OnStart() starts = starts + 1; entity.set_position(1, 2, 3); entity.set_rotation(0, 0.5, 0); entity.set_scale(2, 2, 2) end\n"
+        "function OnUpdate(dt) updates = updates + 1; last_dt = dt; entity.translate(dt, 0, 0) end\n");
     check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
           "attach valid Lua script");
 
@@ -44,6 +44,13 @@ int main() {
     check(system.activeScriptCount() == 1, "one script instance created");
     system.update(scene, 0.25f);
     system.update(scene, 0.5f);
+    const auto* moved = scene.transform(entity);
+    check(moved && moved->value.position.x > 1.7f && moved->value.position.y == 2.0f,
+          "Lua can move its bound scene entity");
+    check(moved && moved->value.rotationEuler.y == 0.5f,
+          "Lua can set entity rotation");
+    check(moved && moved->value.scale.x == 2.0f,
+          "Lua can set entity scale");
     system.stop();
     check(!system.isRunning(), "system stops");
     check(system.activeScriptCount() == 0, "stop clears script instances");
