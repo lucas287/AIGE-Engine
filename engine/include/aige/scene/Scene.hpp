@@ -63,5 +63,6 @@ private:
     std::unordered_map<EntityId, MeshComponent> meshes_;
     std::unordered_map<EntityId, MaterialComponent> materials_;
     std::unordered_map<EntityId, PhysicsComponent> physics_;
+    std::unordered_map<EntityId, ScriptComponent> scripts_;
 };
 }
