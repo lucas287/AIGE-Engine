@@ -43,7 +43,7 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 
 ## Current limitations
 
-- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it does not yet create or write new Lua script files.
+- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.

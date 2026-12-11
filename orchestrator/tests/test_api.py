@@ -233,3 +233,50 @@ def test_get_task_ignores_stale_or_mismatched_editor_result(tmp_path, monkeypatc
         "AIGE_RESULT_V1\ntask-" + "0" * 32 + "\napplied\n1\n", encoding="utf-8"
     )
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
+
+ 
+def test_approval_generates_lua_script_under_assets_and_attaches_it(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Create player script"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player", "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend"}
+    ]})
+    assert planned.status_code == 200
+    assert not (project / "Assets" / "Scripts" / "player.lua").exists()
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    script = project / "Assets" / "Scripts" / "player.lua"
+    assert script.read_text(encoding="utf-8").startswith("function OnUpdate(dt)")
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[4] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
+
+
+def test_generated_lua_script_rejects_traversal_and_overwrite(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Create script"}).json()["task_id"]
+    traversal = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_lua_script", "entity_id": "Player", "script_path": "../outside.lua", "script_content": "return"
+    }]})
+    assert traversal.status_code == 422
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_lua_script", "entity_id": "Player", "script_path": "Scripts/player.lua", "script_content": "return"
+    }]})
+    assert planned.status_code == 200
+    existing = project / "Assets" / "Scripts" / "player.lua"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("keep me", encoding="utf-8")
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 409
+    assert existing.read_text(encoding="utf-8") == "keep me"
