@@ -217,6 +217,45 @@ int main() {
           zRampScene.transform(zPlayer)->value.position.y < 0.70f,
           "Z-oriented ramp raises the character along its slope");
 
+
+    // Reverse-direction ramp traversal must descend with the surface rather
+    // than keeping the character at the previous height.
+    aige::Scene descendingRampScene;
+    aige::PhysicsWorld descendingRampWorld({0.0f, -9.81f, 0.0f});
+    const auto descendingPlayer = descendingRampScene.createEntity("Descending Ramp Player");
+    const auto descendingRamp = descendingRampScene.createEntity("Descending Ramp");
+    descendingRampScene.transform(descendingPlayer)->value.position = {1.8f, 1.45f, 0.0f};
+    descendingRampScene.transform(descendingRamp)->value.position = {0.0f, 0.5f, 0.0f};
+    aige::RampCollider descendingRampShape;
+    descendingRampShape.halfExtents = {2.0f, 0.5f, 1.0f};
+    descendingRampShape.riseAxis = aige::RampAxis::X;
+    descendingRampShape.risesTowardPositive = false;
+    check(descendingRampWorld.addBoxBody(descendingPlayer, {{0.5f, 0.5f, 0.5f}}, rampPlayerBody) &&
+          descendingRampWorld.addRampBody(descendingRamp, descendingRampShape, rampStaticBody),
+          "register ramp descending toward positive X");
+    check(descendingRampWorld.isGrounded(descendingRampScene, descendingPlayer, 0.08f),
+          "grounded detection supports reverse-direction ramp");
+    const float descendingStartY = descendingRampScene.transform(descendingPlayer)->value.position.y;
+    check(descendingRampWorld.moveCharacter(descendingRampScene, descendingPlayer, {-0.5f, 0.0f, 0.0f}),
+          "move character down a reverse-direction ramp");
+    check(descendingRampScene.transform(descendingPlayer)->value.position.y < descendingStartY,
+          "character descends when moving down the ramp");
+
+    aige::Scene tallStepScene;
+    aige::PhysicsWorld tallStepWorld({0.0f, 0.0f, 0.0f});
+    const auto tallStepPlayer = tallStepScene.createEntity("Tall Step Player");
+    const auto tallObstacle = tallStepScene.createEntity("Tall Obstacle");
+    tallStepScene.transform(tallStepPlayer)->value.position = {0.0f, 0.5f, 0.0f};
+    tallStepScene.transform(tallObstacle)->value.position = {1.0f, 0.75f, 0.0f};
+    check(tallStepWorld.addBoxBody(tallStepPlayer, {{0.5f, 0.5f, 0.5f}}, stepPlayerBody) &&
+          tallStepWorld.addBoxBody(tallObstacle, {{0.5f, 0.75f, 0.5f}}, stepStaticBody),
+          "register character and obstacle taller than the step limit");
+    check(tallStepWorld.moveCharacter(tallStepScene, tallStepPlayer, {1.0f, 0.0f, 0.0f}, 0.35f),
+          "accept movement attempt toward an obstacle above step limit");
+    check(tallStepScene.transform(tallStepPlayer)->value.position.x < 0.501f &&
+          near(tallStepScene.transform(tallStepPlayer)->value.position.y, 0.5f),
+          "character cannot climb an obstacle taller than the configured step limit");
+
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
           "ignore non-finite frame delta");
