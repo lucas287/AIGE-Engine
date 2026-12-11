@@ -4,6 +4,7 @@
 struct lua_State;
 
 namespace aige {
+class Scene;
 class LuaRuntime {
 public:
     LuaRuntime() = default;
@@ -13,6 +14,7 @@ public:
     LuaRuntime& operator=(const LuaRuntime&) = delete;
 
     bool initialize();
+    bool bindEntity(Scene& scene, EntityId entity);
     bool executeFile(const std::string& path);
     bool executeString(const std::string& source, const std::string& chunkName = "AIGE script");
     bool callFunction(const std::string& functionName);
@@ -22,9 +24,18 @@ public:
     const std::string& lastError() const { return lastError_; }
 
 private:
+    static int luaGetPosition(lua_State* state);
+    static int luaSetPosition(lua_State* state);
+    static int luaGetRotation(lua_State* state);
+    static int luaSetRotation(lua_State* state);
+    static int luaGetScale(lua_State* state);
+    static int luaSetScale(lua_State* state);
+    static int luaTranslate(lua_State* state);
     bool reportLuaError(const char* fallbackMessage);
 
     lua_State* state_{nullptr};
     std::string lastError_;
+    Scene* boundScene_{nullptr};
+    EntityId boundEntity_{InvalidEntity};
 };
 }
