@@ -76,6 +76,24 @@ int main() {
     invalidTextureMaterial.texturePath = "../outside.png";
     check(!scene.setMaterial(player, invalidTextureMaterial), "reject material texture path traversal");
 
+    const auto duplicatedPlayer = scene.duplicateEntity(player, "Hero Copy");
+    check(duplicatedPlayer != aige::InvalidEntity, "duplicate existing entity");
+    const auto* duplicatedTransform = scene.transform(duplicatedPlayer);
+    check(duplicatedTransform &&
+          near(duplicatedTransform->value.position.x, 3.0f) &&
+          near(duplicatedTransform->value.scale.y, 2.0f), "duplicate preserves transform");
+    check(scene.mesh(duplicatedPlayer) &&
+          scene.mesh(duplicatedPlayer)->assetId == "Models/hero.obj", "duplicate preserves mesh asset");
+    check(scene.material(duplicatedPlayer) &&
+          near(scene.material(duplicatedPlayer)->baseColor.g, 0.4f) &&
+          near(scene.material(duplicatedPlayer)->metallic, 0.7f) &&
+          scene.material(duplicatedPlayer)->texturePath == "Textures/hero_diffuse.png",
+          "duplicate preserves material and texture");
+    check(scene.duplicateEntity(999999, "Invalid Copy") == aige::InvalidEntity,
+          "reject duplication of missing entity");
+    check(scene.duplicateEntity(player, "   ") == aige::InvalidEntity,
+          "reject duplicate with invalid name");
+
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
