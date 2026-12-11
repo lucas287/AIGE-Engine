@@ -50,6 +50,21 @@ bool validMaterial(const MaterialComponent& value) {
            validMaterialTexturePath(value.texturePath);
 }
 
+bool validPhysics(const PhysicsComponent& value) {
+    const auto finiteVec3 = [](const glm::vec3& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    return finiteVec3(value.collider.halfExtents) &&
+           value.collider.halfExtents.x > 0.0f &&
+           value.collider.halfExtents.y > 0.0f &&
+           value.collider.halfExtents.z > 0.0f &&
+           std::isfinite(value.body.mass) &&
+           (value.body.isStatic || value.body.mass > 0.0f) &&
+           std::isfinite(value.body.restitution) &&
+           value.body.restitution >= 0.0f && value.body.restitution <= 1.0f &&
+           finiteVec3(value.body.velocity);
+}
+
 bool finiteTransform(const Transform& value) {
     const auto finiteVec3 = [](const glm::vec3& v) {
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -174,7 +189,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             !validName(entity.name) || !finiteTransform(entity.transform) ||
             !validMeshAssetPath(entity.meshAsset) ||
             (entity.hasMaterial && !validMaterial(entity.material)) ||
-            (entity.hasPhysics && !finite(entity.physics.body.mass)) ||
+            (entity.hasPhysics && !validPhysics(entity.physics)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -246,15 +261,7 @@ const PhysicsComponent* Scene::physics(EntityId id) const {
 }
 
 bool Scene::setPhysics(EntityId id, const PhysicsComponent& value) {
-    const auto finiteVec3 = [](const glm::vec3& v) {
-        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-    };
-    if (!exists(id) || !finiteVec3(value.collider.halfExtents) ||
-        value.collider.halfExtents.x <= 0.0f || value.collider.halfExtents.y <= 0.0f ||
-        value.collider.halfExtents.z <= 0.0f || !std::isfinite(value.body.mass) ||
-        (!value.body.isStatic && value.body.mass <= 0.0f) ||
-        !std::isfinite(value.body.restitution) || value.body.restitution < 0.0f ||
-        value.body.restitution > 1.0f || !finiteVec3(value.body.velocity)) return false;
+    if (!exists(id) || !validPhysics(value)) return false;
     physics_[id] = value;
     return true;
 }
