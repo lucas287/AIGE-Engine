@@ -1,0 +1,167 @@
+#include "aige/physics/PhysicsWorld.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace aige {
+namespace {
+
+bool finite(float value) { return std::isfinite(value); }
+
+bool finiteVec3(const glm::vec3& value) {
+    return finite(value.x) && finite(value.y) && finite(value.z);
+}
+
+float inverseMass(const RigidBody& body) {
+    return body.isStatic ? 0.0f : 1.0f / body.mass;
+}
+
+} // namespace
+
+PhysicsWorld::PhysicsWorld(const glm::vec3& gravity) {
+    setGravity(gravity);
+}
+
+bool PhysicsWorld::addBoxBody(EntityId entity, const BoxCollider& collider,
+                              const RigidBody& body) {
+    if (entity == InvalidEntity || bodies_.contains(entity) ||
+        !finiteVec3(collider.halfExtents) ||
+        collider.halfExtents.x <= 0.0f || collider.halfExtents.y <= 0.0f ||
+        collider.halfExtents.z <= 0.0f || !finite(body.mass) ||
+        !finite(body.restitution) || !finiteVec3(body.velocity) ||
+        body.restitution < 0.0f || body.restitution > 1.0f ||
+        (!body.isStatic && body.mass <= 0.0f)) {
+        return false;
+    }
+
+    bodies_.emplace(entity, BodyEntry{collider, body});
+    return true;
+}
+
+bool PhysicsWorld::removeBody(EntityId entity) {
+    return bodies_.erase(entity) != 0;
+}
+
+bool PhysicsWorld::hasBody(EntityId entity) const {
+    return bodies_.contains(entity);
+}
+
+RigidBody* PhysicsWorld::rigidBody(EntityId entity) {
+    const auto it = bodies_.find(entity);
+    return it == bodies_.end() ? nullptr : &it->second.body;
+}
+
+const RigidBody* PhysicsWorld::rigidBody(EntityId entity) const {
+    const auto it = bodies_.find(entity);
+    return it == bodies_.end() ? nullptr : &it->second.body;
+}
+
+const BoxCollider* PhysicsWorld::boxCollider(EntityId entity) const {
+    const auto it = bodies_.find(entity);
+    return it == bodies_.end() ? nullptr : &it->second.collider;
+}
+
+void PhysicsWorld::setGravity(const glm::vec3& gravity) {
+    if (finiteVec3(gravity)) gravity_ = gravity;
+}
+
+const glm::vec3& PhysicsWorld::gravity() const { return gravity_; }
+
+void PhysicsWorld::setFixedTimeStep(float seconds) {
+    if (finite(seconds) && seconds >= 1.0f / 1000.0f && seconds <= 0.1f) {
+        fixedTimeStep_ = seconds;
+        accumulator_ = 0.0f;
+    }
+}
+
+float PhysicsWorld::fixedTimeStep() const { return fixedTimeStep_; }
+
+void PhysicsWorld::resetAccumulator() { accumulator_ = 0.0f; }
+
+std::size_t PhysicsWorld::step(Scene& scene, float frameDeltaSeconds) {
+    if (!finite(frameDeltaSeconds) || frameDeltaSeconds <= 0.0f) return 0;
+
+    // Avoid a huge catch-up after a debugger pause or a stalled frame.
+    accumulator_ += std::min(frameDeltaSeconds, 0.25f);
+    constexpr std::size_t maxSubsteps = 8;
+    std::size_t steps = 0;
+    while (accumulator_ >= fixedTimeStep_ && steps < maxSubsteps) {
+        simulate(scene, fixedTimeStep_);
+        accumulator_ -= fixedTimeStep_;
+        ++steps;
+    }
+    if (steps == maxSubsteps && accumulator_ >= fixedTimeStep_) {
+        accumulator_ = std::fmod(accumulator_, fixedTimeStep_);
+    }
+    return steps;
+}
+
+void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
+    std::vector<EntityId> ids;
+    ids.reserve(bodies_.size());
+    for (const auto& [id, entry] : bodies_) {
+        (void)entry;
+        if (scene.exists(id) && scene.transform(id)) ids.push_back(id);
+    }
+    std::sort(ids.begin(), ids.end());
+
+    for (EntityId id : ids) {
+        BodyEntry& entry = bodies_.at(id);
+        if (entry.body.isStatic) continue;
+        TransformComponent* transform = scene.transform(id);
+        if (!transform) continue;
+        if (entry.body.useGravity) entry.body.velocity += gravity_ * deltaSeconds;
+        transform->value.position += entry.body.velocity * deltaSeconds;
+    }
+
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        for (std::size_t j = i + 1; j < ids.size(); ++j) {
+            BodyEntry& a = bodies_.at(ids[i]);
+            BodyEntry& b = bodies_.at(ids[j]);
+            const float invA = inverseMass(a.body);
+            const float invB = inverseMass(b.body);
+            const float invTotal = invA + invB;
+            if (invTotal <= 0.0f) continue;
+
+            TransformComponent* ta = scene.transform(ids[i]);
+            TransformComponent* tb = scene.transform(ids[j]);
+            if (!ta || !tb) continue;
+
+            const glm::vec3 scaleA = glm::abs(ta->value.scale);
+            const glm::vec3 scaleB = glm::abs(tb->value.scale);
+            const glm::vec3 extentA = a.collider.halfExtents * scaleA;
+            const glm::vec3 extentB = b.collider.halfExtents * scaleB;
+            const glm::vec3 delta = tb->value.position - ta->value.position;
+            const glm::vec3 overlap = extentA + extentB - glm::abs(delta);
+            if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) continue;
+
+            int axis = 0;
+            if (overlap.y < overlap.x) axis = 1;
+            if (overlap.z < overlap[axis]) axis = 2;
+            const float direction = delta[axis] >= 0.0f ? 1.0f : -1.0f;
+            const float penetration = overlap[axis];
+            const glm::vec3 normal = glm::vec3(0.0f) + glm::vec3(
+                axis == 0 ? direction : 0.0f,
+                axis == 1 ? direction : 0.0f,
+                axis == 2 ? direction : 0.0f);
+
+            ta->value.position[axis] -= normal[axis] * penetration * (invA / invTotal);
+            tb->value.position[axis] += normal[axis] * penetration * (invB / invTotal);
+
+            const float relativeNormalVelocity =
+                glm::dot(b.body.velocity - a.body.velocity, normal);
+            if (relativeNormalVelocity < 0.0f) {
+                const float restitution = std::min(a.body.restitution, b.body.restitution);
+                const float impulseMagnitude =
+                    -(1.0f + restitution) * relativeNormalVelocity / invTotal;
+                const glm::vec3 impulse = impulseMagnitude * normal;
+                a.body.velocity -= impulse * invA;
+                b.body.velocity += impulse * invB;
+            }
+        }
+    }
+}
+
+} // namespace aige
