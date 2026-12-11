@@ -93,6 +93,47 @@ void PhysicsWorld::resetAccumulator() { accumulator_ = 0.0f; }
 
 const PhysicsStats& PhysicsWorld::stats() const { return stats_; }
 
+bool PhysicsWorld::isGrounded(const Scene& scene, EntityId entity, float tolerance) const {
+    if (!finite(tolerance) || tolerance < 0.0f) return false;
+    const auto bodyIt = bodies_.find(entity);
+    const TransformComponent* transform = scene.transform(entity);
+    if (bodyIt == bodies_.end() || !transform) return false;
+
+    const glm::vec3 playerScale = glm::abs(transform->value.scale);
+    const glm::vec3 playerExtent = bodyIt->second.collider.halfExtents * playerScale;
+    const float playerBottom = transform->value.position.y - playerExtent.y;
+
+    for (const auto& [otherId, otherEntry] : bodies_) {
+        if (otherId == entity || !scene.exists(otherId)) continue;
+        const TransformComponent* otherTransform = scene.transform(otherId);
+        if (!otherTransform) continue;
+
+        const glm::vec3 otherScale = glm::abs(otherTransform->value.scale);
+        const glm::vec3 otherExtent = otherEntry.collider.halfExtents * otherScale;
+        const float otherTop = otherTransform->value.position.y + otherExtent.y;
+        const float verticalGap = playerBottom - otherTop;
+        if (verticalGap < -tolerance || verticalGap > tolerance) continue;
+
+        const glm::vec3 horizontalDelta =
+            glm::abs(otherTransform->value.position - transform->value.position);
+        if (horizontalDelta.x < playerExtent.x + otherExtent.x &&
+            horizontalDelta.z < playerExtent.z + otherExtent.z) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PhysicsWorld::jump(const Scene& scene, EntityId entity, float upwardSpeed) {
+    if (!finite(upwardSpeed) || upwardSpeed <= 0.0f || !isGrounded(scene, entity)) {
+        return false;
+    }
+    RigidBody* body = const_cast<RigidBody*>(rigidBody(entity));
+    if (!body || body->isStatic) return false;
+    body->velocity.y = upwardSpeed;
+    return true;
+}
+
 std::size_t PhysicsWorld::step(Scene& scene, float frameDeltaSeconds) {
     stats_ = {};
     if (!finite(frameDeltaSeconds) || frameDeltaSeconds <= 0.0f) return 0;

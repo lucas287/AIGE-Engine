@@ -50,6 +50,10 @@ public:
     float fixedTimeStep() const;
     void resetAccumulator();
     const PhysicsStats& stats() const;
+    // Returns true when another physics body supports this entity from below.
+    bool isGrounded(const Scene& scene, EntityId entity, float tolerance = 0.05f) const;
+    // Applies an upward velocity only while the entity is grounded.
+    bool jump(const Scene& scene, EntityId entity, float upwardSpeed);
 
     // Advances at a fixed rate and returns the number of simulation steps run.
     std::size_t step(Scene& scene, float frameDeltaSeconds);
