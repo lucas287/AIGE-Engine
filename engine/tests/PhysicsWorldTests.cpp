@@ -52,6 +52,21 @@ int main() {
     check(world.rigidBody(falling)->velocity.y >= -0.001f,
           "inelastic floor collision removes downward velocity");
 
+    check(world.isGrounded(scene, falling),
+          "grounded query detects a supporting floor beneath the player");
+    const float groundedY = scene.transform(falling)->value.position.y;
+    check(world.jump(scene, falling, 5.0f),
+          "grounded player can jump with an upward speed");
+    check(!world.jump(scene, falling, 5.0f),
+          "player cannot trigger a second jump before leaving the ground");
+    check(world.rigidBody(falling)->velocity.y > 4.9f,
+          "jump applies the configured upward velocity");
+    world.step(scene, 1.0f / 60.0f);
+    check(scene.transform(falling)->value.position.y > groundedY,
+          "jump moves the player upward on the next physics step");
+    check(!world.isGrounded(scene, falling),
+          "grounded query becomes false after the player leaves the floor");
+
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
           "ignore non-finite frame delta");

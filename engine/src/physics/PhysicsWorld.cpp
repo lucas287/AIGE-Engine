@@ -128,8 +128,8 @@ bool PhysicsWorld::jump(const Scene& scene, EntityId entity, float upwardSpeed) 
     if (!finite(upwardSpeed) || upwardSpeed <= 0.0f || !isGrounded(scene, entity)) {
         return false;
     }
-    RigidBody* body = const_cast<RigidBody*>(rigidBody(entity));
-    if (!body || body->isStatic) return false;
+    RigidBody* body = rigidBody(entity);
+    if (!body || body->isStatic || body->velocity.y > 0.0f) return false;
     body->velocity.y = upwardSpeed;
     return true;
 }
