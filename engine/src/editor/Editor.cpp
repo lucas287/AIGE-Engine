@@ -299,6 +299,8 @@ bool Editor::createProjectFromForm(Scene& scene) {
     assetsRefreshRequested_ = true;
     scene = std::move(initialScene);
     physicsWorld_.clear();
+    scriptSystem_.stop();
+    playModeEnabled_ = false;
     physicsSimulationEnabled_ = false;
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
@@ -535,6 +537,25 @@ void Editor::drawMenuBar(Scene& scene) {
     }
 
     if (ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMenu("Executar")) {
+            if (!playModeEnabled_) {
+                if (ImGui::MenuItem("Iniciar jogo", "F6", false, hasProject_)) {
+                    if (scriptSystem_.start(scene, assetDirectory())) {
+                        playModeEnabled_ = true;
+                        statusMessage_ = scriptSystem_.lastError().empty()
+                            ? "Modo de jogo iniciado. Scripts Lua em execucao."
+                            : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
+                    } else {
+                        statusMessage_ = scriptSystem_.lastError();
+                    }
+                }
+            } else if (ImGui::MenuItem("Parar jogo", "Shift+F6")) {
+                scriptSystem_.stop();
+                playModeEnabled_ = false;
+                statusMessage_ = "Modo de jogo parado. Scripts Lua encerrados.";
+            }
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("Arquivo")) {
             if (ImGui::MenuItem("Salvar cena", "Ctrl+S")) {
                 if (currentScenePath_.empty()) requestSaveSceneDialog();
@@ -1503,6 +1524,10 @@ void Editor::drawAssetsPanel(Scene& scene) {
     ImGui::End();
 }
 
+void Editor::updateScripts(Scene& scene, float deltaSeconds) {
+    if (playModeEnabled_) scriptSystem_.update(scene, deltaSeconds);
+}
+
 void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
     // The scene is the source of truth; rebuild the lightweight runtime body
     // records so save/load and undo always restore the same physics settings.
@@ -1645,6 +1670,8 @@ void Editor::render(Scene& scene) {
 void Editor::shutdown() {
     if (!initialized_) return;
     physicsWorld_.clear();
+    scriptSystem_.stop();
+    playModeEnabled_ = false;
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
