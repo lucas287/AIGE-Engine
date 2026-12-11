@@ -47,6 +47,7 @@ bool PhysicsWorld::removeBody(EntityId entity) {
 void PhysicsWorld::clear() {
     bodies_.clear();
     resetAccumulator();
+    stats_ = {};
 }
 
 bool PhysicsWorld::hasBody(EntityId entity) const {
@@ -90,7 +91,10 @@ float PhysicsWorld::fixedTimeStep() const { return fixedTimeStep_; }
 
 void PhysicsWorld::resetAccumulator() { accumulator_ = 0.0f; }
 
+const PhysicsStats& PhysicsWorld::stats() const { return stats_; }
+
 std::size_t PhysicsWorld::step(Scene& scene, float frameDeltaSeconds) {
+    stats_ = {};
     if (!finite(frameDeltaSeconds) || frameDeltaSeconds <= 0.0f) return 0;
 
     // Avoid a huge catch-up after a debugger pause or a stalled frame.
@@ -154,6 +158,7 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
     for (std::size_t i = 0; i < proxies.size(); ++i) {
         for (std::size_t j = i + 1; j < proxies.size(); ++j) {
             if (proxies[j].minX >= proxies[i].maxX) break;
+            ++stats_.broadphaseCandidates;
             BodyEntry& a = bodies_.at(proxies[i].id);
             BodyEntry& b = bodies_.at(proxies[j].id);
             const float invA = inverseMass(a.body);
@@ -161,6 +166,7 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
             const float invTotal = invA + invB;
             if (invTotal <= 0.0f) continue;
 
+            ++stats_.narrowphaseTests;
             TransformComponent* ta = scene.transform(proxies[i].id);
             TransformComponent* tb = scene.transform(proxies[j].id);
             if (!ta || !tb) continue;
@@ -173,6 +179,7 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
             const glm::vec3 overlap = extentA + extentB - glm::abs(delta);
             if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) continue;
 
+            ++stats_.contactsResolved;
             int axis = 0;
             if (overlap.y < overlap.x) axis = 1;
             if (overlap.z < overlap[axis]) axis = 2;
