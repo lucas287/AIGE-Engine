@@ -124,7 +124,34 @@ def create_task(request: TaskRequest):
 
 @app.get("/api/tasks/{task_id}")
 def get_task(task_id: str):
-    return read_task(task_id)
+    task = read_task(task_id)
+    if task.get("status") == "approved":
+        root = project_path(task["project"])
+        result_path = root / ".aige" / "ai" / "last_result.txt"
+        try:
+            resolved_result = result_path.resolve(strict=True)
+            if root not in resolved_result.parents or not resolved_result.is_file():
+                return task
+            lines = resolved_result.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError, ValueError):
+            return task
+        if len(lines) != 4 or lines[0] != "AIGE_RESULT_V1" or lines[1] != task_id or lines[2] != "applied":
+            return task
+        try:
+            applied_count = int(lines[3])
+        except ValueError:
+            return task
+        if not 1 <= applied_count <= 100 or applied_count != task.get("editor_action_count"):
+            return task
+        now = datetime.now(timezone.utc).isoformat()
+        task["status"] = "applied"
+        task["applied_at"] = now
+        task["updated_at"] = now
+        task["applied_action_count"] = applied_count
+        task["note"] = "AIGE confirmed that the approved actions were applied to the project scene."
+        task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+        audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
+    return task
 
 @app.post("/api/tasks/{task_id}/plan")
 def propose_plan(task_id: str, request: PlanRequest):
@@ -263,7 +290,15 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
 
     root = project_path(task["project"])
-    ai_dir = root / ".aige" / "ai"
+    aige_dir = root / ".aige"
+    resolved_aige_dir = aige_dir.resolve()
+    if root not in resolved_aige_dir.parents:
+        raise HTTPException(status_code=400, detail="AI handoff directory escapes the project")
+    aige_dir.mkdir(parents=True, exist_ok=True)
+    ai_dir = aige_dir / "ai"
+    resolved_ai_dir = ai_dir.resolve()
+    if root not in resolved_ai_dir.parents:
+        raise HTTPException(status_code=400, detail="AI handoff directory escapes the project")
     ai_dir.mkdir(parents=True, exist_ok=True)
     resolved_ai_dir = ai_dir.resolve()
     if root not in resolved_ai_dir.parents:

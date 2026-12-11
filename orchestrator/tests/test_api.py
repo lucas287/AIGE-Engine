@@ -163,3 +163,51 @@ def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, m
     response = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert response.status_code == 422
     assert not (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()
+
+
+
+def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / ".aige" / "ai").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um jogador"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [{"type": "create_entity", "name": "Player"}]
+    })
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+
+    result = project / ".aige" / "ai" / "last_result.txt"
+    result.write_text(f"AIGE_RESULT_V1\\n{task_id}\\napplied\\n1\\n", encoding="utf-8")
+    applied = client.get(f"/api/tasks/{task_id}").json()
+    assert applied["status"] == "applied"
+    assert applied["applied_action_count"] == 1
+    assert "confirmed" in applied["note"]
+    events = [json.loads(line)["event"] for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert events[-1] == "plan_applied"
+
+
+def test_get_task_ignores_stale_or_mismatched_editor_result(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / ".aige" / "ai").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um jogador"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [{"type": "create_entity", "name": "Player"}]
+    })
+    client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    (project / ".aige" / "ai" / "last_result.txt").write_text(
+        "AIGE_RESULT_V1\\ntask-" + "0" * 32 + "\\napplied\\n1\\n", encoding="utf-8"
+    )
+    assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
