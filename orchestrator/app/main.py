@@ -242,6 +242,14 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 script=Path(action.script_path)
                 if script.is_absolute() or ".." in script.parts or script.suffix.lower()!=".lua":
                     raise ValueError("Script path must be a relative .lua path inside the project")
+            if action.type == "create_lua_script":
+                if not action.entity_id or not action.script_path or not action.script_content:
+                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
+                script=Path(action.script_path)
+                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
+                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
+                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
+                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
     except ProviderError as exc:
         raise HTTPException(status_code=503,detail=str(exc)) from exc
     except (ValueError,TypeError) as exc:
