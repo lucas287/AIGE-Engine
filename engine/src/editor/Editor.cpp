@@ -958,14 +958,19 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
 
+        const bool selectedIsRamp = scene.physics(selectedEntity_) &&
+            scene.physics(selectedEntity_)->isRamp;
         const Transform previousRotation = transform->value;
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
+        ImGui::BeginDisabled(selectedIsRamp);
         if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees),
                               0.5f, -maxRotationDegrees, maxRotationDegrees, "%.2f")) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
+        ImGui::EndDisabled();
+        if (selectedIsRamp) ImGui::TextDisabled("Rampas usam orientacao pelos eixos X/Z no painel Physics.");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousRotation);
-        if (ImGui::IsItemActive()) sceneDirty_ = true;
+        if (ImGui::IsItemActive() && !selectedIsRamp) sceneDirty_ = true;
 
         const Transform previousScale = transform->value;
         ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale),
