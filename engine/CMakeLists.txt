@@ -152,6 +152,7 @@ if(BUILD_TESTING)
         tests/ScriptSystemTests.cpp
         src/scripting/ScriptSystem.cpp
         src/scripting/LuaRuntime.cpp
+        src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/core/Log.cpp
     )
@@ -165,6 +166,7 @@ if(BUILD_TESTING)
     add_executable(aige_lua_runtime_tests
         tests/LuaRuntimeTests.cpp
         src/scripting/LuaRuntime.cpp
+        src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/core/Log.cpp
     )
