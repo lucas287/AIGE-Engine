@@ -92,6 +92,62 @@ int main() {
           {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
           "reject non-finite character movement");
 
+    check(!characterWorld.moveCharacter(characterScene, character,
+          {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
+          "reject non-finite character movement");
+
+    // A grounded character can climb a low box step, but not a taller wall.
+    aige::Scene stepScene;
+    aige::PhysicsWorld stepWorld({0.0f, -9.81f, 0.0f});
+    const auto stepPlayer = stepScene.createEntity("Step Player");
+    const auto stepFloor = stepScene.createEntity("Step Floor");
+    const auto lowStep = stepScene.createEntity("Low Step");
+    stepScene.transform(stepPlayer)->value.position = {0.0f, 0.5f, 0.0f};
+    stepScene.transform(stepFloor)->value.position = {0.0f, -0.5f, 0.0f};
+    stepScene.transform(lowStep)->value.position = {1.0f, 0.15f, 0.0f};
+    aige::RigidBody stepPlayerBody;
+    stepPlayerBody.useGravity = false;
+    aige::RigidBody stepStaticBody;
+    stepStaticBody.isStatic = true;
+    stepStaticBody.useGravity = false;
+    check(stepWorld.addBoxBody(stepPlayer, {{0.5f, 0.5f, 0.5f}}, stepPlayerBody) &&
+          stepWorld.addBoxBody(stepFloor, {{5.0f, 0.5f, 5.0f}}, stepStaticBody) &&
+          stepWorld.addBoxBody(lowStep, {{0.5f, 0.15f, 0.5f}}, stepStaticBody),
+          "create grounded character and low step test scene");
+    check(stepWorld.isGrounded(stepScene, stepPlayer),
+          "step test character starts grounded");
+    check(stepWorld.moveCharacter(stepScene, stepPlayer, {1.0f, 0.0f, 0.0f}, 0.35f),
+          "accept movement toward a climbable step");
+    check(stepScene.transform(stepPlayer)->value.position.y > 0.79f &&
+          stepScene.transform(stepPlayer)->value.position.x > 0.49f,
+          "character climbs a low step without getting stuck");
+
+    aige::Scene ceilingScene;
+    aige::PhysicsWorld ceilingWorld({0.0f, 0.0f, 0.0f});
+    const auto ceilingPlayer = ceilingScene.createEntity("Ceiling Player");
+    const auto ceilingFloor = ceilingScene.createEntity("Ceiling Floor");
+    const auto ceilingStep = ceilingScene.createEntity("Ceiling Step");
+    const auto ceiling = ceilingScene.createEntity("Low Ceiling");
+    ceilingScene.transform(ceilingPlayer)->value.position = {0.0f, 0.5f, 0.0f};
+    ceilingScene.transform(ceilingFloor)->value.position = {0.0f, -0.5f, 0.0f};
+    ceilingScene.transform(ceilingStep)->value.position = {1.0f, 0.15f, 0.0f};
+    ceilingScene.transform(ceiling)->value.position = {0.0f, 1.2f, 0.0f};
+    aige::RigidBody ceilingPlayerBody;
+    ceilingPlayerBody.useGravity = false;
+    aige::RigidBody ceilingStaticBody;
+    ceilingStaticBody.isStatic = true;
+    ceilingStaticBody.useGravity = false;
+    check(ceilingWorld.addBoxBody(ceilingPlayer, {{0.5f, 0.5f, 0.5f}}, ceilingPlayerBody) &&
+          ceilingWorld.addBoxBody(ceilingFloor, {{5.0f, 0.5f, 5.0f}}, ceilingStaticBody) &&
+          ceilingWorld.addBoxBody(ceilingStep, {{0.5f, 0.15f, 0.5f}}, ceilingStaticBody) &&
+          ceilingWorld.addBoxBody(ceiling, {{2.0f, 0.2f, 2.0f}}, ceilingStaticBody),
+          "create low-ceiling step test scene");
+    check(ceilingWorld.moveCharacter(ceilingScene, ceilingPlayer, {1.0f, 0.0f, 0.0f}, 0.35f),
+          "allow movement attempt beneath a low ceiling");
+    check(ceilingScene.transform(ceilingPlayer)->value.position.y < 0.51f &&
+          ceilingScene.transform(ceilingPlayer)->value.position.x < 0.501f,
+          "do not step upward into a low ceiling");
+
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
           "ignore non-finite frame delta");

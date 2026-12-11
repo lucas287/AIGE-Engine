@@ -135,8 +135,9 @@ bool PhysicsWorld::jump(const Scene& scene, EntityId entity, float upwardSpeed) 
 }
 
 bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
-                                 const glm::vec3& displacement) {
-    if (!finiteVec3(displacement)) return false;
+                                 const glm::vec3& displacement, float maxStepHeight) {
+    if (!finiteVec3(displacement) || !finite(maxStepHeight) || maxStepHeight < 0.0f)
+        return false;
     const auto bodyIt = bodies_.find(entity);
     TransformComponent* transform = scene.transform(entity);
     if (bodyIt == bodies_.end() || !transform || bodyIt->second.body.isStatic) return false;
@@ -144,9 +145,28 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
     const glm::vec3 playerScale = glm::abs(transform->value.scale);
     const glm::vec3 playerExtent = bodyIt->second.collider.halfExtents * playerScale;
     constexpr float skin = 0.001f;
+    constexpr float overlapEpsilon = 0.0001f;
+    bool canStep = maxStepHeight > 0.0f && isGrounded(scene, entity, 0.08f);
 
-    // Resolve horizontal axes independently and clamp travel to the nearest
-    // obstacle. This prevents fast input from tunneling through thin walls.
+    // A step is accepted only when the raised character has clear headroom.
+    // Touching a collider face is allowed; actual volume overlap is not.
+    const auto positionIsClear = [&](const glm::vec3& candidate) {
+        for (const auto& [otherId, otherEntry] : bodies_) {
+            if (otherId == entity || !scene.exists(otherId)) continue;
+            const TransformComponent* otherTransform = scene.transform(otherId);
+            if (!otherTransform) continue;
+            const glm::vec3 otherExtent =
+                otherEntry.collider.halfExtents * glm::abs(otherTransform->value.scale);
+            const glm::vec3 delta = glm::abs(otherTransform->value.position - candidate);
+            if (delta.x < playerExtent.x + otherExtent.x - overlapEpsilon &&
+                delta.y < playerExtent.y + otherExtent.y - overlapEpsilon &&
+                delta.z < playerExtent.z + otherExtent.z - overlapEpsilon) return false;
+        }
+        return true;
+    };
+
+    // Move X and Z separately so blocked movement on one axis still slides
+    // along a wall on the other axis.
     for (const int axis : {0, 2}) {
         float travel = displacement[axis];
         if (std::abs(travel) <= 0.000001f) continue;
@@ -156,32 +176,56 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
             const TransformComponent* otherTransform = scene.transform(otherId);
             if (!otherTransform) continue;
 
-            const glm::vec3 otherScale = glm::abs(otherTransform->value.scale);
-            const glm::vec3 otherExtent = otherEntry.collider.halfExtents * otherScale;
+            const glm::vec3 otherExtent =
+                otherEntry.collider.halfExtents * glm::abs(otherTransform->value.scale);
             const glm::vec3 delta = glm::abs(
                 otherTransform->value.position - transform->value.position);
             const int sideAxis = axis == 0 ? 2 : 0;
-            if (delta.y >= playerExtent.y + otherExtent.y ||
-                delta[sideAxis] >= playerExtent[sideAxis] + otherExtent[sideAxis]) continue;
+            if (delta[sideAxis] >= playerExtent[sideAxis] + otherExtent[sideAxis] ||
+                delta.y >= playerExtent.y + otherExtent.y) continue;
 
             const float playerMin = transform->value.position[axis] - playerExtent[axis];
             const float playerMax = transform->value.position[axis] + playerExtent[axis];
             const float otherMin = otherTransform->value.position[axis] - otherExtent[axis];
             const float otherMax = otherTransform->value.position[axis] + otherExtent[axis];
 
-            // Existing penetration is left to the normal physics solver.
-            if (playerMax > otherMin && playerMin < otherMax) continue;
+            const bool blockedForward = travel > 0.0f && playerMax <= otherMin &&
+                otherMin - playerMax < travel;
+            const bool blockedBackward = travel < 0.0f && playerMin >= otherMax &&
+                playerMin - otherMax < -travel;
+            if (!blockedForward && !blockedBackward) continue;
 
-            if (travel > 0.0f && playerMax <= otherMin)
+            // If grounded, try stepping onto a low obstacle. The step height
+            // is measured from the character's feet to the obstacle's top.
+            if (canStep) {
+                const float obstacleTop = otherTransform->value.position.y + otherExtent.y;
+                const float feet = transform->value.position.y - playerExtent.y;
+                const float stepHeight = obstacleTop - feet;
+                if (stepHeight > skin && stepHeight <= maxStepHeight) {
+                    glm::vec3 raisedPosition = transform->value.position;
+                    raisedPosition.y += stepHeight + skin;
+                    if (positionIsClear(raisedPosition)) {
+                        transform->value.position.y = raisedPosition.y;
+                        canStep = isGrounded(scene, entity, 0.08f);
+                        // The obstacle is now beneath the character's feet;
+                        // continue horizontal movement from the raised pose.
+                        continue;
+                    }
+                }
+            }
+
+            // A full-height wall remains blocking. Existing penetration is
+            // left to the normal physics solver instead of trapping motion.
+            if (playerMax > otherMin && playerMin < otherMax) continue;
+            if (blockedForward)
                 travel = std::min(travel, std::max(0.0f, otherMin - playerMax - skin));
-            else if (travel < 0.0f && playerMin >= otherMax)
+            else if (blockedBackward)
                 travel = std::max(travel, std::min(0.0f, otherMax - playerMin + skin));
         }
         transform->value.position[axis] += travel;
     }
     return true;
 }
-
 std::size_t PhysicsWorld::step(Scene& scene, float frameDeltaSeconds) {
     stats_ = {};
     if (!finite(frameDeltaSeconds) || frameDeltaSeconds <= 0.0f) return 0;

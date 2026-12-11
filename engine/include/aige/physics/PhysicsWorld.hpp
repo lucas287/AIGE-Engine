@@ -55,7 +55,8 @@ public:
     // Applies an upward velocity only while the entity is grounded.
     bool jump(const Scene& scene, EntityId entity, float upwardSpeed);
     // Moves a dynamic character horizontally while clamping movement against AABB colliders.
-    bool moveCharacter(Scene& scene, EntityId entity, const glm::vec3& displacement);
+    bool moveCharacter(Scene& scene, EntityId entity, const glm::vec3& displacement,
+                        float maxStepHeight = 0.35f);
 
     // Advances at a fixed rate and returns the number of simulation steps run.
     std::size_t step(Scene& scene, float frameDeltaSeconds);
