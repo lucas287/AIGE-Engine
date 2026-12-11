@@ -37,7 +37,7 @@ int main() {
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
           "runtime remains usable after script errors");
     check(!runtime.executeString(""), "reject empty in-memory scripts");
-    check(!runtime.executeString("assert(dofile == nil and loadfile == nil and load == nil)"),
+    check(runtime.executeString("assert(dofile == nil and loadfile == nil and load == nil)"),
           "keep unsafe base-library loaders unavailable");
 
     const auto scriptPath = std::filesystem::temp_directory_path() / "aige_lua_runtime_test.lua";
