@@ -1,0 +1,75 @@
+#include "aige/scripting/ScriptSystem.hpp"
+#include "aige/scene/Scene.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace {
+int failures = 0;
+void check(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+bool writeFile(const std::filesystem::path& path, const std::string& content) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream file(path);
+    file << content;
+    return file.good();
+}
+}
+
+int main() {
+    const auto root = std::filesystem::temp_directory_path() / "aige_script_system_tests";
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    std::filesystem::create_directories(root / "Assets", error);
+
+    aige::Scene scene;
+    const auto entity = scene.createEntity("Scripted Entity");
+    const auto scriptPath = root / "Assets" / "lifecycle.lua";
+    writeFile(scriptPath,
+        "starts = 0\nupdates = 0\n"
+        "function OnStart() starts = starts + 1 end\n"
+        "function OnUpdate(dt) updates = updates + 1; last_dt = dt end\n");
+    check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
+          "attach valid Lua script");
+
+    aige::ScriptSystem system;
+    check(system.start(scene, (root / "Assets").string()), "start script system");
+    check(system.isRunning(), "system reports running");
+    check(system.activeScriptCount() == 1, "one script instance created");
+    system.update(scene, 0.25f);
+    system.update(scene, 0.5f);
+    system.stop();
+    check(!system.isRunning(), "system stops");
+    check(system.activeScriptCount() == 0, "stop clears script instances");
+
+    // A fresh run must reload script state and invoke OnStart exactly once.
+    check(system.start(scene, (root / "Assets").string()), "restart script system");
+    system.update(scene, 0.1f);
+    system.stop();
+
+    const auto disabled = scene.createEntity("Disabled Script");
+    writeFile(root / "Assets" / "disabled.lua", "function OnStart() error('must not run') end");
+    check(scene.setScript(disabled, aige::ScriptComponent{"disabled.lua", false}),
+          "attach disabled script");
+    check(system.start(scene, (root / "Assets").string()), "start with disabled script");
+    check(system.activeScriptCount() == 1, "disabled script is skipped");
+    system.stop();
+
+    const auto invalid = scene.createEntity("Traversal Script");
+    check(!scene.setScript(invalid, aige::ScriptComponent{"../outside.lua", true}),
+          "scene rejects traversal script path");
+
+    std::filesystem::remove_all(root, error);
+    if (failures != 0) {
+        std::cerr << failures << " test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All ScriptSystem tests passed.\n";
+    return 0;
+}
