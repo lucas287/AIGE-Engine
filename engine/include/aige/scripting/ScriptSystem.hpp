@@ -11,7 +11,7 @@ class Scene;
 
 class ScriptSystem {
 public:
-    ScriptSystem() = default;
+    ScriptSystem();
     ~ScriptSystem();
 
     ScriptSystem(const ScriptSystem&) = delete;
