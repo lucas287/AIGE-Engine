@@ -331,8 +331,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 7 adds an optional Lua script component.
-        file << "AIGE_SCENE 7\n";
+        // Version 8 adds static ramp collider settings.
+        file << "AIGE_SCENE 8\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 

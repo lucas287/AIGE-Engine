@@ -1006,6 +1006,8 @@ void Editor::drawInspector(Scene& scene) {
             changed = true;
         }
         if (edited.isRamp) {
+            edited.body.isStatic = true;
+            edited.body.useGravity = false;
             int rampAxis = edited.rampRiseAxis == RampAxis::X ? 0 : 1;
             const char* axes[] = {"Subida no eixo X", "Subida no eixo Z"};
             if (ImGui::Combo("Direcao da rampa", &rampAxis, axes, 2)) {
