@@ -39,6 +39,9 @@ class PlanRequest(BaseModel):
 class GeneratePlanRequest(BaseModel):
     provider: Literal["mock", "openai"] = "mock"
 
+class ApprovalRequest(BaseModel):
+    confirm: bool = False
+
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
@@ -227,3 +230,21 @@ def policy():
         "shell_access": "disabled_by_default",
         "task_execution": "disabled_until_provider_and_patch_review_are_configured"
     }
+
+
+@app.post("/api/tasks/{task_id}/approve")
+def approve_plan(task_id: str, request: ApprovalRequest):
+    """Record explicit human approval; this endpoint never executes editor actions."""
+    if request.confirm is not True:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+    task = read_task(task_id)
+    if task.get("status") != "planned" or not task.get("plan"):
+        raise HTTPException(status_code=409, detail="Only a non-empty planned task can be approved")
+    now = datetime.now(timezone.utc).isoformat()
+    task["status"] = "approved"
+    task["approved_at"] = now
+    task["updated_at"] = now
+    task["note"] = "Human approval recorded. The editor actions have NOT been executed."
+    task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+    audit({"event": "plan_approved", "task_id": task_id, "action_count": len(task["plan"])})
+    return task
