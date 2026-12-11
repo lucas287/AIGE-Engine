@@ -21,6 +21,15 @@ struct RigidBody {
     bool isStatic{false};
 };
 
+struct PhysicsStats {
+    // Counts broadphase pairs whose X intervals overlap during the latest step() call.
+    std::size_t broadphaseCandidates{0};
+    // Counts candidate pairs that proceed to the full three-axis AABB test.
+    std::size_t narrowphaseTests{0};
+    // Counts pairs that produced a contact and were resolved.
+    std::size_t contactsResolved{0};
+};
+
 class PhysicsWorld {
 public:
     explicit PhysicsWorld(const glm::vec3& gravity = {0.0f, -9.81f, 0.0f});
@@ -40,6 +49,7 @@ public:
     void setFixedTimeStep(float seconds);
     float fixedTimeStep() const;
     void resetAccumulator();
+    const PhysicsStats& stats() const;
 
     // Advances at a fixed rate and returns the number of simulation steps run.
     std::size_t step(Scene& scene, float frameDeltaSeconds);
@@ -54,6 +64,7 @@ private:
     glm::vec3 gravity_{0.0f, -9.81f, 0.0f};
     float fixedTimeStep_{1.0f / 60.0f};
     float accumulator_{0.0f};
+    PhysicsStats stats_{};
     std::unordered_map<EntityId, BodyEntry> bodies_;
 };
 
