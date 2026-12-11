@@ -38,12 +38,12 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 2. Create a task with `POST /api/tasks`, supplying the project folder name and a short instruction.
 3. Generate a proposal with `POST /api/tasks/{task_id}/generate-plan` and provider `mock` first.
 4. Inspect the returned plan. Approval is a separate, explicit request: `POST /api/tasks/{task_id}/approve` with `{"confirm": true}`.
-5. Keep the AIGE editor open with the project loaded. The current editor bridge polls for an approved plan and creates the requested entities in the scene.
+5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
 ## Current limitations
 
-- The first editor bridge supports `create_entity` only. `create_scene` is planning metadata; transforms and Lua script attachment are rejected at approval until their editor bridge support is implemented.
+- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it does not yet create or write new Lua script files.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.
