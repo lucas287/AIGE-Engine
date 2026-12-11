@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 namespace {
 int failures = 0;
@@ -73,7 +74,6 @@ int main() {
     check(near(cappedWorld.fixedTimeStep(), 1.0f / 60.0f),
           "default simulation rate is 60 Hz");
 
-
     aige::Scene pairScene;
     aige::PhysicsWorld pairWorld({0.0f, 0.0f, 0.0f});
     const auto left = pairScene.createEntity("Left");
@@ -96,6 +96,10 @@ int main() {
     check(near(pairWorld.rigidBody(left)->velocity.x, 0.0f) &&
           near(pairWorld.rigidBody(right)->velocity.x, 0.0f),
           "inelastic dynamic collision conserves center-of-mass momentum");
+    check(pairWorld.stats().broadphaseCandidates == 1 &&
+          pairWorld.stats().narrowphaseTests == 1 &&
+          pairWorld.stats().contactsResolved == 1,
+          "physics statistics count the overlapping collision pair");
 
     aige::Scene bounceScene;
     aige::PhysicsWorld bounceWorld({0.0f, 0.0f, 0.0f});
@@ -112,6 +116,27 @@ int main() {
     check(bounceWorld.rigidBody(bouncingLeft)->velocity.x < -0.99f &&
           bounceWorld.rigidBody(bouncingRight)->velocity.x > 0.99f,
           "restitution produces an elastic bounce");
+
+    // A sparse scene should only produce a small number of X-overlapping pairs.
+    aige::Scene sparseScene;
+    aige::PhysicsWorld sparseWorld({0.0f, 0.0f, 0.0f});
+    aige::RigidBody stationaryBody;
+    stationaryBody.useGravity = false;
+    constexpr std::size_t sparseBodyCount = 300;
+    for (std::size_t i = 0; i < sparseBodyCount; ++i) {
+        const auto entity = sparseScene.createEntity("SparseBody");
+        sparseScene.transform(entity)->value.position.x = static_cast<float>(i) * 3.0f;
+        check(sparseWorld.addBoxBody(entity, {}, stationaryBody),
+              "register sparse-scene body");
+    }
+    check(sparseWorld.step(sparseScene, 1.0f / 60.0f) == 1,
+          "simulate sparse scene with many bodies");
+    const std::size_t allPairs = sparseBodyCount * (sparseBodyCount - 1) / 2;
+    check(sparseWorld.stats().broadphaseCandidates < allPairs / 100,
+          "sweep broadphase prunes almost all pairs in a sparse scene");
+    check(sparseWorld.stats().narrowphaseTests == 0 &&
+          sparseWorld.stats().contactsResolved == 0,
+          "separated sparse bodies perform no narrowphase tests or contacts");
 
     return failures == 0 ? 0 : 1;
 }
