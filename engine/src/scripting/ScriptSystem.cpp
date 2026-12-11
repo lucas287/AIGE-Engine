@@ -75,7 +75,8 @@ bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory) {
         }
 
         auto instance = std::make_unique<ScriptInstance>();
-        if (!instance->runtime.initialize() || !instance->runtime.executeFile(scriptPath.string())) {
+        if (!instance->runtime.initialize() || !instance->runtime.bindEntity(scene, id) ||
+            !instance->runtime.executeFile(scriptPath.string())) {
             lastError_ = "Failed to initialize script for entity " + std::to_string(id) +
                 ": " + instance->runtime.lastError();
             log(LogLevel::Error, lastError_);
