@@ -518,6 +518,23 @@ void Editor::drawMenuBar(Scene& scene) {
     }
 
     const ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantTextInput && !io.WantCaptureKeyboard &&
+        ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+        if (!playModeEnabled_ && hasProject_) {
+            if (scriptSystem_.start(scene, assetDirectory())) {
+                playModeEnabled_ = true;
+                statusMessage_ = scriptSystem_.lastError().empty()
+                    ? "Modo de jogo iniciado. Scripts Lua em execucao."
+                    : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
+            } else {
+                statusMessage_ = scriptSystem_.lastError();
+            }
+        } else if (playModeEnabled_ && io.KeyShift) {
+            scriptSystem_.stop();
+            playModeEnabled_ = false;
+            statusMessage_ = "Modo de jogo parado. Scripts Lua encerrados.";
+        }
+    }
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false)) undo(scene);
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Y, false)) redo(scene);
 
