@@ -1,4 +1,5 @@
 #include "aige/scripting/LuaRuntime.hpp"
+#include "aige/scene/Scene.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -112,6 +113,52 @@ int main() {
     runtime.endInputFrame();
     check(runtime.executeString("assert(not input.was_mouse_button_released('right'))"),
           "mouse release transition lasts one input frame");
+
+    aige::Scene movementScene;
+    const aige::EntityId player = movementScene.createEntity("Player");
+    aige::LuaRuntime movementRuntime;
+    check(movementRuntime.initialize() && movementRuntime.bindEntity(movementScene, player),
+          "initialize and bind a player movement script");
+    const std::string movementScript = R"lua(
+        local WALK_SPEED = 5.0
+        local SPRINT_SPEED = 8.0
+        function OnUpdate(dt)
+            local x, z = 0.0, 0.0
+            if input.is_action_down("move_forward") then z = z - 1.0 end
+            if input.is_action_down("move_backward") then z = z + 1.0 end
+            if input.is_action_down("move_left") then x = x - 1.0 end
+            if input.is_action_down("move_right") then x = x + 1.0 end
+            local length = math.sqrt(x * x + z * z)
+            if length > 0.0 then
+                x, z = x / length, z / length
+                local speed = input.is_action_down("sprint") and SPRINT_SPEED or WALK_SPEED
+                local frameTime = math.min(math.max(dt, 0.0), 0.1)
+                entity.translate(x * speed * frameTime, 0.0, z * speed * frameTime)
+            end
+        end
+    )lua";
+    check(movementRuntime.executeString(movementScript), "load reusable player movement controller");
+    movementRuntime.setKeyDown("W", true);
+    check(movementRuntime.callFunction("OnUpdate", 0.1f),
+          "update player movement while a direction is held");
+    auto* playerTransform = movementScene.transform(player);
+    check(playerTransform && std::abs(playerTransform->value.position.z + 0.5f) < 0.001f,
+          "walk forward at the configured speed");
+    movementRuntime.setKeyDown("D", true);
+    check(movementRuntime.callFunction("OnUpdate", 0.1f),
+          "update diagonal player movement");
+    check(playerTransform && std::abs(playerTransform->value.position.x - 0.353553f) < 0.002f &&
+          std::abs(playerTransform->value.position.z + 0.853553f) < 0.002f,
+          "normalize diagonal movement to prevent speed boost");
+    movementRuntime.setKeyDown("Left Shift", true);
+    check(movementRuntime.callFunction("OnUpdate", 0.1f),
+          "update sprint movement");
+    check(playerTransform && std::abs(playerTransform->value.position.x - 0.919239f) < 0.003f &&
+          std::abs(playerTransform->value.position.z + 1.419239f) < 0.003f,
+          "apply sprint speed without changing diagonal normalization");
+    movementRuntime.setKeyDown("W", false);
+    movementRuntime.setKeyDown("D", false);
+    movementRuntime.setKeyDown("Left Shift", false);
 
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
