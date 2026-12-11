@@ -26,4 +26,8 @@ struct PhysicsComponent {
     BoxColliderComponent collider{};
     RigidBodyComponent body{};
 };
+struct ScriptComponent {
+    std::string assetPath;
+    bool enabled{true};
+};
 }
