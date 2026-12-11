@@ -15,6 +15,8 @@ public:
     bool initialize();
     bool executeFile(const std::string& path);
     bool executeString(const std::string& source, const std::string& chunkName = "AIGE script");
+    bool callFunction(const std::string& functionName);
+    bool callFunction(const std::string& functionName, float argument);
 
     bool isInitialized() const { return state_ != nullptr; }
     const std::string& lastError() const { return lastError_; }
