@@ -184,7 +184,7 @@ def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch)
     assert approved.json()["status"] == "approved"
 
     result = project / ".aige" / "ai" / "last_result.txt"
-    result.write_text(f"AIGE_RESULT_V1\\n{task_id}\\napplied\\n1\\n", encoding="utf-8")
+    result.write_text(f"AIGE_RESULT_V1\n{task_id}\napplied\n1\n", encoding="utf-8")
     applied = client.get(f"/api/tasks/{task_id}").json()
     assert applied["status"] == "applied"
     assert applied["applied_action_count"] == 1
@@ -208,6 +208,6 @@ def test_get_task_ignores_stale_or_mismatched_editor_result(tmp_path, monkeypatc
     })
     client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     (project / ".aige" / "ai" / "last_result.txt").write_text(
-        "AIGE_RESULT_V1\\ntask-" + "0" * 32 + "\\napplied\\n1\\n", encoding="utf-8"
+        "AIGE_RESULT_V1\ntask-" + "0" * 32 + "\napplied\n1\n", encoding="utf-8"
     )
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
