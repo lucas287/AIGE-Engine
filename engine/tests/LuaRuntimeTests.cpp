@@ -29,6 +29,16 @@ int main() {
     check(runtime.executeString("AIGE_TEST_VALUE = 42"), "execute valid in-memory script");
     check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
           "preserve Lua globals between script executions");
+    check(runtime.executeString("AIGE_STARTS = 0; AIGE_DT = 0; function OnStart() AIGE_STARTS = AIGE_STARTS + 1 end; function OnUpdate(dt) AIGE_DT = dt end"),
+          "define lifecycle callbacks");
+    check(runtime.callFunction("OnStart"), "invoke OnStart callback");
+    check(runtime.callFunction("OnUpdate", 0.125f), "invoke OnUpdate with delta time");
+    check(runtime.executeString("assert(AIGE_STARTS == 1 and math.abs(AIGE_DT - 0.125) < 0.0001)"),
+          "lifecycle callbacks update Lua state and receive delta time");
+    check(runtime.callFunction("MissingOptionalCallback"), "allow optional lifecycle callbacks");
+    check(runtime.executeString("function BrokenCallback() error('callback failure') end"),
+          "prepare callback failure test");
+    check(!runtime.callFunction("BrokenCallback"), "report Lua lifecycle callback errors");
     check(!runtime.executeString("this is not valid Lua", "syntax_error"),
           "report Lua syntax errors");
     check(!runtime.lastError().empty(), "retain useful error after syntax failure");
