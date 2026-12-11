@@ -25,6 +25,7 @@ struct SceneSnapshot {
 class Scene {
 public:
     EntityId createEntity(const std::string& name);
+    EntityId duplicateEntity(EntityId source, const std::string& newName);
     bool destroyEntity(EntityId id);
     bool renameEntity(EntityId id, const std::string& newName);
     bool exists(EntityId id) const;
