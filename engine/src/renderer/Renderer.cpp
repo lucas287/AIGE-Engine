@@ -1051,9 +1051,9 @@ void Renderer::beginFrame(const Scene& scene) {
                 : (physics->rampRisesTowardPositive ? 0.0f : glm::pi<float>());
             glm::mat4 model(1.0f);
             model = glm::translate(model, transform->value.position);
-            model = glm::rotate(model, transform->value.rotationEuler.z, {0.0f, 0.0f, 1.0f});
-            model = glm::rotate(model, transform->value.rotationEuler.y, {0.0f, 1.0f, 0.0f});
-            model = glm::rotate(model, transform->value.rotationEuler.x, {1.0f, 0.0f, 0.0f});
+            // Ramp physics currently uses world-aligned X/Z support surfaces.
+            // Keep the viewport preview aligned with that collision model;
+            // the ramp axis and direction are configured in the Physics inspector.
             model = glm::rotate(model, orientationAngle, {0.0f, 1.0f, 0.0f});
             const glm::vec3 localExtents = alongZ
                 ? glm::vec3(extents.z, extents.y, extents.x)
