@@ -28,6 +28,36 @@ int main() {
     check(runtime.initialize(), "initialization is idempotent");
     check(runtime.executeString("assert(type(input) == 'table' and type(input.is_key_down) == 'function')"),
           "register gameplay input API");
+    check(runtime.executeString("assert(type(input.is_action_down) == 'function' and type(input.was_action_pressed) == 'function' and type(input.was_action_released) == 'function' and type(input.bind_action) == 'function' and type(input.clear_action) == 'function')"),
+          "register configurable gameplay action API");
+    runtime.setKeyDown("W", true);
+    check(runtime.executeString("assert(input.is_action_down('move_forward'))"),
+          "default movement action maps to W");
+    runtime.setKeyDown("W", false);
+    runtime.setKeyDown("Space", true);
+    check(runtime.executeString("assert(input.is_action_down('jump') and input.was_action_pressed('jump'))"),
+          "default jump action reports held and pressed states");
+    runtime.endInputFrame();
+    check(runtime.executeString("assert(input.is_action_down('jump') and not input.was_action_pressed('jump'))"),
+          "action press transition lasts one frame");
+    runtime.setKeyDown("Space", false);
+    check(runtime.executeString("assert(input.was_action_released('jump'))"),
+          "action release transition is detected");
+    runtime.endInputFrame();
+    check(runtime.executeString("input.clear_action('jump'); input.bind_action('jump', 'j')"),
+          "rebind jump action to a custom key");
+    runtime.setKeyDown("J", true);
+    check(runtime.executeString("assert(input.is_action_down('jump') and input.was_action_pressed('jump'))"),
+          "custom key binding drives gameplay action");
+    runtime.setKeyDown("J", false);
+    runtime.endInputFrame();
+    check(runtime.executeString("input.clear_action('attack'); input.bind_action('attack', 'mouse:right')"),
+          "bind gameplay action to a mouse button");
+    runtime.setMouseButtonDown("Right", true);
+    check(runtime.executeString("assert(input.is_action_down('attack') and input.was_action_pressed('attack'))"),
+          "mouse binding drives gameplay action");
+    runtime.setMouseButtonDown("Right", false);
+    runtime.endInputFrame();
     runtime.setKeyDown("W", true);
     check(runtime.executeString("assert(input.is_key_down('w') and input.is_key_down('W'))"),
           "Lua detects a pressed key case-insensitively");

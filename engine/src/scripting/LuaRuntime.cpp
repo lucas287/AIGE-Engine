@@ -18,6 +18,26 @@ std::string normalizeKey(const char* key) {
     }
     return normalized;
 }
+std::string normalizeControl(const char* control) {
+    if (!control) return {};
+    std::string value(control);
+    std::string prefix = "key:";
+    if (value.size() >= 6) {
+        std::string possiblePrefix = value.substr(0, 6);
+        for (char& ch : possiblePrefix) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (possiblePrefix == "mouse:") {
+            prefix = "mouse:";
+            value.erase(0, 6);
+        }
+    }
+    if (prefix == "key:" && value.size() >= 4) {
+        std::string possiblePrefix = value.substr(0, 4);
+        for (char& ch : possiblePrefix) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (possiblePrefix == "key:") value.erase(0, 4);
+    }
+    const std::string normalized = normalizeKey(value.c_str());
+    return normalized.empty() ? std::string{} : prefix + normalized;
+}
 }
 
 
@@ -217,6 +237,63 @@ int LuaRuntime::luaWasMouseButtonReleased(lua_State* state) {
     return 1;
 }
 
+
+bool LuaRuntime::actionState(const std::string& action, int state) const {
+    const auto found = actionBindings_.find(normalizeKey(action.c_str()));
+    if (found == actionBindings_.end()) return false;
+    for (const std::string& control : found->second) {
+        const bool mouse = control.rfind("mouse:", 0) == 0;
+        const std::string key = control.substr(mouse ? 6 : 4);
+        const auto& held = mouse ? pressedMouseButtons_ : pressedKeys_;
+        const auto& pressed = mouse ? justPressedMouseButtons_ : justPressedKeys_;
+        const auto& released = mouse ? justReleasedMouseButtons_ : justReleasedKeys_;
+        const auto& selected = state == 0 ? held : state == 1 ? pressed : released;
+        if (selected.find(key) != selected.end()) return true;
+    }
+    return false;
+}
+
+int LuaRuntime::luaBindAction(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string action = normalizeKey(luaL_checkstring(state, 1));
+    const std::string control = normalizeControl(luaL_checkstring(state, 2));
+    if (!runtime) return luaL_error(state, "input runtime is unavailable");
+    if (action.empty() || control.empty())
+        return luaL_error(state, "action and control names cannot be empty");
+    auto& bindings = runtime->actionBindings_[action];
+    if (std::find(bindings.begin(), bindings.end(), control) == bindings.end())
+        bindings.push_back(control);
+    return 0;
+}
+
+int LuaRuntime::luaClearAction(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string action = normalizeKey(luaL_checkstring(state, 1));
+    if (runtime && !action.empty()) runtime->actionBindings_.erase(action);
+    return 0;
+}
+
+int LuaRuntime::luaIsActionDown(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string action = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !action.empty() && runtime->actionState(action, 0));
+    return 1;
+}
+
+int LuaRuntime::luaWasActionPressed(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string action = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !action.empty() && runtime->actionState(action, 1));
+    return 1;
+}
+
+int LuaRuntime::luaWasActionReleased(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const std::string action = normalizeKey(luaL_checkstring(state, 1));
+    lua_pushboolean(state, runtime && !action.empty() && runtime->actionState(action, 2));
+    return 1;
+}
+
 int LuaRuntime::luaGetMousePosition(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
     lua_pushnumber(state, runtime ? runtime->mouseX_ : 0.0f);
@@ -262,6 +339,18 @@ bool LuaRuntime::initialize() {
     luaL_requiref(state_, LUA_MATHLIBNAME, luaopen_math, 1);
     lua_pop(state_, 1);
 
+    // Default gameplay actions can be queried by scripts and rebound per entity.
+    actionBindings_ = {
+        {"moveforward", {"key:w"}},
+        {"movebackward", {"key:s"}},
+        {"moveleft", {"key:a"}},
+        {"moveright", {"key:d"}},
+        {"jump", {"key:space"}},
+        {"interact", {"key:e"}},
+        {"sprint", {"key:leftshift"}},
+        {"attack", {"mouse:left"}}
+    };
+
     // Input exists for every runtime, including standalone script tests.
     lua_newtable(state_);
     lua_pushlightuserdata(state_, this);
@@ -285,6 +374,21 @@ bool LuaRuntime::initialize() {
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaGetMousePosition, 1);
     lua_setfield(state_, -2, "get_mouse_position");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaBindAction, 1);
+    lua_setfield(state_, -2, "bind_action");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaClearAction, 1);
+    lua_setfield(state_, -2, "clear_action");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaIsActionDown, 1);
+    lua_setfield(state_, -2, "is_action_down");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasActionPressed, 1);
+    lua_setfield(state_, -2, "was_action_pressed");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaWasActionReleased, 1);
+    lua_setfield(state_, -2, "was_action_released");
     lua_setglobal(state_, "input");
 
     // Remove base-library entry points that could load arbitrary files or code.

@@ -1,7 +1,9 @@
 #pragma once
 #include "aige/core/Types.hpp"
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 struct lua_State;
 
@@ -45,6 +47,12 @@ private:
     static int luaWasMouseButtonPressed(lua_State* state);
     static int luaWasMouseButtonReleased(lua_State* state);
     static int luaGetMousePosition(lua_State* state);
+    static int luaBindAction(lua_State* state);
+    static int luaClearAction(lua_State* state);
+    static int luaIsActionDown(lua_State* state);
+    static int luaWasActionPressed(lua_State* state);
+    static int luaWasActionReleased(lua_State* state);
+    bool actionState(const std::string& action, int state) const;
     bool reportLuaError(const char* fallbackMessage);
 
     lua_State* state_{nullptr};
@@ -57,6 +65,7 @@ private:
     std::unordered_set<std::string> pressedMouseButtons_;
     std::unordered_set<std::string> justPressedMouseButtons_;
     std::unordered_set<std::string> justReleasedMouseButtons_;
+    std::unordered_map<std::string, std::vector<std::string>> actionBindings_;
     float mouseX_{0.0f};
     float mouseY_{0.0f};
 };
