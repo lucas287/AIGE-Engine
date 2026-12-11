@@ -342,6 +342,8 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
     assetsRefreshRequested_ = true;
     scene = std::move(projectScene);
     physicsWorld_.clear();
+    scriptSystem_.stop();
+    playModeEnabled_ = false;
     physicsSimulationEnabled_ = false;
     currentScenePath_ = scenePath;
     sceneDirty_ = false;
@@ -384,6 +386,8 @@ bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
 
     currentScenePath_ = path;
     physicsWorld_.clear();
+    scriptSystem_.stop();
+    playModeEnabled_ = false;
     physicsSimulationEnabled_ = false;
     sceneDirty_ = false;
     selectedEntity_ = InvalidEntity;
