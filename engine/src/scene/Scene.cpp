@@ -29,6 +29,17 @@ bool validMeshAssetPath(const std::string& value) {
     return true;
 }
 
+bool validScriptAssetPath(const std::string& value) {
+    if (value.empty()) return false;
+    const std::filesystem::path path(value);
+    if (path.is_absolute() || path.has_root_name() || path.has_root_directory() ||
+        path.extension() != ".lua") return false;
+    for (const auto& part : path) {
+        if (part == ".." || part == ".") return false;
+    }
+    return true;
+}
+
 bool validMaterialTexturePath(const std::string& value) {
     if (value.empty()) return true;
     const std::filesystem::path path(value);
@@ -106,6 +117,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const PhysicsComponent* sourcePhysics = physics(source);
     const bool hasPhysicsCopy = sourcePhysics != nullptr;
     const PhysicsComponent physicsCopy = sourcePhysics ? *sourcePhysics : PhysicsComponent{};
+    const ScriptComponent* sourceScript = script(source);
+    const bool hasScriptCopy = sourceScript != nullptr;
+    const ScriptComponent scriptCopy = sourceScript ? *sourceScript : ScriptComponent{};
 
     const EntityId duplicate = createEntity(newName);
     if (duplicate == InvalidEntity) return InvalidEntity;
@@ -128,6 +142,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
+    if (hasScriptCopy && !setScript(duplicate, scriptCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
     return duplicate;
 }
 
@@ -139,6 +157,7 @@ bool Scene::destroyEntity(EntityId id) {
     meshes_.erase(id);
     materials_.erase(id);
     physics_.erase(id);
+    scripts_.erase(id);
     return true;
 }
 
@@ -171,7 +190,9 @@ SceneSnapshot Scene::createSnapshot() const {
                                          entityMaterial ? *entityMaterial : MaterialComponent{},
                                          entityMaterial != nullptr,
                                          physics(id) ? *physics(id) : PhysicsComponent{},
-                                         physics(id) != nullptr});
+                                         physics(id) != nullptr,
+                                         script(id) ? *script(id) : ScriptComponent{},
+                                         script(id) != nullptr});
         }
     }
     return snapshot;
@@ -190,6 +211,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             !validMeshAssetPath(entity.meshAsset) ||
             (entity.hasMaterial && !validMaterial(entity.material)) ||
             (entity.hasPhysics && !validPhysics(entity.physics)) ||
+            (entity.hasScript && !validScriptAssetPath(entity.script.assetPath)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -202,6 +224,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.materials_.emplace(entity.id, entity.material);
         if (entity.hasPhysics)
             restored.physics_.emplace(entity.id, entity.physics);
+        if (entity.hasScript)
+            restored.scripts_.emplace(entity.id, entity.script);
     }
 
     *this = std::move(restored);
@@ -272,6 +296,23 @@ bool Scene::removePhysics(EntityId id) {
     return true;
 }
 
+const ScriptComponent* Scene::script(EntityId id) const {
+    const auto it = scripts_.find(id);
+    return it == scripts_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setScript(EntityId id, const ScriptComponent& value) {
+    if (!exists(id) || !validScriptAssetPath(value.assetPath)) return false;
+    scripts_[id] = value;
+    return true;
+}
+
+bool Scene::removeScript(EntityId id) {
+    if (!exists(id)) return false;
+    scripts_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -288,8 +329,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 5 adds an optional texture path to material data.
-        file << "AIGE_SCENE 6\n";
+        // Version 7 adds an optional Lua script component.
+        file << "AIGE_SCENE 7\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -325,6 +366,17 @@ bool Scene::saveToFile(const std::string& path) const {
                      << ' ' << body.mass << ' ' << body.restitution
                      << ' ' << body.velocity.x << ' ' << body.velocity.y << ' ' << body.velocity.z
                      << ' ' << (body.useGravity ? 1 : 0) << ' ' << (body.isStatic ? 1 : 0);
+            } else {
+                file << " 0";
+            }
+            if (const ScriptComponent* scriptValue = script(id)) {
+                if (!validScriptAssetPath(scriptValue->assetPath)) {
+                    file.close();
+                    std::filesystem::remove(temporaryPath, error);
+                    return false;
+                }
+                file << ' ' << 1 << ' ' << std::quoted(scriptValue->assetPath)
+                     << ' ' << (scriptValue->enabled ? 1 : 0);
             } else {
                 file << " 0";
             }
@@ -375,7 +427,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6)) {
+        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7)) {
         return false;
     }
 
@@ -404,6 +456,9 @@ bool Scene::loadFromFile(const std::string& path) {
         int hasPhysics = 0;
         int useGravity = 1;
         int isStatic = 0;
+        ScriptComponent scriptValue{};
+        int hasScript = 0;
+        int scriptEnabled = 1;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -438,10 +493,18 @@ bool Scene::loadFromFile(const std::string& path) {
             physicsValue.body.useGravity = useGravity != 0;
             physicsValue.body.isStatic = isStatic != 0;
         }
+        if (version >= 7) {
+            if (!(file >> hasScript) || (hasScript != 0 && hasScript != 1)) return false;
+            if (hasScript == 1 &&
+                !(file >> std::quoted(scriptValue.assetPath) >> scriptEnabled)) return false;
+            if (scriptEnabled != 0 && scriptEnabled != 1) return false;
+            scriptValue.enabled = scriptEnabled != 0;
+        }
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
             (hasMaterial == 1 && !validMaterial(materialValue)) ||
+            (hasScript == 1 && !validScriptAssetPath(scriptValue.assetPath)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -453,6 +516,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset});
         if (hasMaterial == 1) loaded.materials_.emplace(id, materialValue);
         if (hasPhysics == 1 && !loaded.setPhysics(id, physicsValue)) return false;
+        if (hasScript == 1 && !loaded.setScript(id, scriptValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
