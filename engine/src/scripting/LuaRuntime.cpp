@@ -1,6 +1,7 @@
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/core/Log.hpp"
 #include "aige/scene/Scene.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cctype>
 #include <lua.hpp>
