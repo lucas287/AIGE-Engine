@@ -1,0 +1,44 @@
+"""Provider adapters for AIGE plan generation."""
+import json
+import os
+import httpx
+
+ACTION_SCHEMA = {
+ "type":"object","additionalProperties":False,
+ "properties":{"actions":{"type":"array","minItems":1,"maxItems":100,"items":{
+  "type":"object","additionalProperties":False,
+  "properties":{
+   "type":{"type":"string","enum":["create_scene","create_entity","set_transform","attach_lua_script"]},
+   "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},
+   "position":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
+   "rotation":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
+   "scale":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},
+   "script_path":{"type":["string","null"]}},
+  "required":["type","name","entity_id","position","rotation","scale","script_path"]}}},
+ "required":["actions"]}
+
+class ProviderError(RuntimeError):
+    pass
+
+def generate_actions(instruction: str, project_context: list[dict], provider: str = "mock") -> list[dict]:
+    if provider == "mock":
+        return [{"type":"create_scene","name":"Cena_Inicial"},{"type":"create_entity","name":"Player"}]
+    if provider != "openai":
+        raise ProviderError("Provider not supported")
+    key=os.getenv("OPENAI_API_KEY","").strip()
+    if not key:
+        raise ProviderError("OPENAI_API_KEY is not configured on the orchestrator")
+    payload={
+      "model":os.getenv("OPENAI_MODEL","gpt-4.1-mini"),
+      "messages":[
+       {"role":"system","content":"You are AIGE's game-plan generator. Convert the user's game request and project context into a small safe sequence of editor actions. Use only allowed action types. Do not invent entity IDs; use create_entity for new objects. Never request shell commands, deletion, dependency installation, or publishing. Return only structured JSON."},
+       {"role":"user","content":json.dumps({"instruction":instruction,"project_context":project_context},ensure_ascii=False)}],
+      "response_format":{"type":"json_schema","json_schema":{"name":"aige_action_plan","strict":True,"schema":ACTION_SCHEMA}},
+      "temperature":0.2}
+    try:
+        response=httpx.post("https://api.openai.com/v1/chat/completions",
+          headers={"Authorization":f"Bearer {key}","Content-Type":"application/json"},json=payload,timeout=45.0)
+        response.raise_for_status()
+        return json.loads(response.json()["choices"][0]["message"]["content"])["actions"]
+    except (httpx.HTTPError,KeyError,IndexError,TypeError,ValueError) as exc:
+        raise ProviderError(f"AI provider request failed: {exc.__class__.__name__}") from exc

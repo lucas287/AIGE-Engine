@@ -75,3 +75,33 @@ def test_plan_rejects_path_traversal_and_unknown_fields(tmp_path, monkeypatch):
         {"type": "create_entity", "name": "Player", "shell": "rm -rf /"}
     ]})
     assert extra.status_code == 422
+
+
+def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
+    workspace=tmp_path/"workspace"
+    project=workspace/"demo"
+    project.mkdir(parents=True)
+    (project/"starter.scene").write_text("scene context",encoding="utf-8")
+    monkeypatch.setattr(main,"WORKSPACE",workspace)
+    monkeypatch.setattr(main,"TASKS",tmp_path/"tasks")
+    monkeypatch.setattr(main,"AUDIT",tmp_path/"audit.jsonl")
+    task_id=client.post("/api/tasks",json={"project":"demo","instruction":"Crie um jogo de aventura"}).json()["task_id"]
+    response=client.post(f"/api/tasks/{task_id}/generate-plan",json={"provider":"mock"})
+    assert response.status_code==200
+    body=response.json()
+    assert body["provider"]=="mock" and body["status"]=="planned"
+    assert [a["type"] for a in body["plan"]]==["create_scene","create_entity"]
+    assert "not been executed" in body["note"]
+
+
+def test_generate_plan_openai_requires_api_key(tmp_path, monkeypatch):
+    workspace=tmp_path/"workspace"
+    (workspace/"demo").mkdir(parents=True)
+    monkeypatch.setattr(main,"WORKSPACE",workspace)
+    monkeypatch.setattr(main,"TASKS",tmp_path/"tasks")
+    monkeypatch.setattr(main,"AUDIT",tmp_path/"audit.jsonl")
+    monkeypatch.delenv("OPENAI_API_KEY",raising=False)
+    task_id=client.post("/api/tasks",json={"project":"demo","instruction":"Crie um jogo"}).json()["task_id"]
+    response=client.post(f"/api/tasks/{task_id}/generate-plan",json={"provider":"openai"})
+    assert response.status_code==503
+    assert "OPENAI_API_KEY" in response.json()["detail"]

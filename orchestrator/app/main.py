@@ -9,6 +9,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
+from .providers import ProviderError, generate_actions
+
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
@@ -32,7 +34,10 @@ class PlannedAction(BaseModel):
 
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
-    provider: Literal["mock", "openai", "anthropic", "other"] = "mock"
+    provider: Literal["mock", "openai"] = "mock"
+
+class GeneratePlanRequest(BaseModel):
+    provider: Literal["mock", "openai"] = "mock"
 
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -147,6 +152,70 @@ def propose_plan(task_id: str, request: PlanRequest):
     TASKS.mkdir(parents=True, exist_ok=True)
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({"event": "plan_proposed", "task_id": task_id, "action_count": len(validated), "provider": request.provider})
+    return task
+
+
+@app.post("/api/tasks/{task_id}/generate-plan")
+def generate_plan(task_id: str, request: GeneratePlanRequest):
+    task = read_task(task_id)
+    root = project_path(task["project"])
+    context = []
+    total_bytes = 0
+    for current, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+        for name in sorted(names):
+            candidate = Path(current) / name
+            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
+                continue
+            try:
+                resolved = candidate.resolve(strict=True)
+                if root not in resolved.parents or not resolved.is_file():
+                    continue
+                size = resolved.stat().st_size
+                if size > 16384 or total_bytes + size > 65536:
+                    continue
+                content = resolved.read_text(encoding="utf-8")
+            except (OSError, UnicodeError, ValueError):
+                continue
+            context.append({"path":candidate.relative_to(root).as_posix(),"content":content})
+            total_bytes += size
+            if len(context) >= 30:
+                break
+        if len(context) >= 30:
+            break
+    try:
+        proposed = generate_actions(task["instruction"], context, request.provider)
+        validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
+        if not 1 <= len(validated) <= 100:
+            raise ValueError("The provider returned an invalid action count")
+        for item in validated:
+            action = PlannedAction.model_validate(item)
+            if action.type in {"create_scene","create_entity"} and not action.name:
+                raise ValueError(f"{action.type} requires name")
+            if action.type == "set_transform":
+                if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
+                    raise ValueError("set_transform requires entity_id and a transform")
+                for vector in (action.position,action.rotation,action.scale):
+                    if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
+                        raise ValueError("Transform vectors must contain 3 bounded numbers")
+            if action.type == "attach_lua_script":
+                if not action.entity_id or not action.script_path:
+                    raise ValueError("attach_lua_script requires entity_id and script_path")
+                script=Path(action.script_path)
+                if script.is_absolute() or ".." in script.parts or script.suffix.lower()!=".lua":
+                    raise ValueError("Script path must be a relative .lua path inside the project")
+    except ProviderError as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=502,detail=f"Provider returned an invalid plan: {exc}") from exc
+    task["plan"]=validated
+    task["provider"]=request.provider
+    task["status"]="planned"
+    task["updated_at"]=datetime.now(timezone.utc).isoformat()
+    task["note"]="AI-generated proposal validated and saved. Actions have not been executed."
+    TASKS.mkdir(parents=True,exist_ok=True)
+    task_path(task_id).write_text(json.dumps(task,ensure_ascii=False,indent=2),encoding="utf-8")
+    audit({"event":"plan_generated","task_id":task_id,"action_count":len(validated),"provider":request.provider})
     return task
 
 @app.get("/api/policy")
