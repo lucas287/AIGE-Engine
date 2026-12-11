@@ -141,5 +141,25 @@ def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeyp
     assert approved.status_code == 200
     body = approved.json()
     assert body["status"] == "approved"
-    assert "NOT been executed" in body["note"]
+    assert "local editor bridge" in body["note"]
+    handoff = workspace / "demo" / ".aige" / "ai" / "approved.plan"
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    assert lines == ["AIGE_APPROVED_PLAN_V1", task_id, "1", "CREATE_ENTITY\tPlayer"]
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
+
+
+def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Mover o jogador"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "set_transform", "entity_id": "1", "position": [1, 2, 3]
+    }]})
+    response = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert response.status_code == 422
+    assert not (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()

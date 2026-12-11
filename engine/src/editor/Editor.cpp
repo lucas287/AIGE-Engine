@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <utility>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL.h>
@@ -1641,10 +1643,128 @@ void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
     }
 }
 
+void Editor::processApprovedAiPlan(Scene& scene) {
+    if (!hasProject_ || playModeEnabled_) return;
+
+    const std::filesystem::path planPath =
+        currentProject_.rootPath() / ".aige" / "ai" / "approved.plan";
+    std::error_code filesystemError;
+    if (!std::filesystem::is_regular_file(planPath, filesystemError) || filesystemError) return;
+
+    const auto fileSize = std::filesystem::file_size(planPath, filesystemError);
+    if (filesystemError || fileSize == 0 || fileSize > 32 * 1024) {
+        statusMessage_ = "Plano da IA recusado: arquivo invalido ou grande demais.";
+        std::filesystem::remove(planPath, filesystemError);
+        return;
+    }
+
+    std::ifstream file(planPath, std::ios::binary);
+    if (!file) return;
+    const std::string contents((std::istreambuf_iterator<char>(file)),
+                               std::istreambuf_iterator<char>());
+    file.close();
+
+    std::filesystem::path processingPath = planPath;
+    processingPath += ".processing";
+    std::filesystem::remove(processingPath, filesystemError);
+    filesystemError.clear();
+    std::filesystem::rename(planPath, processingPath, filesystemError);
+    if (filesystemError) return;
+
+    const auto rejectPlan = [&](const std::string& reason) {
+        std::filesystem::path rejectedPath = planPath;
+        rejectedPath += ".rejected";
+        std::error_code ignored;
+        std::filesystem::remove(rejectedPath, ignored);
+        std::filesystem::rename(processingPath, rejectedPath, ignored);
+        statusMessage_ = "Plano da IA recusado: " + reason;
+    };
+
+    std::istringstream input(contents);
+    std::string header;
+    std::string taskId;
+    std::string countLine;
+    if (!std::getline(input, header) || header != "AIGE_APPROVED_PLAN_V1" ||
+        !std::getline(input, taskId) || taskId.size() != 37 ||
+        taskId.rfind("task-", 0) != 0 ||
+        !std::all_of(taskId.begin() + 5, taskId.end(), [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+        }) || !std::getline(input, countLine)) {
+        rejectPlan("cabecalho ou identificador incorreto.");
+        return;
+    }
+
+    std::size_t actionCount = 0;
+    try {
+        std::size_t parsed = 0;
+        actionCount = std::stoul(countLine, &parsed);
+        if (parsed != countLine.size() || actionCount == 0 || actionCount > 100) {
+            rejectPlan("quantidade de acoes invalida.");
+            return;
+        }
+    } catch (...) {
+        rejectPlan("quantidade de acoes invalida.");
+        return;
+    }
+
+    std::vector<std::string> entityNames;
+    entityNames.reserve(actionCount);
+    std::string line;
+    while (std::getline(input, line)) {
+        constexpr const char* prefix = "CREATE_ENTITY\t";
+        constexpr std::size_t prefixLength = 14;
+        if (line.rfind(prefix, 0) != 0) {
+            rejectPlan("acao desconhecida no arquivo.");
+            return;
+        }
+        const std::string name = line.substr(prefixLength);
+        if (name.empty() || name.size() > 80 ||
+            std::any_of(name.begin(), name.end(), [](unsigned char ch) {
+                return ch < 32 || ch == 127;
+            })) {
+            rejectPlan("nome de objeto invalido.");
+            return;
+        }
+        entityNames.push_back(name);
+        if (entityNames.size() > actionCount) {
+            rejectPlan("mais acoes que o declarado.");
+            return;
+        }
+    }
+    if (entityNames.size() != actionCount) {
+        rejectPlan("quantidade de acoes nao corresponde ao arquivo.");
+        return;
+    }
+
+    pushUndo(scene);
+    EntityId lastCreated = InvalidEntity;
+    for (const std::string& name : entityNames) {
+        lastCreated = scene.createEntity(name);
+        if (lastCreated == InvalidEntity) {
+            rejectPlan("nao foi possivel criar todos os objetos.");
+            return;
+        }
+    }
+    selectedEntity_ = lastCreated;
+    sceneDirty_ = true;
+    statusMessage_ = "IA aplicou " + std::to_string(entityNames.size()) +
+        " objeto(s) aprovados na cena. Tarefa: " + taskId;
+    std::filesystem::remove(processingPath, filesystemError);
+
+    const std::filesystem::path resultPath =
+        currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt";
+    std::ofstream result(resultPath, std::ios::trunc);
+    if (result) {
+        result << "AIGE_RESULT_V1\n" << taskId << "\napplied\n"
+               << entityNames.size() << "\n";
+    }
+}
+
 void Editor::render(Scene& scene) {
     if (!initialized_) return;
 
     drawMenuBar(scene);
+    processApprovedAiPlan(scene);
 
     ImGuiIO& io = ImGui::GetIO();
     if (!io.WantTextInput && !io.WantCaptureKeyboard && hasProject_ &&

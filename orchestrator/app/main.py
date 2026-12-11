@@ -234,17 +234,61 @@ def policy():
 
 @app.post("/api/tasks/{task_id}/approve")
 def approve_plan(task_id: str, request: ApprovalRequest):
-    """Record explicit human approval; this endpoint never executes editor actions."""
+    """Approve a bounded editor plan and publish a one-shot local handoff file."""
     if request.confirm is not True:
         raise HTTPException(status_code=400, detail="Explicit confirmation is required")
     task = read_task(task_id)
     if task.get("status") != "planned" or not task.get("plan"):
         raise HTTPException(status_code=409, detail="Only a non-empty planned task can be approved")
+
+    # The first editor bridge deliberately supports entity creation only.
+    # Scene labels are planning metadata; transforms/scripts wait for later bridge versions.
+    editor_actions = []
+    for action in task["plan"]:
+        action_type = action.get("type")
+        if action_type == "create_scene":
+            continue
+        if action_type != "create_entity":
+            raise HTTPException(
+                status_code=422,
+                detail=f"Editor bridge does not support action type: {action_type}",
+            )
+        name = action.get("name", "")
+        if (not isinstance(name, str) or not name or len(name) > 80 or
+                any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+            raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
+        editor_actions.append(name)
+
+    if not editor_actions:
+        raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
+
+    root = project_path(task["project"])
+    ai_dir = root / ".aige" / "ai"
+    ai_dir.mkdir(parents=True, exist_ok=True)
+    resolved_ai_dir = ai_dir.resolve()
+    if root not in resolved_ai_dir.parents:
+        raise HTTPException(status_code=400, detail="AI handoff directory escapes the project")
+    plan_file = resolved_ai_dir / "approved.plan"
+    if plan_file.exists():
+        raise HTTPException(status_code=409, detail="An approved plan is already waiting for the editor")
+
+    lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
+    lines.extend(f"CREATE_ENTITY\t{name}" for name in editor_actions)
+    payload = "\n".join(lines) + "\n"
+    temporary_file = resolved_ai_dir / f"{task_id}.tmp"
+    try:
+        temporary_file.write_text(payload, encoding="utf-8")
+        os.replace(temporary_file, plan_file)
+    except OSError as exc:
+        temporary_file.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Could not publish approved plan to the project") from exc
+
     now = datetime.now(timezone.utc).isoformat()
     task["status"] = "approved"
     task["approved_at"] = now
     task["updated_at"] = now
-    task["note"] = "Human approval recorded. The editor actions have NOT been executed."
+    task["editor_action_count"] = len(editor_actions)
+    task["note"] = "Human-approved plan published to the local editor bridge. Waiting for AIGE to apply it."
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
-    audit({"event": "plan_approved", "task_id": task_id, "action_count": len(task["plan"])})
+    audit({"event": "plan_approved", "task_id": task_id, "action_count": len(editor_actions)})
     return task
