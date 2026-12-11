@@ -108,6 +108,17 @@ int main() {
     check(scene.duplicateEntity(player, "   ") == aige::InvalidEntity,
           "reject duplicate with invalid name");
 
+    aige::PhysicsComponent playerPhysics;
+    playerPhysics.collider.halfExtents = {0.6f, 1.0f, 0.4f};
+    playerPhysics.body.mass = 3.5f;
+    playerPhysics.body.restitution = 0.35f;
+    playerPhysics.body.velocity = {1.0f, 2.0f, 3.0f};
+    playerPhysics.body.useGravity = false;
+    check(scene.setPhysics(player, playerPhysics), "assign valid physics component");
+    aige::PhysicsComponent invalidPhysics = playerPhysics;
+    invalidPhysics.collider.halfExtents.x = -1.0f;
+    check(!scene.setPhysics(player, invalidPhysics), "reject invalid physics collider dimensions");
+
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
@@ -122,13 +133,16 @@ int main() {
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
           near(scene.material(player)->metallic, 0.7f) &&
           scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
+    check(scene.physics(player) && near(scene.physics(player)->body.mass, 3.5f) &&
+          !scene.physics(player)->body.useGravity,
+          "snapshot restores physics component");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
-    check(loaded.loadFromFile(sceneFile.string()), "load saved version 5 scene");
+    check(loaded.loadFromFile(sceneFile.string()), "load saved scene with physics data");
     check(loaded.exists(player), "version 3 load preserves entity ID");
     check(loaded.name(player) && loaded.name(player)->value == "Hero", "version 3 load preserves entity name");
     const auto* loadedTransform = loaded.transform(player);
@@ -144,6 +158,13 @@ int main() {
     check(loaded.material(player) && near(loaded.material(player)->baseColor.r, 0.2f) &&
           near(loaded.material(player)->roughness, 0.25f) && near(loaded.material(player)->metallic, 0.7f),
           "version 4 load preserves material properties");
+
+    check(loaded.physics(player) && near(loaded.physics(player)->body.mass, 3.5f) &&
+          near(loaded.physics(player)->body.restitution, 0.35f) &&
+          near(loaded.physics(player)->collider.halfExtents.x, 0.6f) &&
+          !loaded.physics(player)->body.useGravity &&
+          near(loaded.physics(player)->body.velocity.y, 2.0f),
+          "scene file roundtrip preserves rigid-body and collider settings");
 
     const auto nextEntity = loaded.createEntity("After Load");
     check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
