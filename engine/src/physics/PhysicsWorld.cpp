@@ -135,73 +135,80 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
         float minX;
         float maxX;
     };
-    std::vector<SweepProxy> proxies;
-    proxies.reserve(ids.size());
-    for (EntityId id : ids) {
-        const TransformComponent* transform = scene.transform(id);
-        if (!transform) continue;
-        const BodyEntry& entry = bodies_.at(id);
-        const float extentX = entry.collider.halfExtents.x *
-                              std::abs(transform->value.scale.x);
-        proxies.push_back({id,
-            transform->value.position.x - extentX,
-            transform->value.position.x + extentX});
-    }
-    std::stable_sort(proxies.begin(), proxies.end(),
-        [](const SweepProxy& a, const SweepProxy& b) {
-            if (a.minX != b.minX) return a.minX < b.minX;
-            return a.id < b.id;
-        });
 
-    // Sweep along X to avoid testing pairs whose intervals cannot overlap.
-    // Full three-axis AABB overlap is still checked before resolving contact.
-    for (std::size_t i = 0; i < proxies.size(); ++i) {
-        for (std::size_t j = i + 1; j < proxies.size(); ++j) {
-            if (proxies[j].minX >= proxies[i].maxX) break;
-            ++stats_.broadphaseCandidates;
-            BodyEntry& a = bodies_.at(proxies[i].id);
-            BodyEntry& b = bodies_.at(proxies[j].id);
-            const float invA = inverseMass(a.body);
-            const float invB = inverseMass(b.body);
-            const float invTotal = invA + invB;
-            if (invTotal <= 0.0f) continue;
+    // Rebuild the sweep list between solver passes. Positional correction in
+    // one pass can create or remove X-axis candidates for the next pass.
+    constexpr int solverIterations = 8;
+    for (int iteration = 0; iteration < solverIterations; ++iteration) {
+        std::vector<SweepProxy> proxies;
+        proxies.reserve(ids.size());
+        for (EntityId id : ids) {
+            const TransformComponent* transform = scene.transform(id);
+            if (!transform) continue;
+            const BodyEntry& entry = bodies_.at(id);
+            const float extentX = entry.collider.halfExtents.x *
+                                  std::abs(transform->value.scale.x);
+            proxies.push_back({id,
+                transform->value.position.x - extentX,
+                transform->value.position.x + extentX});
+        }
+        std::stable_sort(proxies.begin(), proxies.end(),
+            [](const SweepProxy& a, const SweepProxy& b) {
+                if (a.minX != b.minX) return a.minX < b.minX;
+                return a.id < b.id;
+            });
 
-            ++stats_.narrowphaseTests;
-            TransformComponent* ta = scene.transform(proxies[i].id);
-            TransformComponent* tb = scene.transform(proxies[j].id);
-            if (!ta || !tb) continue;
+        // Sweep along X, then validate overlap on all three axes.
+        for (std::size_t i = 0; i < proxies.size(); ++i) {
+            for (std::size_t j = i + 1; j < proxies.size(); ++j) {
+                if (proxies[j].minX >= proxies[i].maxX) break;
+                ++stats_.broadphaseCandidates;
+                BodyEntry& a = bodies_.at(proxies[i].id);
+                BodyEntry& b = bodies_.at(proxies[j].id);
+                const float invA = inverseMass(a.body);
+                const float invB = inverseMass(b.body);
+                const float invTotal = invA + invB;
+                if (invTotal <= 0.0f) continue;
 
-            const glm::vec3 scaleA = glm::abs(ta->value.scale);
-            const glm::vec3 scaleB = glm::abs(tb->value.scale);
-            const glm::vec3 extentA = a.collider.halfExtents * scaleA;
-            const glm::vec3 extentB = b.collider.halfExtents * scaleB;
-            const glm::vec3 delta = tb->value.position - ta->value.position;
-            const glm::vec3 overlap = extentA + extentB - glm::abs(delta);
-            if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) continue;
+                ++stats_.narrowphaseTests;
+                TransformComponent* ta = scene.transform(proxies[i].id);
+                TransformComponent* tb = scene.transform(proxies[j].id);
+                if (!ta || !tb) continue;
 
-            ++stats_.contactsResolved;
-            int axis = 0;
-            if (overlap.y < overlap.x) axis = 1;
-            if (overlap.z < overlap[axis]) axis = 2;
-            const float direction = delta[axis] >= 0.0f ? 1.0f : -1.0f;
-            const float penetration = overlap[axis];
-            const glm::vec3 normal(
-                axis == 0 ? direction : 0.0f,
-                axis == 1 ? direction : 0.0f,
-                axis == 2 ? direction : 0.0f);
+                const glm::vec3 scaleA = glm::abs(ta->value.scale);
+                const glm::vec3 scaleB = glm::abs(tb->value.scale);
+                const glm::vec3 extentA = a.collider.halfExtents * scaleA;
+                const glm::vec3 extentB = b.collider.halfExtents * scaleB;
+                const glm::vec3 delta = tb->value.position - ta->value.position;
+                const glm::vec3 overlap = extentA + extentB - glm::abs(delta);
+                if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) continue;
 
-            ta->value.position[axis] -= normal[axis] * penetration * (invA / invTotal);
-            tb->value.position[axis] += normal[axis] * penetration * (invB / invTotal);
+                ++stats_.contactsResolved;
+                int axis = 0;
+                if (overlap.y < overlap.x) axis = 1;
+                if (overlap.z < overlap[axis]) axis = 2;
+                const float direction = delta[axis] >= 0.0f ? 1.0f : -1.0f;
+                const float penetration = overlap[axis];
+                const glm::vec3 normal(
+                    axis == 0 ? direction : 0.0f,
+                    axis == 1 ? direction : 0.0f,
+                    axis == 2 ? direction : 0.0f);
 
-            const float relativeNormalVelocity =
-                glm::dot(b.body.velocity - a.body.velocity, normal);
-            if (relativeNormalVelocity < 0.0f) {
-                const float restitution = std::min(a.body.restitution, b.body.restitution);
-                const float impulseMagnitude =
-                    -(1.0f + restitution) * relativeNormalVelocity / invTotal;
-                const glm::vec3 impulse = impulseMagnitude * normal;
-                a.body.velocity -= impulse * invA;
-                b.body.velocity += impulse * invB;
+                // Positional correction is repeated in subsequent passes so
+                // chains of contacts can settle instead of leaving deep overlap.
+                ta->value.position[axis] -= normal[axis] * penetration * (invA / invTotal);
+                tb->value.position[axis] += normal[axis] * penetration * (invB / invTotal);
+
+                const float relativeNormalVelocity =
+                    glm::dot(b.body.velocity - a.body.velocity, normal);
+                if (relativeNormalVelocity < 0.0f) {
+                    const float restitution = std::min(a.body.restitution, b.body.restitution);
+                    const float impulseMagnitude =
+                        -(1.0f + restitution) * relativeNormalVelocity / invTotal;
+                    const glm::vec3 impulse = impulseMagnitude * normal;
+                    a.body.velocity -= impulse * invA;
+                    b.body.velocity += impulse * invB;
+                }
             }
         }
     }
