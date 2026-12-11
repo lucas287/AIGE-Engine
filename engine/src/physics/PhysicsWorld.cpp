@@ -44,6 +44,11 @@ bool PhysicsWorld::removeBody(EntityId entity) {
     return bodies_.erase(entity) != 0;
 }
 
+void PhysicsWorld::clear() {
+    bodies_.clear();
+    resetAccumulator();
+}
+
 bool PhysicsWorld::hasBody(EntityId entity) const {
     return bodies_.contains(entity);
 }
@@ -56,6 +61,11 @@ RigidBody* PhysicsWorld::rigidBody(EntityId entity) {
 const RigidBody* PhysicsWorld::rigidBody(EntityId entity) const {
     const auto it = bodies_.find(entity);
     return it == bodies_.end() ? nullptr : &it->second.body;
+}
+
+BoxCollider* PhysicsWorld::boxCollider(EntityId entity) {
+    const auto it = bodies_.find(entity);
+    return it == bodies_.end() ? nullptr : &it->second.collider;
 }
 
 const BoxCollider* PhysicsWorld::boxCollider(EntityId entity) const {
