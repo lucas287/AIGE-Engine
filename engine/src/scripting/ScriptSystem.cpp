@@ -53,6 +53,7 @@ ScriptSystem::~ScriptSystem() {
 
 bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory) {
     stop();
+    lastError_.clear();
     if (assetsDirectory.empty()) {
         lastError_ = "Cannot start Lua scripts without an open project's Assets directory.";
         return false;
