@@ -305,7 +305,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             if all(value == "" for value in vectors):
                 raise HTTPException(status_code=422, detail="Transform must change at least one vector")
             editor_actions.append(("SET_TRANSFORM", target, *vectors))
-        elif action_type == "attach_lua_script":
+        elif action_type in {"attach_lua_script", "create_lua_script"}:
             target = action.get("entity_id", "")
             script_path = action.get("script_path", "")
             if (not isinstance(target, str) or not target or len(target) > 80 or
@@ -313,9 +313,16 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Script target must be an entity name")
             script = Path(script_path)
             if (not isinstance(script_path, str) or not script_path or len(script_path) > 240 or
-                    script.is_absolute() or ".." in script.parts or "." in script.parts or script.suffix.lower() != ".lua"):
+                    script.is_absolute() or ".." in script.parts or "." in script.parts or
+                    "\\" in script_path or ":" in script_path or script.suffix.lower() != ".lua"):
                 raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside Assets")
-            editor_actions.append(("ATTACH_LUA_SCRIPT", target, script_path))
+            if action_type == "create_lua_script":
+                content = action.get("script_content")
+                if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 16384 or chr(0) in content:
+                    raise HTTPException(status_code=422, detail="Generated Lua source must be non-empty text up to 16 KB")
+                editor_actions.append(("CREATE_LUA_SCRIPT", target, script_path, content))
+            else:
+                editor_actions.append(("ATTACH_LUA_SCRIPT", target, script_path))
         else:
             raise HTTPException(status_code=422, detail=f"Editor bridge does not support action type: {action_type}")
 
@@ -340,15 +347,49 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if plan_file.exists():
         raise HTTPException(status_code=409, detail="An approved plan is already waiting for the editor")
 
+    generated_files = []
+    for action in editor_actions:
+        if action[0] != "CREATE_LUA_SCRIPT":
+            continue
+        _, _target, script_path, content = action
+        assets_root = (root / "Assets").resolve()
+        if root not in assets_root.parents:
+            raise HTTPException(status_code=400, detail="Assets directory escapes the project")
+        target_path = assets_root.joinpath(*Path(script_path).parts)
+        resolved_parent = target_path.parent.resolve()
+        if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
+            raise HTTPException(status_code=422, detail="Generated script path escapes Assets")
+        final_path = resolved_parent / target_path.name
+        if final_path.exists():
+            raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing script: {script_path}")
+        generated_files.append((final_path, content))
+
     lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
-    lines.extend("\t".join(action) for action in editor_actions)
+    for action in editor_actions:
+        if action[0] == "CREATE_LUA_SCRIPT":
+            _, target, script_path, _content = action
+            lines.append("\t".join(("ATTACH_LUA_SCRIPT", target, script_path)))
+        else:
+            lines.append("\t".join(action))
     payload = "\n".join(lines) + "\n"
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
+    created_temporaries = []
     try:
+        for final_path, content in generated_files:
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+            if final_path.exists():
+                raise HTTPException(status_code=409, detail="Refusing to overwrite an existing Lua script")
+            temp_script = final_path.with_name(final_path.name + f".{task_id}.tmp")
+            temp_script.write_text(content, encoding="utf-8")
+            created_temporaries.append((temp_script, final_path))
         temporary_file.write_text(payload, encoding="utf-8")
+        for temp_script, final_path in created_temporaries:
+            os.replace(temp_script, final_path)
         os.replace(temporary_file, plan_file)
     except OSError as exc:
         temporary_file.unlink(missing_ok=True)
+        for temp_script, _final_path in created_temporaries:
+            temp_script.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Could not publish approved plan to the project") from exc
 
     now = datetime.now(timezone.utc).isoformat()
