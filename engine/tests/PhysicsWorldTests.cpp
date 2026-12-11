@@ -180,6 +180,27 @@ int main() {
     check(rampWorld.removeBody(rampEntity) && !rampWorld.hasBody(rampEntity),
           "remove ramp collider from physics world");
 
+    aige::Scene zRampScene;
+    aige::PhysicsWorld zRampWorld({0.0f, -9.81f, 0.0f});
+    const auto zPlayer = zRampScene.createEntity("Z Ramp Player");
+    const auto zRamp = zRampScene.createEntity("Z Ramp");
+    zRampScene.transform(zPlayer)->value.position = {0.0f, 0.5f, -1.8f};
+    zRampScene.transform(zRamp)->value.position = {0.0f, 0.5f, 0.0f};
+    aige::RampCollider zRampShape;
+    zRampShape.halfExtents = {1.0f, 0.5f, 2.0f};
+    zRampShape.riseAxis = aige::RampAxis::Z;
+    zRampShape.risesTowardPositive = true;
+    check(zRampWorld.addBoxBody(zPlayer, {{0.5f, 0.5f, 0.5f}}, rampPlayerBody) &&
+          zRampWorld.addRampBody(zRamp, zRampShape, rampStaticBody),
+          "register ramp rising along positive Z");
+    check(zRampWorld.isGrounded(zRampScene, zPlayer, 0.08f),
+          "grounded detection supports ramps along Z");
+    check(zRampWorld.moveCharacter(zRampScene, zPlayer, {0.0f, 0.0f, 0.5f}),
+          "move character along Z-oriented ramp");
+    check(zRampScene.transform(zPlayer)->value.position.y > 0.60f &&
+          zRampScene.transform(zPlayer)->value.position.y < 0.70f,
+          "Z-oriented ramp raises the character along its slope");
+
     const auto beforeInvalid = scene.transform(falling)->value.position;
     check(world.step(scene, std::numeric_limits<float>::quiet_NaN()) == 0,
           "ignore non-finite frame delta");

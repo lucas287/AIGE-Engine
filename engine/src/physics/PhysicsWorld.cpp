@@ -142,8 +142,10 @@ bool PhysicsWorld::isGrounded(const Scene& scene, EntityId entity, float toleran
         const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
         const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
         const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
-        if (std::abs(axis) > axisExtent + playerExtent.x + playerExtent.z ||
-            std::abs(cross) >= crossExtent + playerExtent.x + playerExtent.z) continue;
+        const float playerAxisExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.x : playerExtent.z;
+        const float playerCrossExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.z : playerExtent.x;
+        if (std::abs(axis) > axisExtent + playerAxisExtent ||
+            std::abs(cross) >= crossExtent + playerCrossExtent) continue;
         const float clamped = std::clamp(axis, -axisExtent, axisExtent);
         const float progress = ramp.collider.risesTowardPositive
             ? (clamped + axisExtent) / (2.0f * axisExtent)
@@ -282,7 +284,10 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
                 const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
                 const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
-                if (std::abs(axis) > axisExtent || std::abs(cross) > crossExtent) continue;
+                const float playerAxisExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.x : playerExtent.z;
+                const float playerCrossExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.z : playerExtent.x;
+                if (std::abs(axis) > axisExtent + playerAxisExtent ||
+                    std::abs(cross) > crossExtent + playerCrossExtent) continue;
                 const float progress = ramp.collider.risesTowardPositive
                     ? (axis + axisExtent) / (2.0f * axisExtent)
                     : (axisExtent - axis) / (2.0f * axisExtent);
