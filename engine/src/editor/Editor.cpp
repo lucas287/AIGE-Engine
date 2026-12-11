@@ -935,41 +935,51 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::Separator();
     ImGui::Text("Physics");
 
-    bool hasPhysicsBody = physicsWorld_.hasBody(selectedEntity_);
+    bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Corpo fisico", &hasPhysicsBody)) {
         if (hasPhysicsBody) {
-            if (physicsWorld_.addBoxBody(selectedEntity_)) {
-                statusMessage_ = "Corpo fisico AABB adicionado (configuracao temporaria).";
-            } else {
-                statusMessage_ = "Nao foi possivel adicionar o corpo fisico.";
+            PhysicsComponent defaults{};
+            if (scene.setPhysics(selectedEntity_, defaults)) {
+                physicsWorld_.removeBody(selectedEntity_);
+                physicsWorld_.addBoxBody(selectedEntity_);
+                sceneDirty_ = true;
+                statusMessage_ = "Componente fisico adicionado a cena.";
             }
         } else {
+            scene.removePhysics(selectedEntity_);
             physicsWorld_.removeBody(selectedEntity_);
-            statusMessage_ = "Corpo fisico removido.";
+            sceneDirty_ = true;
+            statusMessage_ = "Componente fisico removido da cena.";
         }
     }
 
-    if (hasPhysicsBody) {
-        RigidBody* body = physicsWorld_.rigidBody(selectedEntity_);
-        BoxCollider* collider = physicsWorld_.boxCollider(selectedEntity_);
-        if (body && collider) {
-            ImGui::Checkbox("Estatico", &body->isStatic);
-            ImGui::BeginDisabled(body->isStatic);
-            ImGui::DragFloat("Massa", &body->mass, 0.05f, 0.05f, 10000.0f, "%.2f");
-            ImGui::EndDisabled();
-            body->mass = glm::clamp(body->mass, 0.05f, 10000.0f);
-            ImGui::SliderFloat("Restituicao", &body->restitution, 0.0f, 1.0f, "%.2f");
-            ImGui::Checkbox("Usar gravidade", &body->useGravity);
-            ImGui::DragFloat3("Velocidade", glm::value_ptr(body->velocity), 0.05f, -1000.0f, 1000.0f, "%.2f");
-            ImGui::DragFloat3("Colisor (meias dimensoes)", glm::value_ptr(collider->halfExtents), 0.02f, 0.05f, 1000.0f, "%.2f");
-            collider->halfExtents = glm::clamp(collider->halfExtents, glm::vec3(0.05f), glm::vec3(1000.0f));
+    if (const PhysicsComponent* stored = scene.physics(selectedEntity_)) {
+        PhysicsComponent edited = *stored;
+        bool changed = false;
+        changed |= ImGui::Checkbox("Estatico", &edited.body.isStatic);
+        ImGui::BeginDisabled(edited.body.isStatic);
+        changed |= ImGui::DragFloat("Massa", &edited.body.mass, 0.05f, 0.05f, 10000.0f, "%.2f");
+        ImGui::EndDisabled();
+        edited.body.mass = glm::clamp(edited.body.mass, 0.05f, 10000.0f);
+        changed |= ImGui::SliderFloat("Restituicao", &edited.body.restitution, 0.0f, 1.0f, "%.2f");
+        changed |= ImGui::Checkbox("Usar gravidade", &edited.body.useGravity);
+        changed |= ImGui::DragFloat3("Velocidade", glm::value_ptr(edited.body.velocity), 0.05f, -1000.0f, 1000.0f, "%.2f");
+        changed |= ImGui::DragFloat3("Colisor (meias dimensoes)", glm::value_ptr(edited.collider.halfExtents), 0.02f, 0.05f, 1000.0f, "%.2f");
+        edited.collider.halfExtents = glm::clamp(edited.collider.halfExtents, glm::vec3(0.05f), glm::vec3(1000.0f));
+        if (changed && scene.setPhysics(selectedEntity_, edited)) {
+            sceneDirty_ = true;
+            physicsWorld_.removeBody(selectedEntity_);
+            physicsWorld_.addBoxBody(selectedEntity_,
+                BoxCollider{edited.collider.halfExtents},
+                RigidBody{edited.body.mass, edited.body.restitution, edited.body.velocity,
+                          edited.body.useGravity, edited.body.isStatic});
         }
     }
 
     ImGui::Separator();
     ImGui::Checkbox("Executar simulacao fisica", &physicsSimulationEnabled_);
     ImGui::TextDisabled(physicsSimulationEnabled_ ? "Simulacao em execucao" : "Simulacao pausada");
-    ImGui::TextDisabled("Configuracoes dos corpos ainda temporarias; nao sao salvas na cena.");
+    ImGui::TextDisabled("Componentes fisicos salvos junto com a cena.");
 
     ImGui::Separator();
     ImGui::Text("Material");
@@ -1418,11 +1428,36 @@ void Editor::drawAssetsPanel(Scene& scene) {
 }
 
 void Editor::updatePhysics(Scene& scene, float deltaSeconds) {
+    // The scene is the source of truth; rebuild the lightweight runtime body
+    // records so save/load and undo always restore the same physics settings.
+    for (EntityId id : scene.entities()) {
+        const PhysicsComponent* stored = scene.physics(id);
+        if (!stored) {
+            physicsWorld_.removeBody(id);
+            continue;
+        }
+        physicsWorld_.removeBody(id);
+        physicsWorld_.addBoxBody(id,
+            BoxCollider{stored->collider.halfExtents},
+            RigidBody{stored->body.mass, stored->body.restitution, stored->body.velocity,
+                      stored->body.useGravity, stored->body.isStatic});
+    }
     if (!physicsSimulationEnabled_) {
         physicsWorld_.resetAccumulator();
         return;
     }
-    if (physicsWorld_.step(scene, deltaSeconds) > 0) sceneDirty_ = true;
+    if (physicsWorld_.step(scene, deltaSeconds) > 0) {
+        for (EntityId id : scene.entities()) {
+            if (const RigidBody* body = physicsWorld_.rigidBody(id)) {
+                if (const PhysicsComponent* stored = scene.physics(id)) {
+                    PhysicsComponent updated = *stored;
+                    updated.body.velocity = body->velocity;
+                    scene.setPhysics(id, updated);
+                }
+            }
+        }
+        sceneDirty_ = true;
+    }
 }
 
 void Editor::render(Scene& scene) {
