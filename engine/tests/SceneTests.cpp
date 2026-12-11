@@ -97,11 +97,13 @@ int main() {
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
-    check(scene.entities().size() == 1 && scene.exists(player), "snapshot restores entity set");
+    check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
+          scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
     auto duplicateIdSnapshot = snapshot;
     duplicateIdSnapshot.entities.push_back(duplicateIdSnapshot.entities.front());
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
-    check(scene.exists(player) && scene.entities().size() == 1, "invalid snapshot leaves scene unchanged");
+    check(scene.exists(player) && scene.exists(duplicatedPlayer) &&
+          scene.entities().size() == snapshot.entities.size(), "invalid snapshot leaves scene unchanged");
     check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
           near(scene.material(player)->metallic, 0.7f) &&
