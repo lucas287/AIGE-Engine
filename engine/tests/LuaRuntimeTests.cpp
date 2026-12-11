@@ -126,7 +126,6 @@ int main() {
     check(movementRuntime.callFunction("OnStart"),
           "run the player movement controller startup callback");
 
-    check(movementRuntime.executeString(movementScript), "load reusable player movement controller");
     movementRuntime.setKeyDown("W", true);
     check(movementRuntime.callFunction("OnUpdate", 0.1f),
           "update player movement while a direction is held");
