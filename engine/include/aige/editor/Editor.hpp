@@ -72,6 +72,7 @@ private:
     std::vector<AssetEntry> assetEntries_;
     std::string selectedAssetPath_;
     std::string selectedTexturePath_;
+    std::string selectedScriptPath_;
     MaterialComponent materialClipboard_{};
     bool hasMaterialClipboard_{false};
     bool createProjectPopupRequested_{false};
