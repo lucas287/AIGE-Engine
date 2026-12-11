@@ -146,6 +146,17 @@ if(BUILD_TESTING)
         tests/ImageLoaderTests.cpp
         src/assets/ImageLoader.cpp
     )
+
+    add_executable(aige_lua_runtime_tests
+        tests/LuaRuntimeTests.cpp
+        src/scripting/LuaRuntime.cpp
+        src/core/Log.cpp
+    )
+    target_include_directories(aige_lua_runtime_tests PRIVATE
+        include
+        "${LUA_INCLUDE_DIR}"
+    )
+    target_link_libraries(aige_lua_runtime_tests PRIVATE "${LUA_LIBRARY}")
     target_include_directories(aige_asset_registry_tests PRIVATE include)
     target_include_directories(aige_obj_loader_tests PRIVATE include)
     target_include_directories(aige_image_loader_tests PRIVATE include external/stb)
@@ -163,6 +174,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_obj_loader_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_mesh_picking_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_image_loader_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_lua_runtime_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -172,6 +184,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_obj_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_mesh_picking_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_image_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_lua_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
@@ -182,4 +195,5 @@ if(BUILD_TESTING)
     add_test(NAME aige_obj_loader_tests COMMAND aige_obj_loader_tests)
     add_test(NAME aige_mesh_picking_tests COMMAND aige_mesh_picking_tests)
     add_test(NAME aige_image_loader_tests COMMAND aige_image_loader_tests)
+    add_test(NAME aige_lua_runtime_tests COMMAND aige_lua_runtime_tests)
 endif()
