@@ -5,6 +5,8 @@
 #include "aige/scripting/LuaRuntime.hpp"
 #include "aige/editor/Editor.hpp"
 #include "aige/core/Log.hpp"
+#include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 int main() {
     // Inicializa a janela
@@ -27,8 +29,28 @@ int main() {
 
     const auto cameraEntity = scene.createEntity("Main Camera");
     const auto cubeEntity = scene.createEntity("First Entity");
+    if (cameraEntity != aige::InvalidEntity) {
+        if (auto* transform = scene.transform(cameraEntity)) {
+            transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
+            transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+        }
+        aige::CameraComponent camera{};
+        camera.primary = true;
+        scene.setCamera(cameraEntity, camera);
+    }
 
-    (void)cameraEntity;
+    const auto lightEntity = scene.createEntity("Directional Light");
+    if (lightEntity != aige::InvalidEntity) {
+        if (auto* transform = scene.transform(lightEntity)) {
+            transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
+                                                       glm::radians(32.0f), 0.0f);
+        }
+        aige::DirectionalLightComponent light{};
+        light.color = glm::vec3(1.0f, 0.95f, 0.86f);
+        light.intensity = 1.25f;
+        scene.setDirectionalLight(lightEntity, light);
+    }
+
     (void)cubeEntity;
 
     // Inicializa Lua
