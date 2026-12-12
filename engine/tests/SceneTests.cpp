@@ -125,6 +125,23 @@ int main() {
     check(scene.duplicateEntity(player, "   ") == aige::InvalidEntity,
           "reject duplicate with invalid name");
 
+    aige::CameraComponent cameraSettings;
+    cameraSettings.verticalFovDegrees = 75.0f;
+    cameraSettings.nearPlane = 0.2f;
+    cameraSettings.farPlane = 500.0f;
+    cameraSettings.primary = true;
+    check(scene.setCamera(player, cameraSettings), "assign valid camera component");
+    aige::CameraComponent invalidCamera = cameraSettings;
+    invalidCamera.farPlane = invalidCamera.nearPlane;
+    check(!scene.setCamera(player, invalidCamera), "reject invalid camera clipping planes");
+    aige::DirectionalLightComponent sun;
+    sun.color = {1.0f, 0.9f, 0.7f};
+    sun.intensity = 2.5f;
+    check(scene.setDirectionalLight(player, sun), "assign valid directional light component");
+    aige::DirectionalLightComponent invalidLight = sun;
+    invalidLight.intensity = 101.0f;
+    check(!scene.setDirectionalLight(player, invalidLight), "reject excessive directional light intensity");
+
     aige::PhysicsComponent playerPhysics;
     playerPhysics.collider.halfExtents = {0.6f, 1.0f, 0.4f};
     playerPhysics.body.mass = 3.5f;
@@ -165,6 +182,10 @@ int main() {
     check(scene.script(player) && scene.script(player)->assetPath == "Scripts/player.lua" &&
           !scene.script(player)->enabled,
           "snapshot restores Lua script component");
+    check(scene.camera(player) && near(scene.camera(player)->verticalFovDegrees, 75.0f) &&
+          scene.camera(player)->primary, "snapshot restores camera component");
+    check(scene.directionalLight(player) && near(scene.directionalLight(player)->intensity, 2.5f) &&
+          near(scene.directionalLight(player)->color.g, 0.9f), "snapshot restores directional light component");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
@@ -197,6 +218,12 @@ int main() {
     check(loaded.script(player) && loaded.script(player)->assetPath == "Scripts/player.lua" &&
           !loaded.script(player)->enabled,
           "scene file roundtrip preserves Lua script component");
+    check(loaded.camera(player) && near(loaded.camera(player)->verticalFovDegrees, 75.0f) &&
+          near(loaded.camera(player)->farPlane, 500.0f) && loaded.camera(player)->primary,
+          "scene file roundtrip preserves camera component");
+    check(loaded.directionalLight(player) && near(loaded.directionalLight(player)->intensity, 2.5f) &&
+          near(loaded.directionalLight(player)->color.r, 1.0f),
+          "scene file roundtrip preserves directional light component");
 
     const auto nextEntity = loaded.createEntity("After Load");
     check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
