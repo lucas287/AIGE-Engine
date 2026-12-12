@@ -259,6 +259,10 @@ void Editor::requestOpenProjectDialog() {
 }
 
 void Editor::requestSaveSceneDialog() {
+    if (playModeEnabled_) {
+        statusMessage_ = "Pare o jogo antes de salvar a cena.";
+        return;
+    }
     static const SDL_DialogFileFilter filters[] = {
         {"AIGE Scene", "aige;scene"}
     };
@@ -472,6 +476,10 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
 }
 
 bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
+    if (playModeEnabled_) {
+        statusMessage_ = "Pare o jogo antes de salvar a cena.";
+        return false;
+    }
     if (path.empty()) return false;
 
     std::filesystem::path scenePath(path);
@@ -592,6 +600,11 @@ void Editor::redo(Scene& scene) {
     } else {
         statusMessage_ = "Falha ao refazer a acao.";
     }
+}
+
+bool Editor::handleCloseRequest(Scene& scene) {
+    if (playModeEnabled_) stopPlayMode(scene);
+    return handleCloseRequest();
 }
 
 bool Editor::handleCloseRequest() {
@@ -745,7 +758,7 @@ void Editor::drawMenuBar(Scene& scene) {
                 }
                 ImGui::EndMenu();
             }
-            if (ImGui::MenuItem("Sair")) handleCloseRequest();
+            if (ImGui::MenuItem("Sair")) handleCloseRequest(scene);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Editar")) {
