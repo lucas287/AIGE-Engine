@@ -260,7 +260,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 if not action.entity_id or not action.asset_path:
                     raise ValueError("set_mesh requires entity_id and asset_path")
                 mesh_path=Path(action.asset_path)
-                if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.script_path or ":" in action.script_path or mesh_path.suffix.lower() != ".obj":
+                if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.asset_path or ":" in action.asset_path or mesh_path.suffix.lower() != ".obj":
                     raise ValueError("Mesh path must be a safe relative .obj path inside Assets")
             if action.type == "set_material":
                 if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
