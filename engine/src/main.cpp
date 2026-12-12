@@ -68,7 +68,7 @@ int main() {
                 (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
                 return editor.handleCloseRequest();
             }
-            renderer.processEvent(event, scene);
+            if (!editor.playModeEnabled()) renderer.processEvent(event, scene);
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                 event.button.button == SDL_BUTTON_LEFT && renderer.isDraggingTransform()) {
                 editor.recordUndo(scene);
@@ -82,13 +82,13 @@ int main() {
         const float deltaSeconds = static_cast<float>(currentTicks - previousTicks) /
             static_cast<float>(SDL_GetPerformanceFrequency());
         previousTicks = currentTicks;
-        renderer.updateCamera(deltaSeconds);
+        if (!editor.playModeEnabled()) renderer.updateCamera(deltaSeconds);
         editor.updatePhysics(scene, deltaSeconds);
         editor.updateScripts(scene, deltaSeconds);
 
         renderer.setProjectDirectory(editor.projectDirectory());
         renderer.setAssetDirectory(editor.assetDirectory());
-        renderer.beginFrame(scene);
+        renderer.beginFrame(scene, editor.playModeEnabled());
 
         editor.beginFrame();
         editor.setSelectedEntity(renderer.selectedEntity());
