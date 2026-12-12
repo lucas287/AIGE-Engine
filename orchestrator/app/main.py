@@ -258,7 +258,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                         raise ValueError("Transform vectors must contain 3 bounded numbers")
             if action.type == "set_mesh":
                 if not action.entity_id or not action.script_path:
-                    raise ValueError("set_mesh requires entity_id and script_path")
+                    raise ValueError("set_mesh requires entity_id and asset_path")
                 mesh_path=Path(action.asset_path)
                 if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.script_path or ":" in action.script_path or mesh_path.suffix.lower() != ".obj":
                     raise ValueError("Mesh path must be a safe relative .obj path inside Assets")

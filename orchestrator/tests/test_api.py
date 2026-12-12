@@ -377,3 +377,15 @@ def test_mesh_action_rejects_unsafe_or_non_obj_paths(tmp_path, monkeypatch):
         {"type": "set_mesh", "entity_id": "House", "script_path": "../outside.obj"}
     ]})
     assert response.status_code == 422
+
+
+def test_project_context_includes_model_assets(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    assets = workspace / "demo" / "Assets" / "Models"
+    assets.mkdir(parents=True)
+    (assets / "house.obj").write_text("o house", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.get("/api/projects/demo/context")
+    assert response.status_code == 200
+    paths = [item["path"] for item in response.json()["files"]]
+    assert "Assets/Models/house.obj" in paths
