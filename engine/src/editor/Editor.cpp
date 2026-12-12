@@ -1985,6 +1985,8 @@ bool Editor::startPlayMode(Scene& scene) {
 
     playModeSnapshot_ = std::move(startingScene);
     physicsSimulationBeforePlay_ = physicsSimulationEnabled_;
+    sceneDirtyBeforePlay_ = sceneDirty_;
+    selectedEntityBeforePlay_ = selectedEntity_;
     physicsSimulationEnabled_ = true;
     playModeEnabled_ = true;
     statusMessage_ = scriptSystem_.lastError().empty()
@@ -2003,6 +2005,9 @@ void Editor::stopPlayMode(Scene& scene) {
     playModeSnapshot_.reset();
     physicsWorld_.clear();
     physicsSimulationEnabled_ = physicsSimulationBeforePlay_;
+    sceneDirty_ = sceneDirtyBeforePlay_;
+    selectedEntity_ = scene.exists(selectedEntityBeforePlay_)
+        ? selectedEntityBeforePlay_ : InvalidEntity;
 
     statusMessage_ = restored
         ? "Modo de jogo parado. Cena de edicao restaurada."
