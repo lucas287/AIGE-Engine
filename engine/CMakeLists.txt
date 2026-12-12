@@ -76,6 +76,7 @@ target_link_libraries(aige_runtime PRIVATE
     SDL3::SDL3
     "${LUA_LIBRARY}"
     aige_glad
+    winhttp
 )
 
 # Opções de compilação

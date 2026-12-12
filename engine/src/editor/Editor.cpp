@@ -17,6 +17,10 @@
 #include <utility>
 #include <unordered_map>
 #include <cmath>
+#include <chrono>
+#include <future>
+#include <windows.h>
+#include <winhttp.h>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL.h>
 
@@ -24,6 +28,81 @@
 #include "imgui_impl_opengl3.h"
 
 namespace aige {
+
+namespace {
+std::string escapeJson(const std::string& value) {
+    std::string out;
+    for (unsigned char ch : value) {
+        if (ch == '"') out += "\\\"";
+        else if (ch == '\\') out += "\\\\";
+        else if (ch == '\n') out += "\\n";
+        else if (ch == '\r') out += "\\r";
+        else if (ch == '\t') out += "\\t";
+        else if (ch >= 0x20) out += static_cast<char>(ch);
+    }
+    return out;
+}
+std::string readJsonString(const std::string& json, const std::string& key) {
+    const std::string marker = "\"" + key + "\":";
+    size_t p = json.find(marker);
+    if (p == std::string::npos) return {};
+    p = json.find('"', p + marker.size());
+    if (p == std::string::npos) return {};
+    std::string out;
+    bool escaped = false;
+    for (++p; p < json.size(); ++p) {
+        char ch = json[p];
+        if (escaped) { out += ch == 'n' ? '\n' : ch; escaped = false; }
+        else if (ch == '\\') escaped = true;
+        else if (ch == '"') break;
+        else out += ch;
+    }
+    return out;
+}
+bool postOrchestrator(const std::wstring& path, const std::string& body,
+                      std::string& response, std::string& error) {
+    HINTERNET session = WinHttpOpen(L"AIGE-Editor/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) { error = "Nao foi possivel iniciar WinHTTP."; return false; }
+    WinHttpSetTimeouts(session, 3000, 3000, 5000, 120000);
+    HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", 8765, 0);
+    if (!connection) {
+        error = "Orquestrador nao encontrado em 127.0.0.1:8765.";
+        WinHttpCloseHandle(session); return false;
+    }
+    HINTERNET request = WinHttpOpenRequest(connection, L"POST", path.c_str(), nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
+    if (!request) {
+        error = "Falha ao abrir requisicao HTTP.";
+        WinHttpCloseHandle(connection); WinHttpCloseHandle(session); return false;
+    }
+    const wchar_t* headers = L"Content-Type: application/json\r\n";
+    BOOL ok = WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L),
+        const_cast<char*>(body.data()), static_cast<DWORD>(body.size()),
+        static_cast<DWORD>(body.size()), 0);
+    if (ok) ok = WinHttpReceiveResponse(request, nullptr);
+    DWORD status = 0, statusSize = sizeof(status);
+    if (ok) WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+    while (ok) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available) || available == 0) break;
+        size_t old = response.size();
+        response.resize(old + available);
+        DWORD received = 0;
+        if (!WinHttpReadData(request, response.data() + old, available, &received)) { ok = FALSE; break; }
+        response.resize(old + received);
+    }
+    WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session);
+    if (!ok) { error = "Falha na comunicacao HTTP com o Orquestrador."; return false; }
+    if (status < 200 || status >= 300) {
+        error = "Orquestrador HTTP " + std::to_string(status) + ": " + response.substr(0, 400);
+        return false;
+    }
+    return true;
+}
+}
+
 
 bool Editor::initialize(Window& window) {
     IMGUI_CHECKVERSION();
@@ -1216,63 +1295,84 @@ void Editor::drawConsole() {
 
 void Editor::drawAiPanel() {
     if (!aiPanelOpen_) return;
-
-    ImGui::SetNextWindowSize(ImVec2(420, 340), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) {
-        ImGui::End();
-        return;
-    }
-
-    ImGui::TextWrapped("Descreva o jogo ou a funcionalidade que deseja criar. A AIGE prepara o pedido para o Orquestrador local.");
-    ImGui::Spacing();
-
+    ImGui::SetNextWindowSize(ImVec2(460, 440), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) { ImGui::End(); return; }
+    ImGui::TextWrapped("Descreva o jogo. A AIGE envia o pedido ao Orquestrador local e apresenta um plano para aprovacao.");
     if (!hasProject_) {
-        ImGui::TextDisabled("Abra ou crie um projeto antes de preparar um pedido.");
+        ImGui::TextDisabled("Abra ou crie um projeto antes de usar a IA.");
     } else {
         ImGui::Text("Projeto: %s", currentProject_.name().c_str());
-        ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Mock (teste)\0");
-        ImGui::InputTextMultiline(
-            "##ai_instruction",
-            aiInstruction_,
-            sizeof(aiInstruction_),
-            ImVec2(-1.0f, 150.0f),
-            ImGuiInputTextFlags_AllowTabInput
-        );
+        ImGui::InputTextMultiline("##ai_instruction", aiInstruction_, sizeof(aiInstruction_),
+            ImVec2(-1.0f, 125.0f), ImGuiInputTextFlags_AllowTabInput);
 
-        ImGui::TextDisabled("Exemplo: Crie um personagem 3D que anda e pula.");
-        ImGui::BeginDisabled(playModeEnabled_ || aiInstruction_[0] == '\0');
-        if (ImGui::Button("Preparar pedido", ImVec2(-1.0f, 0.0f))) {
-            const std::filesystem::path aiDirectory =
-                currentProject_.rootPath() / ".aige" / "ai";
-            std::error_code error;
-            std::filesystem::create_directories(aiDirectory, error);
-            if (error) {
-                statusMessage_ = "Nao foi possivel criar a pasta de comunicacao da IA: " + error.message();
-            } else {
-                const std::filesystem::path requestPath = aiDirectory / "request.txt";
-                std::ofstream request(requestPath, std::ios::binary | std::ios::trunc);
-                if (!request) {
-                    statusMessage_ = "Nao foi possivel salvar o pedido da IA.";
-                } else {
-                    request << "AIGE_AI_REQUEST_V1\n";
-                    request << (aiProvider_ == 0 ? "openai\n" : "mock\n");
-                    request.write(aiInstruction_, static_cast<std::streamsize>(std::char_traits<char>::length(aiInstruction_)));
-                    request.flush();
-                    if (!request) {
-                        statusMessage_ = "Falha ao gravar o pedido da IA.";
-                    } else {
-                        statusMessage_ = "Pedido preparado em .aige/ai/request.txt. A integracao automatica com o Orquestrador ainda esta em desenvolvimento.";
-                    }
+        if (aiJob_.valid() && aiJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            std::string result = aiJob_.get();
+            if (aiJobKind_ == 1) {
+                std::string id = readJsonString(result, "task_id");
+                if (!id.empty()) {
+                    aiTaskId_ = id;
+                    aiPlanPreview_ = result;
+                    aiJobStatus_ = "Plano gerado. Revise antes de aprovar.";
+                } else aiJobStatus_ = result;
+            } else if (aiJobKind_ == 2) {
+                aiJobStatus_ = result;
+                if (result.rfind("Plano aprovado", 0) == 0) {
+                    aiPlanPreview_.clear();
+                    aiTaskId_.clear();
                 }
             }
+            aiJobKind_ = 0;
+        }
+
+        ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiInstruction_[0] == '\0');
+        if (ImGui::Button("Gerar plano com IA", ImVec2(-1.0f, 0.0f))) {
+            const std::string project = currentProject_.rootPath().filename().string();
+            const std::string instruction = aiInstruction_;
+            const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
+            aiJobStatus_ = "Gerando plano em segundo plano...";
+            aiPlanPreview_.clear(); aiTaskId_.clear(); aiJobKind_ = 1;
+            aiJob_ = std::async(std::launch::async, [project, instruction, provider]() {
+                std::string response, error;
+                std::string body = "{\"project\":\"" + escapeJson(project) +
+                    "\",\"instruction\":\"" + escapeJson(instruction) + "\"}";
+                if (!postOrchestrator(L"/api/tasks", body, response, error)) return error;
+                std::string taskId = readJsonString(response, "task_id");
+                if (taskId.empty()) return std::string("Resposta invalida ao criar tarefa: ") + response.substr(0, 300);
+                response.clear();
+                std::wstring endpoint = L"/api/tasks/" + std::wstring(taskId.begin(), taskId.end()) + L"/generate-plan";
+                if (!postOrchestrator(endpoint, "{\"provider\":\"" + provider + "\"}", response, error)) return error;
+                return response;
+            });
         }
         ImGui::EndDisabled();
-        if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de preparar um novo pedido.");
-    }
 
+        if (aiJob_.valid()) ImGui::TextDisabled("Aguardando resposta do Orquestrador...");
+        if (!aiJobStatus_.empty()) ImGui::TextWrapped("%s", aiJobStatus_.c_str());
+        if (!aiPlanPreview_.empty()) {
+            ImGui::Separator();
+            ImGui::Text("Proposta da IA (nao aplicada):");
+            ImGui::BeginChild("AIPlanPreview", ImVec2(0, 120), true);
+            ImGui::TextWrapped("%s", aiPlanPreview_.c_str());
+            ImGui::EndChild();
+            ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
+            if (ImGui::Button("Aprovar e aplicar na cena", ImVec2(-1.0f, 0.0f))) {
+                const std::string taskId = aiTaskId_;
+                aiJobKind_ = 2;
+                aiJobStatus_ = "Enviando aprovacao...";
+                aiJob_ = std::async(std::launch::async, [taskId]() {
+                    std::string response, error;
+                    std::wstring endpoint = L"/api/tasks/" + std::wstring(taskId.begin(), taskId.end()) + L"/approve";
+                    if (!postOrchestrator(endpoint, "{\"confirm\":true}", response, error)) return error;
+                    return std::string("Plano aprovado. A AIGE vai aplicar as acoes na cena.");
+                });
+            }
+            ImGui::EndDisabled();
+        }
+        if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de gerar ou aprovar.");
+    }
     ImGui::Separator();
-    ImGui::TextWrapped("Seguranca: a IA so propoe alteracoes. A aplicacao na cena continua dependendo de aprovacao explicita.");
+    ImGui::TextWrapped("A IA apenas propoe acoes permitidas. Nada e aplicado sem aprovacao explicita.");
     ImGui::End();
 }
 

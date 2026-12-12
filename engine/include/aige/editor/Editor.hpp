@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <future>
 
 namespace aige {
 
@@ -83,6 +84,11 @@ private:
     bool aiPanelOpen_{true};
     int aiProvider_{0}; // 0 = OpenAI, 1 = mock
     char aiInstruction_[4096]{};
+    std::future<std::string> aiJob_;
+    std::string aiTaskId_;
+    std::string aiPlanPreview_;
+    std::string aiJobStatus_;
+    int aiJobKind_{0};
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
