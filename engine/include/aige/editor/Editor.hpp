@@ -60,6 +60,8 @@ private:
     ScriptSystem scriptSystem_;
     bool playModeEnabled_{false};
     bool physicsSimulationEnabled_{false};
+    bool physicsSimulationBeforePlay_{false};
+    std::optional<SceneSnapshot> playModeSnapshot_;
     bool focusRequest_{false};
     SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
@@ -131,6 +133,8 @@ private:
     void redo(Scene& scene);
 
     void processApprovedAiPlan(Scene& scene);
+    bool startPlayMode(Scene& scene);
+    void stopPlayMode(Scene& scene);
     void drawMenuBar(Scene& scene);
     void drawProjectDialog(Scene& scene);
     void drawProjectSettingsDialog();
