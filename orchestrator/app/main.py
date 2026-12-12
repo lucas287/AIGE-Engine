@@ -416,7 +416,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     not isinstance(near_plane, (int, float)) or not __import__("math").isfinite(near_plane) or
                     not 0.001 <= near_plane <= 999999.0 or
                     not isinstance(far_plane, (int, float)) or not __import__("math").isfinite(far_plane) or
-                    not near_plane < far_plane <= 1000000.0 or
+                    not near_plane < far_plane <= 100000.0 or
                     not isinstance(primary, bool)):
                 raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
             editor_actions.append(("SET_CAMERA", target, str(fov), str(near_plane),
