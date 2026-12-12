@@ -425,3 +425,84 @@ def test_generate_plan_rejects_unsafe_obj_asset_path(tmp_path, monkeypatch):
     response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
     assert response.status_code == 502
     assert "safe relative .obj path" in response.json()["detail"]
+
+
+def test_ai_camera_and_directional_light_actions_are_serialized_after_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a playable scene with a camera and warm sun"
+    }).json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "set_transform", "entity_id": "Main Camera",
+         "position": [0, 2, 6], "rotation": [-0.2, 0, 0]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 70, "near_plane": 0.1, "far_plane": 500, "primary": True},
+        {"type": "create_entity", "name": "Sun"},
+        {"type": "set_transform", "entity_id": "Sun", "rotation": [-0.8, 0.4, 0]},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1.0, 0.9, 0.75], "intensity": 1.8}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[3] == "CREATE_ENTITY\tMain Camera"
+    assert lines[4] == "SET_TRANSFORM\tMain Camera\t0\t2\t6\t-0.2\t0\t0\t\t\t"
+    assert lines[5] == "SET_CAMERA\tMain Camera\t70\t0.1\t500\t1"
+    assert lines[6] == "CREATE_ENTITY\tSun"
+    assert lines[8] == "SET_DIRECTIONAL_LIGHT\tSun\t1.0\t0.9\t0.75\t1.8"
+
+
+def test_camera_and_directional_light_actions_reject_invalid_values(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Validate camera and lighting"
+    }).json()["task_id"]
+
+    invalid_camera = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "set_camera", "entity_id": "Main Camera",
+        "fov_degrees": 60, "near_plane": 10, "far_plane": 5, "primary": True
+    }]})
+    assert invalid_camera.status_code == 422
+
+    invalid_light = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "set_directional_light", "entity_id": "Sun",
+        "light_color": [1.0, 0.5, 0.5], "intensity": 101
+    }]})
+    assert invalid_light.status_code == 422
+
+
+def test_generate_plan_validates_camera_and_light_actions(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65, "near_plane": 0.1, "far_plane": 800, "primary": True},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [0.8, 0.9, 1.0], "intensity": 1.25}
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Configure the scene camera and sun"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert response.status_code == 200, response.text
+    assert [action["type"] for action in response.json()["plan"]] == [
+        "set_camera", "set_directional_light"
+    ]
+
