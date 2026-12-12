@@ -404,8 +404,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 8 adds static ramp collider settings.
-        file << "AIGE_SCENE 8\n";
+        // Version 9 adds camera and directional-light components.
+        file << "AIGE_SCENE 9\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -458,6 +458,17 @@ bool Scene::saveToFile(const std::string& path) const {
             } else {
                 file << " 0";
             }
+            if (const CameraComponent* cameraValue = camera(id)) {
+                if (!validCamera(*cameraValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << cameraValue->verticalFovDegrees
+                     << ' ' << cameraValue->nearPlane << ' ' << cameraValue->farPlane
+                     << ' ' << (cameraValue->primary ? 1 : 0);
+            } else { file << " 0"; }
+            if (const DirectionalLightComponent* lightValue = directionalLight(id)) {
+                if (!validDirectionalLight(*lightValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << lightValue->color.r << ' ' << lightValue->color.g
+                     << ' ' << lightValue->color.b << ' ' << lightValue->intensity;
+            } else { file << " 0"; }
             file << '\n';
         }
 
@@ -505,7 +516,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8)) {
+        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9)) {
         return false;
     }
 
@@ -540,6 +551,11 @@ bool Scene::loadFromFile(const std::string& path) {
         ScriptComponent scriptValue{};
         int hasScript = 0;
         int scriptEnabled = 1;
+        CameraComponent cameraValue{};
+        int hasCamera = 0;
+        int cameraPrimary = 0;
+        DirectionalLightComponent lightValue{};
+        int hasLight = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -589,11 +605,23 @@ bool Scene::loadFromFile(const std::string& path) {
             if (scriptEnabled != 0 && scriptEnabled != 1) return false;
             scriptValue.enabled = scriptEnabled != 0;
         }
+        if (version >= 9) {
+            if (!(file >> hasCamera) || (hasCamera != 0 && hasCamera != 1)) return false;
+            if (hasCamera == 1 && !(file >> cameraValue.verticalFovDegrees >> cameraValue.nearPlane
+                                      >> cameraValue.farPlane >> cameraPrimary)) return false;
+            if (cameraPrimary != 0 && cameraPrimary != 1) return false;
+            cameraValue.primary = cameraPrimary != 0;
+            if (!(file >> hasLight) || (hasLight != 0 && hasLight != 1)) return false;
+            if (hasLight == 1 && !(file >> lightValue.color.r >> lightValue.color.g
+                                      >> lightValue.color.b >> lightValue.intensity)) return false;
+        }
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
             (hasMaterial == 1 && !validMaterial(materialValue)) ||
             (hasScript == 1 && !validScriptAssetPath(scriptValue.assetPath)) ||
+            (hasCamera == 1 && !validCamera(cameraValue)) ||
+            (hasLight == 1 && !validDirectionalLight(lightValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -606,6 +634,8 @@ bool Scene::loadFromFile(const std::string& path) {
         if (hasMaterial == 1) loaded.materials_.emplace(id, materialValue);
         if (hasPhysics == 1 && !loaded.setPhysics(id, physicsValue)) return false;
         if (hasScript == 1 && !loaded.setScript(id, scriptValue)) return false;
+        if (hasCamera == 1 && !loaded.setCamera(id, cameraValue)) return false;
+        if (hasLight == 1 && !loaded.setDirectionalLight(id, lightValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
