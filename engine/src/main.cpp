@@ -88,7 +88,7 @@ int main() {
             editor.processInputEvent(event);
             if (event.type == SDL_EVENT_QUIT ||
                 (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
-                return editor.handleCloseRequest();
+                return editor.handleCloseRequest(scene);
             }
             if (!editor.playModeEnabled()) renderer.processEvent(event, scene);
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
