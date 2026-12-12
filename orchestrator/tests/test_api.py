@@ -374,7 +374,7 @@ def test_mesh_action_rejects_unsafe_or_non_obj_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
     task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Apply model"}).json()["task_id"]
     response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
-        {"type": "set_mesh", "entity_id": "House", "script_path": "../outside.obj"}
+        {"type": "set_mesh", "entity_id": "House", "asset_path": "../outside.obj"}
     ]})
     assert response.status_code == 422
 
