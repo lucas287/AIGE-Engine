@@ -23,7 +23,7 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".obj", ".mtl", ".png", ".jpg", ".jpeg", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "set_mesh", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "set_mesh", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
@@ -185,7 +185,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
             if (not 1.0 <= action.fov_degrees <= 179.0 or
                     not 0.001 <= action.near_plane <= 999999.0 or
-                    not action.near_plane < action.far_plane <= 1000000.0):
+                    not action.near_plane < action.far_plane <= 100000.0):
                 raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
         if action.type == "set_directional_light":
             color = action.light_color
@@ -285,7 +285,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                     raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
                 if (not 1.0 <= action.fov_degrees <= 179.0 or
                         not 0.001 <= action.near_plane <= 999999.0 or
-                        not action.near_plane < action.far_plane <= 1000000.0):
+                        not action.near_plane < action.far_plane <= 100000.0):
                     raise ValueError("Camera values are outside supported ranges")
             if action.type == "set_directional_light":
                 color = action.light_color
