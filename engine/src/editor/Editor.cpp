@@ -2075,6 +2075,12 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         glm::vec3 baseColor{0.8f};
         float roughness{0.5f};
         float metallic{0.0f};
+        float fovDegrees{60.0f};
+        float nearPlane{0.1f};
+        float farPlane{1000.0f};
+        bool primaryCamera{false};
+        glm::vec3 lightColor{1.0f};
+        float lightIntensity{1.0f};
     };
     const auto splitTabs = [](const std::string& value) {
         std::vector<std::string> fields;
@@ -2172,6 +2178,34 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 action.metallic < 0.0f || action.metallic > 1.0f) {
                 rejectPlan("valores de material invalidos."); return;
             }
+        } else if (fields[0] == "SET_CAMERA" && fields.size() == 6 &&
+                   validLabel(fields[1])) {
+            action.type = fields[0];
+            action.target = fields[1];
+            if (!parseFloat(fields[2], action.fovDegrees) ||
+                !parseFloat(fields[3], action.nearPlane) ||
+                !parseFloat(fields[4], action.farPlane) ||
+                (fields[5] != "0" && fields[5] != "1") ||
+                action.fovDegrees < 1.0f || action.fovDegrees > 179.0f ||
+                action.nearPlane < 0.001f || action.nearPlane > 99999.0f ||
+                action.farPlane <= action.nearPlane || action.farPlane > 100000.0f) {
+                rejectPlan("configuracao de camera invalida."); return;
+            }
+            action.primaryCamera = fields[5] == "1";
+        } else if (fields[0] == "SET_DIRECTIONAL_LIGHT" && fields.size() == 6 &&
+                   validLabel(fields[1])) {
+            action.type = fields[0];
+            action.target = fields[1];
+            if (!parseFloat(fields[2], action.lightColor.r) ||
+                !parseFloat(fields[3], action.lightColor.g) ||
+                !parseFloat(fields[4], action.lightColor.b) ||
+                !parseFloat(fields[5], action.lightIntensity) ||
+                action.lightColor.r < 0.0f || action.lightColor.r > 1.0f ||
+                action.lightColor.g < 0.0f || action.lightColor.g > 1.0f ||
+                action.lightColor.b < 0.0f || action.lightColor.b > 1.0f ||
+                action.lightIntensity < 0.0f || action.lightIntensity > 100.0f) {
+                rejectPlan("configuracao de luz direcional invalida."); return;
+            }
         } else if (fields[0] == "ATTACH_LUA_SCRIPT" && fields.size() == 3 &&
                    validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
             action.type = fields[0];
@@ -2257,6 +2291,37 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             material.metallic = action.metallic;
             if (!scene.setMaterial(targets[action.target], material)) {
                 scene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
+            }
+        } else if (action.type == "SET_CAMERA") {
+            CameraComponent camera = scene.camera(targets[action.target])
+                ? *scene.camera(targets[action.target]) : CameraComponent{};
+            camera.verticalFovDegrees = action.fovDegrees;
+            camera.nearPlane = action.nearPlane;
+            camera.farPlane = action.farPlane;
+            camera.primary = action.primaryCamera;
+            if (!scene.setCamera(targets[action.target], camera)) {
+                scene.restoreSnapshot(before); rejectPlan("camera nao aplicada."); return;
+            }
+            if (camera.primary) {
+                for (const EntityId id : scene.entities()) {
+                    if (id == targets[action.target]) continue;
+                    const CameraComponent* other = scene.camera(id);
+                    if (other && other->primary) {
+                        CameraComponent nonPrimary = *other;
+                        nonPrimary.primary = false;
+                        if (!scene.setCamera(id, nonPrimary)) {
+                            scene.restoreSnapshot(before); rejectPlan("nao foi possivel definir a camera principal."); return;
+                        }
+                    }
+                }
+            }
+        } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
+            DirectionalLightComponent light = scene.directionalLight(targets[action.target])
+                ? *scene.directionalLight(targets[action.target]) : DirectionalLightComponent{};
+            light.color = action.lightColor;
+            light.intensity = action.lightIntensity;
+            if (!scene.setDirectionalLight(targets[action.target], light)) {
+                scene.restoreSnapshot(before); rejectPlan("luz direcional nao aplicada."); return;
             }
         } else if (action.type == "ATTACH_LUA_SCRIPT") {
             if (!scene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
