@@ -9,6 +9,7 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include <mutex>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <future>
