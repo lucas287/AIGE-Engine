@@ -633,6 +633,10 @@ void Editor::drawMenuBar(Scene& scene) {
             ImGui::MenuItem("Preferencias", nullptr, false, false);
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("IA")) {
+            if (ImGui::MenuItem("Abrir Criar com IA", nullptr, aiPanelOpen_)) aiPanelOpen_ = !aiPanelOpen_;
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("Ajuda")) {
             if (ImGui::MenuItem("Atalhos do teclado")) {
                 ImGui::OpenPopup("Atalhos do teclado");
@@ -1207,6 +1211,68 @@ void Editor::drawConsole() {
     ImGui::Text("Interface: Dear ImGui");
     ImGui::TextWrapped("Arquivo da cena: %s", currentScenePath_.empty() ? "Nenhuma cena salva" : currentScenePath_.c_str());
     if (sceneDirty_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Alteracoes nao salvas (*)");
+    ImGui::End();
+}
+
+void Editor::drawAiPanel() {
+    if (!aiPanelOpen_) return;
+
+    ImGui::SetNextWindowSize(ImVec2(420, 340), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) {
+        ImGui::End();
+        return;
+    }
+
+    ImGui::TextWrapped("Descreva o jogo ou a funcionalidade que deseja criar. A AIGE prepara o pedido para o Orquestrador local.");
+    ImGui::Spacing();
+
+    if (!hasProject_) {
+        ImGui::TextDisabled("Abra ou crie um projeto antes de preparar um pedido.");
+    } else {
+        ImGui::Text("Projeto: %s", currentProject_.name().c_str());
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Mock (teste)\0");
+        ImGui::InputTextMultiline(
+            "##ai_instruction",
+            aiInstruction_,
+            sizeof(aiInstruction_),
+            ImVec2(-1.0f, 150.0f),
+            ImGuiInputTextFlags_AllowTabInput
+        );
+
+        ImGui::TextDisabled("Exemplo: Crie um personagem 3D que anda e pula.");
+        ImGui::BeginDisabled(playModeEnabled_ || aiInstruction_[0] == '\0');
+        if (ImGui::Button("Preparar pedido", ImVec2(-1.0f, 0.0f))) {
+            const std::filesystem::path aiDirectory =
+                currentProject_.rootPath() / ".aige" / "ai";
+            std::error_code error;
+            std::filesystem::create_directories(aiDirectory, error);
+            if (error) {
+                statusMessage_ = "Nao foi possivel criar a pasta de comunicacao da IA: " + error.message();
+            } else {
+                const std::filesystem::path requestPath = aiDirectory / "request.txt";
+                std::ofstream request(requestPath, std::ios::binary | std::ios::trunc);
+                if (!request) {
+                    statusMessage_ = "Nao foi possivel salvar o pedido da IA.";
+                } else {
+                    request << "AIGE_AI_REQUEST_V1\n";
+                    request << (aiProvider_ == 0 ? "openai\n" : "mock\n");
+                    request.write(aiInstruction_, static_cast<std::streamsize>(std::char_traits<char>::length(aiInstruction_)));
+                    request.flush();
+                    if (!request) {
+                        statusMessage_ = "Falha ao gravar o pedido da IA.";
+                    } else {
+                        statusMessage_ = "Pedido preparado em .aige/ai/request.txt. A integracao automatica com o Orquestrador ainda esta em desenvolvimento.";
+                    }
+                }
+            }
+        }
+        ImGui::EndDisabled();
+        if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de preparar um novo pedido.");
+    }
+
+    ImGui::Separator();
+    ImGui::TextWrapped("Seguranca: a IA so propoe alteracoes. A aplicacao na cena continua dependendo de aprovacao explicita.");
     ImGui::End();
 }
 
@@ -1972,6 +2038,7 @@ void Editor::render(Scene& scene) {
     drawHierarchy(scene);
     drawInspector(scene);
     drawAssetsPanel(scene);
+    drawAiPanel();
     drawConsole();
 
     ImGui::Render();

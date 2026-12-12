@@ -80,6 +80,9 @@ private:
     std::string selectedScriptPath_;
     MaterialComponent materialClipboard_{};
     bool hasMaterialClipboard_{false};
+    bool aiPanelOpen_{true};
+    int aiProvider_{0}; // 0 = OpenAI, 1 = mock
+    char aiInstruction_[4096]{};
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
@@ -125,6 +128,7 @@ private:
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
+    void drawAiPanel();
     void drawAssetsPanel(Scene& scene);
 };
 
