@@ -261,6 +261,12 @@ void LuaRuntime::setMousePosition(float x, float y) {
     mouseY_ = y;
 }
 
+void LuaRuntime::addMouseDelta(float deltaX, float deltaY) {
+    if (!std::isfinite(deltaX) || !std::isfinite(deltaY)) return;
+    mouseDeltaX_ = std::clamp(mouseDeltaX_ + deltaX, -100000.0f, 100000.0f);
+    mouseDeltaY_ = std::clamp(mouseDeltaY_ + deltaY, -100000.0f, 100000.0f);
+}
+
 void LuaRuntime::clearInputKeys() {
     pressedKeys_.clear();
     justPressedKeys_.clear();
@@ -268,6 +274,8 @@ void LuaRuntime::clearInputKeys() {
     pressedMouseButtons_.clear();
     justPressedMouseButtons_.clear();
     justReleasedMouseButtons_.clear();
+    mouseDeltaX_ = 0.0f;
+    mouseDeltaY_ = 0.0f;
 }
 
 void LuaRuntime::endInputFrame() {
@@ -275,6 +283,8 @@ void LuaRuntime::endInputFrame() {
     justReleasedKeys_.clear();
     justPressedMouseButtons_.clear();
     justReleasedMouseButtons_.clear();
+    mouseDeltaX_ = 0.0f;
+    mouseDeltaY_ = 0.0f;
 }
 
 int LuaRuntime::luaIsKeyDown(lua_State* state) {
@@ -387,6 +397,13 @@ int LuaRuntime::luaGetMousePosition(lua_State* state) {
     return 2;
 }
 
+int LuaRuntime::luaGetMouseDelta(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    lua_pushnumber(state, runtime ? runtime->mouseDeltaX_ : 0.0f);
+    lua_pushnumber(state, runtime ? runtime->mouseDeltaY_ : 0.0f);
+    return 2;
+}
+
 int LuaRuntime::luaTranslate(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
     auto* component = runtime && runtime->boundScene_
@@ -460,6 +477,9 @@ bool LuaRuntime::initialize() {
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaGetMousePosition, 1);
     lua_setfield(state_, -2, "get_mouse_position");
+    lua_pushlightuserdata(state_, this);
+    lua_pushcclosure(state_, &LuaRuntime::luaGetMouseDelta, 1);
+    lua_setfield(state_, -2, "get_mouse_delta");
     lua_pushlightuserdata(state_, this);
     lua_pushcclosure(state_, &LuaRuntime::luaBindAction, 1);
     lua_setfield(state_, -2, "bind_action");
