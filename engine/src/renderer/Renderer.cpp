@@ -28,6 +28,14 @@ namespace aige {
 
 static Window* activeWindow = nullptr;
 
+static glm::mat4 rotationFromEuler(const glm::vec3& rotation) {
+    glm::mat4 result(1.0f);
+    result = glm::rotate(result, rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+    result = glm::rotate(result, rotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
+    result = glm::rotate(result, rotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+    return result;
+}
+
 static void* getOpenGLProcAddress(const char* name) {
     return activeWindow->glProcAddress(name);
 }
@@ -100,6 +108,9 @@ bool Renderer::initialize(Window& window) {
         uniform float uSelected;
         uniform int uUseLighting;
         uniform vec3 uViewPosition;
+        uniform vec3 uLightDirection;
+        uniform vec3 uLightColor;
+        uniform float uLightIntensity;
         uniform vec3 uMaterialColor;
         uniform float uRoughness;
         uniform float uMetallic;
@@ -116,7 +127,7 @@ bool Renderer::initialize(Window& window) {
             vec3 materialColor = vertexColor * uMaterialColor * textureColor;
             vec3 baseColor = mix(materialColor, highlight, uSelected * 0.65);
             vec3 normal = normalize(vertexNormal);
-            vec3 lightDirection = normalize(vec3(-0.4, 0.8, 0.5));
+            vec3 lightDirection = normalize(uLightDirection);
             float diffuse = max(dot(normal, lightDirection), 0.0);
             vec3 viewDirection = normalize(uViewPosition - vertexWorldPosition);
             vec3 halfwayDirection = normalize(lightDirection + viewDirection);
@@ -125,8 +136,11 @@ bool Renderer::initialize(Window& window) {
             vec3 specularColor = mix(vec3(1.0), materialColor, uMetallic);
             vec3 specular = specularColor *
                 pow(max(dot(normal, halfwayDirection), 0.0), specularPower) * specularStrength;
-            float lighting = uUseLighting != 0 ? (0.20 + 0.68 * diffuse) : 1.0;
-            FragColor = vec4(baseColor * lighting + specular * float(uUseLighting != 0), 1.0);
+            vec3 illumination = vec3(0.20) +
+                uLightColor * (0.68 * diffuse * uLightIntensity);
+            vec3 litColor = baseColor * illumination +
+                specular * uLightColor * uLightIntensity;
+            FragColor = vec4(uUseLighting != 0 ? litColor : baseColor, 1.0);
         }
     )";
 
@@ -971,7 +985,7 @@ bool Renderer::loadTexture(const std::string& assetPath, unsigned int& output) {
     return true;
 }
 
-void Renderer::beginFrame(const Scene& scene) {
+void Renderer::beginFrame(const Scene& scene, bool runtimeView) {
     if (!initialized_ || !activeWindow) return;
 
     int viewportWidth = 0;
@@ -983,28 +997,85 @@ void Renderer::beginFrame(const Scene& scene) {
     glClearColor(0.055f, 0.060f, 0.085f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    const glm::vec3 cameraOffset(
+    const glm::vec3 editorCameraOffset(
         std::cos(cameraPitch_) * std::sin(cameraYaw_),
         std::sin(cameraPitch_),
         std::cos(cameraPitch_) * std::cos(cameraYaw_)
     );
-    const glm::vec3 cameraPosition = cameraTarget_ + cameraOffset * cameraDistance_;
-    const glm::mat4 view = glm::lookAt(
-        cameraPosition,
-        cameraTarget_,
-        glm::vec3(0.0f, 1.0f, 0.0f)
-    );
+    glm::vec3 cameraPosition = cameraTarget_ + editorCameraOffset * cameraDistance_;
+    glm::vec3 cameraForward = glm::normalize(cameraTarget_ - cameraPosition);
+    glm::vec3 cameraUp(0.0f, 1.0f, 0.0f);
+    float cameraFov = 45.0f;
+    float cameraNear = 0.1f;
+    float cameraFar = 100.0f;
 
+    if (runtimeView) {
+        EntityId fallbackCamera = InvalidEntity;
+        EntityId primaryCamera = InvalidEntity;
+        for (const EntityId id : scene.entities()) {
+            const CameraComponent* camera = scene.camera(id);
+            if (!camera || !scene.transform(id)) continue;
+            if (fallbackCamera == InvalidEntity) fallbackCamera = id;
+            if (camera->primary) {
+                primaryCamera = id;
+                break;
+            }
+        }
+        const EntityId cameraId = primaryCamera != InvalidEntity
+            ? primaryCamera : fallbackCamera;
+        if (cameraId != InvalidEntity) {
+            const CameraComponent* camera = scene.camera(cameraId);
+            const TransformComponent* transform = scene.transform(cameraId);
+            if (camera && transform) {
+                const glm::mat4 rotation = rotationFromEuler(transform->value.rotationEuler);
+                const glm::vec3 forward = glm::vec3(
+                    rotation * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
+                const glm::vec3 up = glm::vec3(
+                    rotation * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+                if (glm::length(forward) > 0.0001f && glm::length(up) > 0.0001f) {
+                    cameraPosition = transform->value.position;
+                    cameraForward = glm::normalize(forward);
+                    cameraUp = glm::normalize(up);
+                    cameraFov = camera->verticalFovDegrees;
+                    cameraNear = camera->nearPlane;
+                    cameraFar = camera->farPlane;
+                }
+            }
+        }
+    }
+
+    const glm::mat4 view = glm::lookAt(
+        cameraPosition, cameraPosition + cameraForward, cameraUp);
     const glm::mat4 projection = glm::perspective(
-        glm::radians(45.0f),
+        glm::radians(cameraFov),
         static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight),
-        0.1f,
-        100.0f
-    );
+        cameraNear, cameraFar);
+
+    // The first directional light drives the current forward renderer.
+    glm::vec3 sceneLightDirection = glm::normalize(glm::vec3(-0.4f, 0.8f, 0.5f));
+    glm::vec3 sceneLightColor(1.0f);
+    float sceneLightIntensity = 1.0f;
+    for (const EntityId id : scene.entities()) {
+        const DirectionalLightComponent* light = scene.directionalLight(id);
+        const TransformComponent* transform = scene.transform(id);
+        if (!light || !transform) continue;
+        const glm::mat4 rotation = rotationFromEuler(transform->value.rotationEuler);
+        const glm::vec3 emittedDirection = glm::vec3(
+            rotation * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
+        if (glm::length(emittedDirection) > 0.0001f) {
+            sceneLightDirection = -glm::normalize(emittedDirection);
+            sceneLightColor = light->color;
+            sceneLightIntensity = light->intensity;
+            break;
+        }
+    }
 
     glUseProgram(shaderProgram_);
     const int modelLocation = glGetUniformLocation(shaderProgram_, "uModel");
     const int viewPositionLocation = glGetUniformLocation(shaderProgram_, "uViewPosition");
+    const int lightDirectionLocation = glGetUniformLocation(shaderProgram_, "uLightDirection");
+    const int lightColorLocation = glGetUniformLocation(shaderProgram_, "uLightColor");
+    const int lightIntensityLocation = glGetUniformLocation(shaderProgram_, "uLightIntensity");
     const int materialColorLocation = glGetUniformLocation(shaderProgram_, "uMaterialColor");
     const int roughnessLocation = glGetUniformLocation(shaderProgram_, "uRoughness");
     const int metallicLocation = glGetUniformLocation(shaderProgram_, "uMetallic");
@@ -1013,14 +1084,19 @@ void Renderer::beginFrame(const Scene& scene) {
     glUniform1f(metallicLocation, 0.0f);
     glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
     glUniform3fv(viewPositionLocation, 1, glm::value_ptr(cameraPosition));
+    glUniform3fv(lightDirectionLocation, 1, glm::value_ptr(sceneLightDirection));
+    glUniform3fv(lightColorLocation, 1, glm::value_ptr(sceneLightColor));
+    glUniform1f(lightIntensityLocation, sceneLightIntensity);
 
-    // Draw the editor grid before scene objects.
-    const glm::mat4 gridMvp = projection * view;
-    glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gridMvp));
-    glUniform1f(selectedLocation_, 0.0f);
-    glUniform1i(useLightingLocation_, 0);
-    glBindVertexArray(gridVao_);
-    glDrawArrays(GL_LINES, 0, gridVertexCount_);
+    // The editor grid is hidden during gameplay.
+    if (!runtimeView) {
+        const glm::mat4 gridMvp = projection * view;
+        glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(gridMvp));
+        glUniform1f(selectedLocation_, 0.0f);
+        glUniform1i(useLightingLocation_, 0);
+        glBindVertexArray(gridVao_);
+        glDrawArrays(GL_LINES, 0, gridVertexCount_);
+    }
 
     glBindVertexArray(vao_);
 
@@ -1029,8 +1105,9 @@ void Renderer::beginFrame(const Scene& scene) {
         const TransformComponent* transform = scene.transform(id);
         if (!entityName || !transform) continue;
 
-        // A camera entity is metadata for now; render the other scene entities as cubes.
-        if (entityName->value == "Main Camera") continue;
+        // Camera and light entities are scene components, not visible geometry.
+        if (scene.camera(id) || scene.directionalLight(id) ||
+            entityName->value == "Main Camera") continue;
 
         const glm::mat4 mvp = projection * view * transform->value.matrix();
         glUniformMatrix4fv(
@@ -1039,7 +1116,7 @@ void Renderer::beginFrame(const Scene& scene) {
             GL_FALSE,
             glm::value_ptr(mvp)
         );
-        glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
+        glUniform1f(selectedLocation_, !runtimeView && id == selectedEntity_ ? 1.0f : 0.0f);
 
         const PhysicsComponent* physics = scene.physics(id);
         if (physics && physics->isRamp) {
@@ -1113,8 +1190,8 @@ void Renderer::beginFrame(const Scene& scene) {
         }
     }
 
-    // Draw world-space X/Y/Z handles for the selected entity.
-    const TransformComponent* selectedTransform = scene.transform(selectedEntity_);
+    // Draw editor transform handles only outside gameplay.
+    const TransformComponent* selectedTransform = runtimeView ? nullptr : scene.transform(selectedEntity_);
     if (selectedTransform) {
         const glm::vec3 p = selectedTransform->value.position;
         const float gizmoLength = 1.5f;
