@@ -20,7 +20,7 @@ class Scene;
 class Renderer {
 public:
     bool initialize(Window& window);
-    void beginFrame(const Scene& scene);
+    void beginFrame(const Scene& scene, bool runtimeView = false);
     void processEvent(const SDL_Event& event, Scene& scene);
     EntityId selectedEntity() const { return selectedEntity_; }
     bool isDraggingTransform() const { return draggingAxis_ >= 0; }
