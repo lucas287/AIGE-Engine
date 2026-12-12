@@ -135,6 +135,11 @@ void ScriptSystem::setMousePosition(float x, float y) {
     for (auto& entry : scripts_) entry.second->runtime.setMousePosition(x, y);
 }
 
+void ScriptSystem::addMouseDelta(float deltaX, float deltaY) {
+    if (!running_) return;
+    for (auto& entry : scripts_) entry.second->runtime.addMouseDelta(deltaX, deltaY);
+}
+
 void ScriptSystem::endInputFrame() {
     for (auto& entry : scripts_) entry.second->runtime.endInputFrame();
 }
