@@ -23,6 +23,7 @@ public:
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
+    void addMouseDelta(float deltaX, float deltaY);
     void clearInputKeys();
     void endInputFrame();
     void stop();
