@@ -23,12 +23,15 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     rotation: list[float] | None = None
     scale: list[float] | None = None
+    base_color: list[float] | None = None
+    roughness: float | None = None
+    metallic: float | None = None
     script_path: str | None = Field(default=None, max_length=240)
     script_content: str | None = Field(default=None, max_length=16384)
     model_config = {"extra": "forbid"}
@@ -168,6 +171,15 @@ def propose_plan(task_id: str, request: PlanRequest):
             for vector in (action.position, action.rotation, action.scale):
                 if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
                     raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
+        if action.type == "set_material":
+            if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
+                raise HTTPException(status_code=422, detail="set_material requires entity_id and RGB base_color")
+            if any(not 0.0 <= v <= 1.0 for v in action.base_color):
+                raise HTTPException(status_code=422, detail="Material RGB values must be between 0 and 1")
+            if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
+                raise HTTPException(status_code=422, detail="Material roughness must be between 0.04 and 1")
+            if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
+                raise HTTPException(status_code=422, detail="Material metallic must be between 0 and 1")
         if action.type == "attach_lua_script":
             if not action.entity_id or not action.script_path:
                 raise HTTPException(status_code=422, detail="attach_lua_script requires entity_id and script_path")
@@ -237,6 +249,15 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 for vector in (action.position,action.rotation,action.scale):
                     if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
                         raise ValueError("Transform vectors must contain 3 bounded numbers")
+            if action.type == "set_material":
+                if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
+                    raise ValueError("set_material requires entity_id and RGB base_color")
+                if any(not 0.0 <= v <= 1.0 for v in action.base_color):
+                    raise ValueError("Material RGB values must be between 0 and 1")
+                if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
+                    raise ValueError("Material roughness must be between 0.04 and 1")
+                if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
+                    raise ValueError("Material metallic must be between 0 and 1")
             if action.type == "attach_lua_script":
                 if not action.entity_id or not action.script_path:
                     raise ValueError("attach_lua_script requires entity_id and script_path")
@@ -306,6 +327,19 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
                 raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
             editor_actions.append(("CREATE_ENTITY", name))
+        elif action_type == "set_material":
+            target = action.get("entity_id", "")
+            color = action.get("base_color")
+            roughness = action.get("roughness", 0.5)
+            metallic = action.get("metallic", 0.0)
+            if not isinstance(target, str) or not target or len(target) > 80:
+                raise HTTPException(status_code=422, detail="Material target must be an entity name")
+            if (not isinstance(color, list) or len(color) != 3 or
+                any(not isinstance(v, (int, float)) or not __import__("math").isfinite(v) or not 0 <= v <= 1 for v in color) or
+                not isinstance(roughness, (int, float)) or not 0.04 <= roughness <= 1 or
+                not isinstance(metallic, (int, float)) or not 0 <= metallic <= 1):
+                raise HTTPException(status_code=422, detail="Material values are outside supported ranges")
+            editor_actions.append(("SET_MATERIAL", target, *(str(v) for v in color), str(roughness), str(metallic)))
         elif action_type == "set_transform":
             target = action.get("entity_id", "")
             if (not isinstance(target, str) or not target or len(target) > 80 or

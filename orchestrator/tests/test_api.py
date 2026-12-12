@@ -116,6 +116,26 @@ def test_audit_writes_independent_json_lines(tmp_path, monkeypatch):
     assert [json.loads(line)["event"] for line in lines] == ["first", "second"]
 
 
+def test_ai_material_action_is_serialized_after_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Player azul"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_material", "entity_id": "Player", "base_color": [0.1, 0.3, 0.9],
+         "roughness": 0.25, "metallic": 0.0}
+    ]})
+    assert planned.status_code == 200
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
+    assert lines[4] == "SET_MATERIAL\tPlayer\t0.1\t0.3\t0.9\t0.25\t0.0"
+
+
 def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)

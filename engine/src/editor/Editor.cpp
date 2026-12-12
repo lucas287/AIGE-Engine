@@ -1944,6 +1944,9 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         bool hasPosition{false};
         bool hasRotation{false};
         bool hasScale{false};
+        glm::vec3 baseColor{0.8f};
+        float roughness{0.5f};
+        float metallic{0.0f};
     };
     const auto splitTabs = [](const std::string& value) {
         std::vector<std::string> fields;
@@ -2000,6 +2003,21 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             }
             if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0)) {
                 rejectPlan("escala precisa ser positiva."); return;
+            }
+        } else if (fields[0] == "SET_MATERIAL" && fields.size() == 7 && validLabel(fields[1])) {
+            action.type = fields[0];
+            action.target = fields[1];
+            if (!parseFloat(fields[2], action.baseColor.r) ||
+                !parseFloat(fields[3], action.baseColor.g) ||
+                !parseFloat(fields[4], action.baseColor.b) ||
+                !parseFloat(fields[5], action.roughness) ||
+                !parseFloat(fields[6], action.metallic) ||
+                action.baseColor.r < 0 || action.baseColor.r > 1 ||
+                action.baseColor.g < 0 || action.baseColor.g > 1 ||
+                action.baseColor.b < 0 || action.baseColor.b > 1 ||
+                action.roughness < 0.04f || action.roughness > 1.0f ||
+                action.metallic < 0.0f || action.metallic > 1.0f) {
+                rejectPlan("valores de material invalidos."); return;
             }
         } else if (fields[0] == "ATTACH_LUA_SCRIPT" && fields.size() == 3 &&
                    validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
@@ -2074,6 +2092,15 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (action.hasPosition) transform->value.position = action.position;
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
             if (action.hasScale) transform->value.scale = action.scale;
+        } else if (action.type == "SET_MATERIAL") {
+            MaterialComponent material = scene.material(targets[action.target])
+                ? *scene.material(targets[action.target]) : MaterialComponent{};
+            material.baseColor = action.baseColor;
+            material.roughness = action.roughness;
+            material.metallic = action.metallic;
+            if (!scene.setMaterial(targets[action.target], material)) {
+                scene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
+            }
         } else if (action.type == "ATTACH_LUA_SCRIPT") {
             if (!scene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
                 scene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
