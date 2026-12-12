@@ -506,3 +506,68 @@ def test_generate_plan_validates_camera_and_light_actions(tmp_path, monkeypatch)
         "set_camera", "set_directional_light"
     ]
 
+
+def test_ai_physics_actions_are_serialized_after_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a player and a solid floor"
+    }).json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 1.0, 0.5],
+         "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False},
+        {"type": "create_entity", "name": "Ground"},
+        {"type": "set_physics", "entity_id": "Ground", "half_extents": [10.0, 0.5, 10.0],
+         "mass": 1.0, "restitution": 0.0, "use_gravity": False, "is_static": True}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
+    assert lines[4] == "SET_PHYSICS\tPlayer\t1.0\t0.0\t1\t0\t0.5\t1.0\t0.5"
+    assert lines[5] == "CREATE_ENTITY\tGround"
+    assert lines[6] == "SET_PHYSICS\tGround\t1.0\t0.0\t0\t1\t10.0\t0.5\t10.0"
+
+
+def test_set_physics_rejects_invalid_collider_and_body_values(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Validate player physics"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 0.0, 0.5],
+        "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False
+    }]})
+    assert response.status_code == 422
+
+
+def test_generate_plan_validates_physics_actions(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 1.0, 0.5],
+         "mass": 2.0, "restitution": 0.15, "use_gravity": True, "is_static": False}
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Configure player collisions"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert response.status_code == 200, response.text
+    assert response.json()["plan"][0]["type"] == "set_physics"
+
