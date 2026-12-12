@@ -86,8 +86,12 @@ int main() {
         renderer.setTransformMode(editor.transformMode());
         window.pollEvents(running, [&renderer, &scene, &editor](const SDL_Event& event) {
             editor.processInputEvent(event);
-            if (event.type == SDL_EVENT_QUIT ||
-                (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)) {
+            if (event.type == SDL_EVENT_QUIT) return editor.handleCloseRequest(scene);
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
+                if (editor.playModeEnabled()) {
+                    editor.stopPlayMode(scene);
+                    return false;
+                }
                 return editor.handleCloseRequest(scene);
             }
             if (!editor.playModeEnabled()) renderer.processEvent(event, scene);
