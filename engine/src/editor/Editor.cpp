@@ -19,6 +19,9 @@
 #include <cmath>
 #include <chrono>
 #include <future>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <winhttp.h>
 #include <SDL3/SDL_dialog.h>
