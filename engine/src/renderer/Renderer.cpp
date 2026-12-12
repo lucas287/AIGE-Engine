@@ -483,7 +483,8 @@ void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
             for (const EntityId id : scene.entities()) {
                 const NameComponent* entityName = scene.name(id);
                 const TransformComponent* transform = scene.transform(id);
-                if (!entityName || !transform || entityName->value == "Main Camera") continue;
+                if (!entityName || !transform || scene.camera(id) ||
+                    scene.directionalLight(id) || entityName->value == "Main Camera") continue;
 
                 glm::vec3 boundsMin(-1.0f);
                 glm::vec3 boundsMax(1.0f);
