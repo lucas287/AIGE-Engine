@@ -108,7 +108,7 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
 }
 }
 
-void addDefaultSceneRig(Scene& scene) {
+static void addDefaultSceneRig(Scene& scene) {
     const EntityId cameraId = scene.createEntity("Main Camera");
     if (cameraId != InvalidEntity) {
         if (TransformComponent* transform = scene.transform(cameraId)) {
@@ -525,6 +525,34 @@ void Editor::pushUndo(Scene& scene, EntityId entity, const Transform& previousTr
         }
     }
     undoHistory_.push_back(snapshot);
+    if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
+    redoHistory_.clear();
+}
+
+void Editor::pushUndo(Scene& scene, EntityId entity, const CameraComponent& previousCamera) {
+    SceneSnapshot snapshot = scene.createSnapshot();
+    for (SceneSnapshotEntity& item : snapshot.entities) {
+        if (item.id == entity) {
+            item.camera = previousCamera;
+            item.hasCamera = true;
+            break;
+        }
+    }
+    undoHistory_.push_back(std::move(snapshot));
+    if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
+    redoHistory_.clear();
+}
+
+void Editor::pushUndo(Scene& scene, EntityId entity, const DirectionalLightComponent& previousLight) {
+    SceneSnapshot snapshot = scene.createSnapshot();
+    for (SceneSnapshotEntity& item : snapshot.entities) {
+        if (item.id == entity) {
+            item.directionalLight = previousLight;
+            item.hasDirectionalLight = true;
+            break;
+        }
+    }
+    undoHistory_.push_back(std::move(snapshot));
     if (undoHistory_.size() > 100) undoHistory_.erase(undoHistory_.begin());
     redoHistory_.clear();
 }
@@ -1127,6 +1155,7 @@ void Editor::drawInspector(Scene& scene) {
 
     if (const CameraComponent* storedCamera = scene.camera(selectedEntity_)) {
         CameraComponent editedCamera = *storedCamera;
+        const CameraComponent previousCamera = editedCamera;
         bool cameraChanged = false;
         bool cameraItemActivated = false;
 
@@ -1149,7 +1178,7 @@ void Editor::drawInspector(Scene& scene) {
                 glm::clamp(editedCamera.verticalFovDegrees, 1.0f, 179.0f);
             editedCamera.farPlane = glm::clamp(editedCamera.farPlane,
                 editedCamera.nearPlane + 0.001f, 1000000.0f);
-            if (cameraItemActivated) pushUndo(scene);
+            if (cameraItemActivated) pushUndo(scene, selectedEntity_, previousCamera);
             if (scene.setCamera(selectedEntity_, editedCamera)) {
                 if (editedCamera.primary) {
                     for (const EntityId id : scene.entities()) {
@@ -1198,6 +1227,7 @@ void Editor::drawInspector(Scene& scene) {
 
     if (const DirectionalLightComponent* storedLight = scene.directionalLight(selectedEntity_)) {
         DirectionalLightComponent editedLight = *storedLight;
+        const DirectionalLightComponent previousLight = editedLight;
         bool lightChanged = false;
         bool lightItemActivated = false;
         lightChanged |= ImGui::ColorEdit3("Cor da luz", glm::value_ptr(editedLight.color));
@@ -1209,7 +1239,7 @@ void Editor::drawInspector(Scene& scene) {
         if (lightChanged) {
             editedLight.color = glm::clamp(editedLight.color, glm::vec3(0.0f), glm::vec3(1.0f));
             editedLight.intensity = glm::clamp(editedLight.intensity, 0.0f, 100.0f);
-            if (lightItemActivated) pushUndo(scene);
+            if (lightItemActivated) pushUndo(scene, selectedEntity_, previousLight);
             if (scene.setDirectionalLight(selectedEntity_, editedLight)) {
                 sceneDirty_ = true;
                 statusMessage_ = "Configuracoes da luz atualizadas.";
