@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, aige-runner]
 
     steps:
       - name: Baixar codigo
