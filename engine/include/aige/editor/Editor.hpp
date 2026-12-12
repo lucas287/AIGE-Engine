@@ -61,6 +61,8 @@ private:
     bool playModeEnabled_{false};
     bool physicsSimulationEnabled_{false};
     bool physicsSimulationBeforePlay_{false};
+    bool sceneDirtyBeforePlay_{false};
+    EntityId selectedEntityBeforePlay_{InvalidEntity};
     std::optional<SceneSnapshot> playModeSnapshot_;
     bool focusRequest_{false};
     SDL_Window* nativeWindow_{nullptr};
