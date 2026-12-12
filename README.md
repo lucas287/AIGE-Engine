@@ -1,39 +1,49 @@
-# AIGE — AI Game Engine (v0.2 architecture foundation)
+# AIGE — AI Game Engine
 
-AIGE is an independent 3D engine project. It does not use Unity, Unreal, or Godot as its engine.
-Third-party libraries are limited to infrastructure building blocks (window/input, graphics loader,
-math, scripting). AIGE owns its engine architecture and runtime systems.
+AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal, or Godot as its engine. Third-party libraries provide platform, graphics, math, UI, and scripting infrastructure; AIGE owns its engine architecture and runtime systems.
 
 ## Stack
-- C++20: engine core and runtime
-- SDL3: window creation and input events
-- OpenGL 3.3 Core: first graphics backend (Vulkan can be added later)
-- GLAD: OpenGL function loader
-- GLM: math
+- C++20: engine core, scene, editor, runtime systems
+- SDL3: window creation, dialogs, keyboard and mouse input
+- OpenGL 3.3 Core: graphics backend
+- GLAD and GLM: OpenGL loading and math
+- Dear ImGui: dockable desktop editor interface
 - Lua 5.4: gameplay scripting
-- Python/FastAPI: AI orchestration
-- Electron + React + TypeScript: desktop editor
+- Python/FastAPI: AI planning and local editor orchestration
 
-## Current milestone
-v0.2 establishes engine module boundaries, a minimal ECS, transform math, a camera, renderer
-abstraction, Lua runtime, and a safer AI task API. It is an architecture foundation, not yet a
-finished renderer/editor. The next step is compiling and validating against installed dependencies.
+## Current capabilities
+- Dockable editor with viewport, hierarchy, inspector, console, and asset browser.
+- Entity creation, selection, duplication, deletion, transforms, undo and redo.
+- Project and scene creation, save/load, and versioned scene serialization.
+- OBJ meshes, image textures, and editable material properties.
+- Directional light and camera components.
+- Basic rigid-body physics, character movement, jumping, and static ramp support.
+- Sandboxed Lua gameplay scripts with input actions.
+- Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
+- AI task planning, project context, validated action plans, explicit approval, and a local editor bridge.
+
+## Third-person camera example
+The reusable script at `engine/scripts/third_person_camera.lua` provides a mouse-orbit camera that smoothly follows an entity named `Player`.
+
+1. Create or import a player entity and name it exactly `Player`.
+2. Create a camera entity, add a Camera component, and mark it as the primary camera.
+3. Attach `engine/scripts/third_person_camera.lua` to that camera.
+4. Start Play mode with F6. Move the mouse to orbit; press Esc to stop and return to the editor.
+
+The player movement example is `engine/scripts/character_controller.lua`. It uses the default WASD, Shift, and Space input actions and the physics character movement API. Add a dynamic, gravity-enabled physics body to the player and static physics bodies to the floor and obstacles.
 
 ## Build prerequisites (Windows)
-- Visual Studio 2022 with Desktop development with C++
+- Visual Studio Build Tools with the Desktop development with C++ workload
 - CMake 3.24+
-- SDL3 development package
-- Lua 5.4 development package
-- GLM headers
-- GLAD generated for OpenGL 3.3 Core (or replace with a pinned package)
+- SDL3, Lua 5.4, GLM, and GLAD dependencies configured for the engine
 
-Configure CMake package paths as needed:
+Configure package paths as needed:
 ```powershell
 cmake -S engine -B engine/build -DCMAKE_PREFIX_PATH="C:/dev/SDL3;C:/dev/lua"
 cmake --build engine/build --config Debug
 ```
 
-## AI service
+## AI orchestrator
 ```powershell
 cd orchestrator
 py -m venv .venv
@@ -43,13 +53,12 @@ copy .env.example .env
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8765
 ```
 
-API keys belong in `.env`, never in source control or the desktop frontend.
-The model adapters are deliberately interfaces/stubs until credentials and provider choices are configured.
+API keys belong in the local `.env` file and must never be committed. The orchestrator can use a mock provider for local flow testing or an OpenAI provider when configured with `OPENAI_API_KEY`.
 
 ## Safety model
-Autonomy is bounded:
-- AI file edits are restricted to a project workspace.
-- Tool execution uses an allowlist.
-- Diffs are reviewed and logged.
+AI autonomy is bounded:
+- Project context and generated files are restricted to the project workspace.
+- Proposed editor actions are validated before approval.
+- Applying a plan requires explicit human approval.
+- Lua gameplay scripts run in a sandbox without unrestricted OS or file-system libraries.
 - Deleting projects, installing dependencies, changing credentials, and publishing builds require approval.
-- Lua scripts run without unrestricted OS libraries in the intended runtime configuration.
