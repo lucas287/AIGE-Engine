@@ -28,6 +28,7 @@ public:
     void recordUndo(Scene& scene) { pushUndo(scene); }
     void markSceneDirty() { sceneDirty_ = true; }
     bool handleCloseRequest();
+    bool handleCloseRequest(Scene& scene);
     bool shouldClose() const { return closeRequested_; }
     EntityId selectedEntity() const { return selectedEntity_; }
     int transformMode() const { return transformMode_; }
