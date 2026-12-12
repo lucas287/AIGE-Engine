@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   test-orchestrator:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64, aige-runner]
     defaults:
       run:
         working-directory: orchestrator
