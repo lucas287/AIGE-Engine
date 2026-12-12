@@ -389,3 +389,39 @@ def test_project_context_includes_model_assets(tmp_path, monkeypatch):
     assert response.status_code == 200
     paths = [item["path"] for item in response.json()["files"]]
     assert "Assets/Models/house.obj" in paths
+
+
+def test_generate_plan_accepts_obj_asset_path(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets" / "Models").mkdir(parents=True)
+    (project / "Assets" / "Models" / "house.obj").write_text("o house", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {"type": "set_mesh", "entity_id": "House", "asset_path": "Models/house.obj"}
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Apply the house model"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert response.status_code == 200
+    assert response.json()["plan"][0]["asset_path"] == "Models/house.obj"
+
+
+def test_generate_plan_rejects_unsafe_obj_asset_path(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {"type": "set_mesh", "entity_id": "House", "asset_path": r"Models\\..\\outside.obj"}
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Apply an unsafe model path"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert response.status_code == 502
+    assert "safe relative .obj path" in response.json()["detail"]
