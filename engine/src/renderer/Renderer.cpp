@@ -1142,7 +1142,7 @@ void Renderer::beginFrame(const Scene& scene, bool runtimeView) {
             const glm::mat3 identityNormal(1.0f);
             glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE,
                                glm::value_ptr(identityNormal));
-            glUniform1f(selectedLocation_, id == selectedEntity_ ? 1.0f : 0.0f);
+            glUniform1f(selectedLocation_, !runtimeView && id == selectedEntity_ ? 1.0f : 0.0f);
             glUniform1i(useLightingLocation_, 0);
             glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
             glUniform1f(roughnessLocation, 0.5f);
