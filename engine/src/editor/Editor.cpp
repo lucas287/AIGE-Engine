@@ -387,6 +387,7 @@ void Editor::processFileDialogResult(Scene& scene) {
 }
 
 bool Editor::createProjectFromForm(Scene& scene) {
+    if (playModeEnabled_) stopPlayMode(scene);
     if (sceneDirty_) {
         statusMessage_ = "Salve a cena atual antes de criar outro projeto.";
         return false;
@@ -427,6 +428,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
 }
 
 bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
+    if (playModeEnabled_) stopPlayMode(scene);
     Project opened;
     std::string error;
     if (!Project::open(path, opened, &error)) {
@@ -490,6 +492,7 @@ bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
 }
 
 bool Editor::loadSceneFromPath(Scene& scene, const std::string& path) {
+    if (playModeEnabled_) stopPlayMode(scene);
     if (path.empty()) return false;
 
     if (!scene.loadFromFile(path)) {
@@ -666,18 +669,9 @@ void Editor::drawMenuBar(Scene& scene) {
     if (!io.WantTextInput && !io.WantCaptureKeyboard &&
         ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
         if (!playModeEnabled_ && hasProject_) {
-            if (scriptSystem_.start(scene, assetDirectory(), &physicsWorld_)) {
-                playModeEnabled_ = true;
-                statusMessage_ = scriptSystem_.lastError().empty()
-                    ? "Modo de jogo iniciado. Scripts Lua em execucao."
-                    : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
-            } else {
-                statusMessage_ = scriptSystem_.lastError();
-            }
+            startPlayMode(scene);
         } else if (playModeEnabled_ && io.KeyShift) {
-            scriptSystem_.stop();
-            playModeEnabled_ = false;
-            statusMessage_ = "Modo de jogo parado. Scripts Lua encerrados.";
+            stopPlayMode(scene);
         }
     }
     if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false)) undo(scene);
@@ -702,19 +696,10 @@ void Editor::drawMenuBar(Scene& scene) {
         if (ImGui::BeginMenu("Executar")) {
             if (!playModeEnabled_) {
                 if (ImGui::MenuItem("Iniciar jogo", "F6", false, hasProject_)) {
-                    if (scriptSystem_.start(scene, assetDirectory())) {
-                        playModeEnabled_ = true;
-                        statusMessage_ = scriptSystem_.lastError().empty()
-                            ? "Modo de jogo iniciado. Scripts Lua em execucao."
-                            : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
-                    } else {
-                        statusMessage_ = scriptSystem_.lastError();
-                    }
+                    startPlayMode(scene);
                 }
             } else if (ImGui::MenuItem("Parar jogo", "Shift+F6")) {
-                scriptSystem_.stop();
-                playModeEnabled_ = false;
-                statusMessage_ = "Modo de jogo parado. Scripts Lua encerrados.";
+                stopPlayMode(scene);
             }
             ImGui::EndMenu();
         }
@@ -1983,6 +1968,45 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     ImGui::End();
+}
+
+bool Editor::startPlayMode(Scene& scene) {
+    if (playModeEnabled_) return true;
+    if (!hasProject_) {
+        statusMessage_ = "Abra um projeto antes de iniciar o jogo.";
+        return false;
+    }
+
+    SceneSnapshot startingScene = scene.createSnapshot();
+    if (!scriptSystem_.start(scene, assetDirectory(), &physicsWorld_)) {
+        statusMessage_ = scriptSystem_.lastError();
+        return false;
+    }
+
+    playModeSnapshot_ = std::move(startingScene);
+    physicsSimulationBeforePlay_ = physicsSimulationEnabled_;
+    physicsSimulationEnabled_ = true;
+    playModeEnabled_ = true;
+    statusMessage_ = scriptSystem_.lastError().empty()
+        ? "Modo de jogo iniciado. Scripts Lua e fisica em execucao."
+        : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
+    return true;
+}
+
+void Editor::stopPlayMode(Scene& scene) {
+    if (!playModeEnabled_) return;
+
+    scriptSystem_.stop();
+    playModeEnabled_ = false;
+    const bool hadSnapshot = playModeSnapshot_.has_value();
+    const bool restored = hadSnapshot && scene.restoreSnapshot(*playModeSnapshot_);
+    playModeSnapshot_.reset();
+    physicsWorld_.clear();
+    physicsSimulationEnabled_ = physicsSimulationBeforePlay_;
+
+    statusMessage_ = restored
+        ? "Modo de jogo parado. Cena de edicao restaurada."
+        : "Modo de jogo parado. A cena temporaria nao foi restaurada.";
 }
 
 void Editor::updateScripts(Scene& scene, float deltaSeconds) {
