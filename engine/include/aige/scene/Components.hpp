@@ -34,4 +34,14 @@ struct ScriptComponent {
     std::string assetPath;
     bool enabled{true};
 };
+struct CameraComponent {
+    float verticalFovDegrees{60.0f};
+    float nearPlane{0.1f};
+    float farPlane{1000.0f};
+    bool primary{false};
+};
+struct DirectionalLightComponent {
+    glm::vec3 color{1.0f};
+    float intensity{1.0f};
+};
 }
