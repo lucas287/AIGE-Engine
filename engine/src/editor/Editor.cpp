@@ -2002,9 +2002,11 @@ bool Editor::startPlayMode(Scene& scene) {
     selectedEntityBeforePlay_ = selectedEntity_;
     physicsSimulationEnabled_ = true;
     playModeEnabled_ = true;
+    const bool mouseCaptured = nativeWindow_ && SDL_SetWindowRelativeMouseMode(nativeWindow_, true);
     statusMessage_ = scriptSystem_.lastError().empty()
         ? "Modo de jogo iniciado. Scripts Lua e fisica em execucao."
         : "Modo de jogo iniciado com avisos: " + scriptSystem_.lastError();
+    if (!mouseCaptured) statusMessage_ += " Captura do mouse indisponivel.";
     return true;
 }
 
@@ -2012,6 +2014,7 @@ void Editor::stopPlayMode(Scene& scene) {
     if (!playModeEnabled_) return;
 
     scriptSystem_.stop();
+    if (nativeWindow_) SDL_SetWindowRelativeMouseMode(nativeWindow_, false);
     playModeEnabled_ = false;
     const bool hadSnapshot = playModeSnapshot_.has_value();
     const bool restored = hadSnapshot && scene.restoreSnapshot(*playModeSnapshot_);
@@ -2050,8 +2053,12 @@ void Editor::processInputEvent(const SDL_Event& event) {
             buttonName, event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
     } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
         scriptSystem_.setMousePosition(event.motion.x, event.motion.y);
+        scriptSystem_.addMouseDelta(event.motion.xrel, event.motion.yrel);
     } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         scriptSystem_.clearInputKeys();
+        if (nativeWindow_) SDL_SetWindowRelativeMouseMode(nativeWindow_, false);
+    } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        if (nativeWindow_) SDL_SetWindowRelativeMouseMode(nativeWindow_, true);
     }
 }
 
@@ -2589,6 +2596,7 @@ void Editor::render(Scene& scene) {
 
 void Editor::shutdown() {
     if (!initialized_) return;
+    if (nativeWindow_) SDL_SetWindowRelativeMouseMode(nativeWindow_, false);
     physicsWorld_.clear();
     scriptSystem_.stop();
     playModeEnabled_ = false;
