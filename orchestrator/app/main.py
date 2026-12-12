@@ -390,24 +390,23 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             lines.append("\t".join(action))
     payload = "\n".join(lines) + "\n"
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
-    created_temporaries = []
+    created_files = []
     try:
         for final_path, content in generated_files:
             final_path.parent.mkdir(parents=True, exist_ok=True)
-            if final_path.exists():
-                raise HTTPException(status_code=409, detail="Refusing to overwrite an existing Lua script")
-            temp_script = final_path.with_name(final_path.name + f".{task_id}.tmp")
-            temp_script.write_text(content, encoding="utf-8")
-            created_temporaries.append((temp_script, final_path))
+            # Exclusive creation is atomic: a concurrent or pre-existing file is never overwritten.
+            with final_path.open("x", encoding="utf-8", newline="") as handle:
+                created_files.append(final_path)
+                handle.write(content)
         temporary_file.write_text(payload, encoding="utf-8")
-        for temp_script, final_path in created_temporaries:
-            os.replace(temp_script, final_path)
         os.replace(temporary_file, plan_file)
-    except OSError as exc:
+    except Exception as exc:
         temporary_file.unlink(missing_ok=True)
-        for temp_script, _final_path in created_temporaries:
-            temp_script.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail="Could not publish approved plan to the project") from exc
+        for created_path in created_files:
+            created_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail="Could not publish approved plan and generated scripts") from exc
 
     now = datetime.now(timezone.utc).isoformat()
     task["status"] = "approved"

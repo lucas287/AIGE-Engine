@@ -280,3 +280,24 @@ def test_generated_lua_script_rejects_traversal_and_overwrite(tmp_path, monkeypa
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 409
     assert existing.read_text(encoding="utf-8") == "keep me"
+
+
+def test_generated_lua_script_rejects_assets_symlink_escape(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    outside = tmp_path / "outside"
+    project.mkdir(parents=True)
+    outside.mkdir()
+    (project / "Assets").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Create script"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return"
+    }]})
+    assert planned.status_code == 200
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 400
+    assert not (outside / "Scripts" / "player.lua").exists()
