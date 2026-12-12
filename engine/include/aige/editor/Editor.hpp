@@ -125,6 +125,8 @@ private:
 
     void pushUndo(Scene& scene);
     void pushUndo(Scene& scene, EntityId entity, const Transform& previousTransform);
+    void pushUndo(Scene& scene, EntityId entity, const CameraComponent& previousCamera);
+    void pushUndo(Scene& scene, EntityId entity, const DirectionalLightComponent& previousLight);
     void undo(Scene& scene);
     void redo(Scene& scene);
 
