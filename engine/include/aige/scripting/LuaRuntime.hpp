@@ -36,6 +36,7 @@ public:
 
 private:
     static int luaGetPosition(lua_State* state);
+    static int luaGetPositionByName(lua_State* state);
     static int luaSetPosition(lua_State* state);
     static int luaGetRotation(lua_State* state);
     static int luaSetRotation(lua_State* state);
