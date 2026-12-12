@@ -356,7 +356,7 @@ def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
     task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Apply model"}).json()["task_id"]
     planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
         {"type": "create_entity", "name": "House"},
-        {"type": "set_mesh", "entity_id": "House", "script_path": "Models/house.obj"}
+        {"type": "set_mesh", "entity_id": "House", "asset_path": "Models/house.obj"}
     ]})
     assert planned.status_code == 200
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
