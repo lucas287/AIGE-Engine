@@ -108,6 +108,31 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
 }
 }
 
+void addDefaultSceneRig(Scene& scene) {
+    const EntityId cameraId = scene.createEntity("Main Camera");
+    if (cameraId != InvalidEntity) {
+        if (TransformComponent* transform = scene.transform(cameraId)) {
+            transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
+            transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+        }
+        CameraComponent camera{};
+        camera.primary = true;
+        scene.setCamera(cameraId, camera);
+    }
+
+    const EntityId lightId = scene.createEntity("Directional Light");
+    if (lightId != InvalidEntity) {
+        if (TransformComponent* transform = scene.transform(lightId)) {
+            transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
+                                                       glm::radians(32.0f), 0.0f);
+        }
+        DirectionalLightComponent light{};
+        light.color = glm::vec3(1.0f, 0.95f, 0.86f);
+        light.intensity = 1.25f;
+        scene.setDirectionalLight(lightId, light);
+    }
+}
+
 
 bool Editor::initialize(Window& window) {
     IMGUI_CHECKVERSION();
@@ -374,7 +399,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
     }
 
     Scene initialScene;
-    initialScene.createEntity("Main Camera");
+    addDefaultSceneRig(initialScene);
     initialScene.createEntity("First Entity");
     const std::string scenePath = (created.rootPath() / created.defaultScene()).string();
     if (!initialScene.saveToFile(scenePath)) {
@@ -417,7 +442,7 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
             return false;
         }
     } else {
-        projectScene.createEntity("Main Camera");
+        addDefaultSceneRig(projectScene);
         projectScene.createEntity("First Entity");
         if (!projectScene.saveToFile(scenePath)) {
             statusMessage_ = "Nao foi possivel criar a cena inicial do projeto.";
