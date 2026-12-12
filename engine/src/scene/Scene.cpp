@@ -78,6 +78,19 @@ bool validPhysics(const PhysicsComponent& value) {
            (value.rampRiseAxis == RampAxis::X || value.rampRiseAxis == RampAxis::Z);
 }
 
+bool validCamera(const CameraComponent& value) {
+    return std::isfinite(value.verticalFovDegrees) && value.verticalFovDegrees >= 1.0f &&
+           value.verticalFovDegrees <= 179.0f && std::isfinite(value.nearPlane) &&
+           value.nearPlane >= 0.001f && std::isfinite(value.farPlane) &&
+           value.farPlane > value.nearPlane && value.farPlane <= 1000000.0f;
+}
+
+bool validDirectionalLight(const DirectionalLightComponent& value) {
+    const auto validColor = [](float c) { return std::isfinite(c) && c >= 0.0f && c <= 1.0f; };
+    return validColor(value.color.r) && validColor(value.color.g) && validColor(value.color.b) &&
+           std::isfinite(value.intensity) && value.intensity >= 0.0f && value.intensity <= 100.0f;
+}
+
 bool finiteTransform(const Transform& value) {
     const auto finiteVec3 = [](const glm::vec3& v) {
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -160,6 +173,8 @@ bool Scene::destroyEntity(EntityId id) {
     materials_.erase(id);
     physics_.erase(id);
     scripts_.erase(id);
+    cameras_.erase(id);
+    directionalLights_.erase(id);
     return true;
 }
 
@@ -312,6 +327,40 @@ bool Scene::setScript(EntityId id, const ScriptComponent& value) {
 bool Scene::removeScript(EntityId id) {
     if (!exists(id)) return false;
     scripts_.erase(id);
+    return true;
+}
+
+const CameraComponent* Scene::camera(EntityId id) const {
+    const auto it = cameras_.find(id);
+    return it == cameras_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setCamera(EntityId id, const CameraComponent& value) {
+    if (!exists(id) || !validCamera(value)) return false;
+    cameras_[id] = value;
+    return true;
+}
+
+bool Scene::removeCamera(EntityId id) {
+    if (!exists(id)) return false;
+    cameras_.erase(id);
+    return true;
+}
+
+const DirectionalLightComponent* Scene::directionalLight(EntityId id) const {
+    const auto it = directionalLights_.find(id);
+    return it == directionalLights_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setDirectionalLight(EntityId id, const DirectionalLightComponent& value) {
+    if (!exists(id) || !validDirectionalLight(value)) return false;
+    directionalLights_[id] = value;
+    return true;
+}
+
+bool Scene::removeDirectionalLight(EntityId id) {
+    if (!exists(id)) return false;
+    directionalLights_.erase(id);
     return true;
 }
 
