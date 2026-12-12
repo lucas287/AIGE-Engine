@@ -362,8 +362,8 @@ def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
-    assert lines[3] == "CREATE_ENTITY\\tHouse"
-    assert lines[4] == "SET_MESH\\tHouse\\tModels/house.obj"
+    assert lines[3] == "CREATE_ENTITY\tHouse"
+    assert lines[4] == "SET_MESH\tHouse\tModels/house.obj"
 
 
 def test_mesh_action_rejects_unsafe_or_non_obj_paths(tmp_path, monkeypatch):
