@@ -321,7 +321,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert not script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
-    assert "entity.translate(0, 0, 2 * dt)" in script.read_text(encoding="utf-8")
+    assert script.read_text(encoding="utf-8") == "function OnUpdate(dt)\\n  entity.translate(0, 0, 2 * dt)\\nend"
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     assert "CREATE_ENTITY\tPlayer" in bridge
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge

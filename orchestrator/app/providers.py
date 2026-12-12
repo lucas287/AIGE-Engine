@@ -22,7 +22,7 @@ class ProviderError(RuntimeError):
 
 def generate_actions(instruction: str, project_context: list[dict], provider: str = "mock") -> list[dict]:
     if provider == "mock":
-        return [{"type":"create_scene","name":"Cena_Inicial"},{"type":"create_entity","name":"Player"},{"type":"create_lua_script","entity_id":"Player","script_path":"Scripts/player_controller.lua","script_content":"function OnUpdate(dt)\\n  entity.translate(0, 0, 2 * dt)\\nend"}]
+        return [{"type":"create_scene","name":"Cena_Inicial"},{"type":"create_entity","name":"Player"},{"type":"create_lua_script","entity_id":"Player","script_path":"Scripts/player_controller.lua","script_content":"function OnUpdate(dt)\n  entity.translate(0, 0, 2 * dt)\nend"}]
     if provider != "openai":
         raise ProviderError("Provider not supported")
     key=os.getenv("OPENAI_API_KEY","").strip()
