@@ -35,6 +35,12 @@ class PlannedAction(BaseModel):
     script_path: str | None = Field(default=None, max_length=240)
     asset_path: str | None = Field(default=None, max_length=240)
     script_content: str | None = Field(default=None, max_length=16384)
+    fov_degrees: float | None = None
+    near_plane: float | None = None
+    far_plane: float | None = None
+    primary: bool | None = None
+    light_color: list[float] | None = None
+    intensity: float | None = None
     model_config = {"extra": "forbid"}
 
 class PlanRequest(BaseModel):
@@ -172,6 +178,22 @@ def propose_plan(task_id: str, request: PlanRequest):
             for vector in (action.position, action.rotation, action.scale):
                 if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
                     raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
+        if action.type == "set_camera":
+            if (not action.entity_id or action.fov_degrees is None or
+                    action.near_plane is None or action.far_plane is None or
+                    action.primary is None):
+                raise HTTPException(status_code=422, detail="set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
+            if (not 1.0 <= action.fov_degrees <= 179.0 or
+                    not 0.001 <= action.near_plane <= 999999.0 or
+                    not action.near_plane < action.far_plane <= 1000000.0):
+                raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
+        if action.type == "set_directional_light":
+            color = action.light_color
+            if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
+                raise HTTPException(status_code=422, detail="set_directional_light requires entity_id, RGB light_color, and intensity")
+            if (any(not 0.0 <= value <= 1.0 for value in color) or
+                    not 0.0 <= action.intensity <= 100.0):
+                raise HTTPException(status_code=422, detail="Directional light values are outside supported ranges")
         if action.type == "set_mesh":
             if not action.entity_id or not action.asset_path:
                 raise HTTPException(status_code=422, detail="set_mesh requires entity_id and asset_path")
@@ -256,6 +278,22 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 for vector in (action.position,action.rotation,action.scale):
                     if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
                         raise ValueError("Transform vectors must contain 3 bounded numbers")
+            if action.type == "set_camera":
+                if (not action.entity_id or action.fov_degrees is None or
+                        action.near_plane is None or action.far_plane is None or
+                        action.primary is None):
+                    raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
+                if (not 1.0 <= action.fov_degrees <= 179.0 or
+                        not 0.001 <= action.near_plane <= 999999.0 or
+                        not action.near_plane < action.far_plane <= 1000000.0):
+                    raise ValueError("Camera values are outside supported ranges")
+            if action.type == "set_directional_light":
+                color = action.light_color
+                if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
+                    raise ValueError("set_directional_light requires entity_id, RGB light_color, and intensity")
+                if (any(not 0.0 <= value <= 1.0 for value in color) or
+                        not 0.0 <= action.intensity <= 100.0):
+                    raise ValueError("Directional light values are outside supported ranges")
             if action.type == "set_mesh":
                 if not action.entity_id or not action.asset_path:
                     raise ValueError("set_mesh requires entity_id and asset_path")
@@ -327,8 +365,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if task.get("status") != "planned" or not task.get("plan"):
         raise HTTPException(status_code=409, detail="Only a non-empty planned task can be approved")
 
-    # The editor bridge supports entity creation, transforms, and Lua attachment.
-    # Scene labels remain planning metadata.
+    # Scene labels remain planning metadata; supported editor actions are serialized below.
     editor_actions = []
     for action in task["plan"]:
         action_type = action.get("type")
@@ -365,6 +402,38 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 not isinstance(metallic, (int, float)) or not 0 <= metallic <= 1):
                 raise HTTPException(status_code=422, detail="Material values are outside supported ranges")
             editor_actions.append(("SET_MATERIAL", target, *(str(v) for v in color), str(roughness), str(metallic)))
+        elif action_type == "set_camera":
+            target = action.get("entity_id", "")
+            fov = action.get("fov_degrees")
+            near_plane = action.get("near_plane")
+            far_plane = action.get("far_plane")
+            primary = action.get("primary")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Camera target must be an entity name")
+            if (not isinstance(fov, (int, float)) or not __import__("math").isfinite(fov) or
+                    not 1.0 <= fov <= 179.0 or
+                    not isinstance(near_plane, (int, float)) or not __import__("math").isfinite(near_plane) or
+                    not 0.001 <= near_plane <= 999999.0 or
+                    not isinstance(far_plane, (int, float)) or not __import__("math").isfinite(far_plane) or
+                    not near_plane < far_plane <= 1000000.0 or
+                    not isinstance(primary, bool)):
+                raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
+            editor_actions.append(("SET_CAMERA", target, str(fov), str(near_plane),
+                                   str(far_plane), "1" if primary else "0"))
+        elif action_type == "set_directional_light":
+            target = action.get("entity_id", "")
+            color = action.get("light_color")
+            intensity = action.get("intensity")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Directional light target must be an entity name")
+            if (not isinstance(color, list) or len(color) != 3 or
+                    any(not isinstance(v, (int, float)) or not __import__("math").isfinite(v) or not 0 <= v <= 1 for v in color) or
+                    not isinstance(intensity, (int, float)) or not __import__("math").isfinite(intensity) or not 0 <= intensity <= 100):
+                raise HTTPException(status_code=422, detail="Directional light values are outside supported ranges")
+            editor_actions.append(("SET_DIRECTIONAL_LIGHT", target,
+                                   *(str(v) for v in color), str(intensity)))
         elif action_type == "set_transform":
             target = action.get("entity_id", "")
             if (not isinstance(target, str) or not target or len(target) > 80 or
