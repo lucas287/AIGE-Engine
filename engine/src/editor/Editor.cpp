@@ -2165,6 +2165,11 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         bool primaryCamera{false};
         glm::vec3 lightColor{1.0f};
         float lightIntensity{1.0f};
+        glm::vec3 physicsHalfExtents{0.5f};
+        float physicsMass{1.0f};
+        float physicsRestitution{0.0f};
+        bool physicsUseGravity{true};
+        bool physicsIsStatic{false};
     };
     const auto splitTabs = [](const std::string& value) {
         std::vector<std::string> fields;
@@ -2262,6 +2267,26 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 action.metallic < 0.0f || action.metallic > 1.0f) {
                 rejectPlan("valores de material invalidos."); return;
             }
+        } else if (fields[0] == "SET_PHYSICS" && fields.size() == 9 &&
+                   validLabel(fields[1])) {
+            action.type = fields[0];
+            action.target = fields[1];
+            if (!parseFloat(fields[2], action.physicsMass) ||
+                !parseFloat(fields[3], action.physicsRestitution) ||
+                !parseFloat(fields[6], action.physicsHalfExtents.x) ||
+                !parseFloat(fields[7], action.physicsHalfExtents.y) ||
+                !parseFloat(fields[8], action.physicsHalfExtents.z) ||
+                (fields[4] != "0" && fields[4] != "1") ||
+                (fields[5] != "0" && fields[5] != "1") ||
+                action.physicsMass < 0.05f || action.physicsMass > 10000.0f ||
+                action.physicsRestitution < 0.0f || action.physicsRestitution > 1.0f ||
+                action.physicsHalfExtents.x < 0.05f || action.physicsHalfExtents.x > 1000.0f ||
+                action.physicsHalfExtents.y < 0.05f || action.physicsHalfExtents.y > 1000.0f ||
+                action.physicsHalfExtents.z < 0.05f || action.physicsHalfExtents.z > 1000.0f) {
+                rejectPlan("configuracao fisica invalida."); return;
+            }
+            action.physicsUseGravity = fields[4] == "1";
+            action.physicsIsStatic = fields[5] == "1";
         } else if (fields[0] == "SET_CAMERA" && fields.size() == 6 &&
                    validLabel(fields[1])) {
             action.type = fields[0];
@@ -2375,6 +2400,19 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             material.metallic = action.metallic;
             if (!scene.setMaterial(targets[action.target], material)) {
                 scene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
+            }
+        } else if (action.type == "SET_PHYSICS") {
+            PhysicsComponent physics = scene.physics(targets[action.target])
+                ? *scene.physics(targets[action.target]) : PhysicsComponent{};
+            physics.collider.halfExtents = action.physicsHalfExtents;
+            physics.body.mass = action.physicsMass;
+            physics.body.restitution = action.physicsRestitution;
+            physics.body.velocity = glm::vec3(0.0f);
+            physics.body.useGravity = action.physicsUseGravity;
+            physics.body.isStatic = action.physicsIsStatic;
+            physics.isRamp = false;
+            if (!scene.setPhysics(targets[action.target], physics)) {
+                scene.restoreSnapshot(before); rejectPlan("corpo fisico nao aplicado."); return;
             }
         } else if (action.type == "SET_CAMERA") {
             CameraComponent camera = scene.camera(targets[action.target])
