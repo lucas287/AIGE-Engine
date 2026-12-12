@@ -66,6 +66,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
         lua_setfield(state_, -2, name);
     };
     addFunction("get_position", &LuaRuntime::luaGetPosition);
+    addFunction("get_position_by_name", &LuaRuntime::luaGetPositionByName);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
@@ -142,6 +143,32 @@ int LuaRuntime::luaGetPosition(lua_State* state) {
     if (!component) return luaL_error(state, "bound entity no longer exists");
     const auto& v = component->value.position;
     lua_pushnumber(state, v.x); lua_pushnumber(state, v.y); lua_pushnumber(state, v.z);
+    return 3;
+}
+
+int LuaRuntime::luaGetPositionByName(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* requestedName = luaL_checkstring(state, 1);
+    if (!runtime || !runtime->boundScene_)
+        return luaL_error(state, "scene is not bound to this Lua runtime");
+
+    EntityId match = InvalidEntity;
+    for (const EntityId id : runtime->boundScene_->entities()) {
+        const NameComponent* name = runtime->boundScene_->name(id);
+        if (!name || name->value != requestedName) continue;
+        if (match != InvalidEntity)
+            return luaL_error(state, "entity name is ambiguous: %s", requestedName);
+        match = id;
+    }
+    if (match == InvalidEntity)
+        return luaL_error(state, "entity not found: %s", requestedName);
+
+    const TransformComponent* transform = runtime->boundScene_->transform(match);
+    if (!transform) return luaL_error(state, "entity has no transform: %s", requestedName);
+    const glm::vec3& position = transform->value.position;
+    lua_pushnumber(state, position.x);
+    lua_pushnumber(state, position.y);
+    lua_pushnumber(state, position.z);
     return 3;
 }
 
