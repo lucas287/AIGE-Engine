@@ -80,9 +80,24 @@ int main() {
     runtime.setMouseButtonDown("Left", false);
     check(runtime.executeString("assert(not input.is_mouse_button_down('left'))"),
           "Lua detects a released mouse button");
+    check(runtime.executeString("assert(type(input.get_mouse_delta) == 'function')"),
+          "register per-frame relative mouse movement API");
     runtime.setMousePosition(123.5f, 45.25f);
     check(runtime.executeString("local x, y = input.get_mouse_position(); assert(math.abs(x - 123.5) < 0.001 and math.abs(y - 45.25) < 0.001)"),
           "Lua receives mouse position");
+    runtime.addMouseDelta(12.5f, -8.25f);
+    check(runtime.executeString("local dx, dy = input.get_mouse_delta(); assert(math.abs(dx - 12.5) < 0.001 and math.abs(dy + 8.25) < 0.001)"),
+          "Lua receives accumulated relative mouse movement");
+    runtime.addMouseDelta(std::numeric_limits<float>::infinity(), 1.0f);
+    check(runtime.executeString("local dx, dy = input.get_mouse_delta(); assert(math.abs(dx - 12.5) < 0.001 and math.abs(dy + 8.25) < 0.001)"),
+          "ignore non-finite relative mouse movement");
+    runtime.endInputFrame();
+    check(runtime.executeString("local dx, dy = input.get_mouse_delta(); assert(dx == 0 and dy == 0)"),
+          "relative mouse movement resets after one input frame");
+    runtime.addMouseDelta(3.0f, 4.0f);
+    runtime.clearInputKeys();
+    check(runtime.executeString("local dx, dy = input.get_mouse_delta(); assert(dx == 0 and dy == 0)"),
+          "clear relative mouse movement when window loses focus");
     runtime.setMousePosition(std::numeric_limits<float>::infinity(), 10.0f);
     check(runtime.executeString("local x, y = input.get_mouse_position(); assert(math.abs(x - 123.5) < 0.001 and math.abs(y - 45.25) < 0.001)"),
           "ignore non-finite mouse coordinates");
