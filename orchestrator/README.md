@@ -41,7 +41,11 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
-## Editor prompt panel (first integration step)\n\nThe editor includes a `Criar com IA` panel. It saves the user instruction and selected provider to `<project>/.aige/ai/request.txt` using the `AIGE_AI_REQUEST_V1` format. This is currently a local request handoff only; it does not yet call the orchestrator or generate a plan from inside the editor. The next integration step is to connect this request queue to the local service and display the generated proposal for explicit approval.\n\n## Current limitations
+## Editor AI panel
+
+The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0.1:8765`. It creates a task, requests a proposal, displays the returned plan, and waits for explicit approval. After approval, the editor applies the one-shot handoff when a project is open and play mode is stopped. The panel then polls the task endpoint until the editor writes a matching result receipt, and reports when the actions are applied. If the editor has not applied the plan within the polling window, use **Verificar aplicacao** to check again.
+
+## Current limitations
 
 - `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.

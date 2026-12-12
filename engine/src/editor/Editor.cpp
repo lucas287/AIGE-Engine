@@ -19,6 +19,7 @@
 #include <cmath>
 #include <chrono>
 #include <future>
+#include <thread>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -63,7 +64,8 @@ std::string readJsonString(const std::string& json, const std::string& key) {
     return out;
 }
 bool postOrchestrator(const std::wstring& path, const std::string& body,
-                      std::string& response, std::string& error) {
+                      std::string& response, std::string& error,
+                      const wchar_t* method = L"POST") {
     HINTERNET session = WinHttpOpen(L"AIGE-Editor/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { error = "Nao foi possivel iniciar WinHTTP."; return false; }
@@ -73,7 +75,7 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
         error = "Orquestrador nao encontrado em 127.0.0.1:8765.";
         WinHttpCloseHandle(session); return false;
     }
-    HINTERNET request = WinHttpOpenRequest(connection, L"POST", path.c_str(), nullptr,
+    HINTERNET request = WinHttpOpenRequest(connection, method, path.c_str(), nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
     if (!request) {
         error = "Falha ao abrir requisicao HTTP.";
@@ -1316,16 +1318,45 @@ void Editor::drawAiPanel() {
                 if (!id.empty()) {
                     aiTaskId_ = id;
                     aiPlanPreview_ = result;
+                    aiPlanApproved_ = false;
                     aiJobStatus_ = "Plano gerado. Revise antes de aprovar.";
                 } else aiJobStatus_ = result;
             } else if (aiJobKind_ == 2) {
-                aiJobStatus_ = result;
-                if (result.rfind("Plano aprovado", 0) == 0) {
+                if (result == "APPROVED") {
+                    aiPlanApproved_ = true;
+                    aiJobStatus_ = "Plano aprovado. Aguardando a AIGE aplicar na cena...";
+                    const std::string taskId = aiTaskId_;
+                    aiJobKind_ = 3;
+                    aiJob_ = std::async(std::launch::async, [taskId]() {
+                        for (int attempt = 0; attempt < 40; ++attempt) {
+                            std::string response, error;
+                            const std::wstring endpoint = L"/api/tasks/" +
+                                std::wstring(taskId.begin(), taskId.end());
+                            if (!postOrchestrator(endpoint, "", response, error, L"GET")) return error;
+                            const std::string status = readJsonString(response, "status");
+                            if (status == "applied") return std::string("APPLIED");
+                            if (status != "approved") return std::string("Estado inesperado da tarefa: ") + response.substr(0, 300);
+                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                        }
+                        return std::string("TIMEOUT");
+                    });
+                } else {
+                    aiJobStatus_ = result;
+                    aiPlanApproved_ = false;
+                }
+            } else if (aiJobKind_ == 3) {
+                if (result == "APPLIED") {
+                    aiJobStatus_ = "Concluido! A IA aplicou as acoes na cena.";
                     aiPlanPreview_.clear();
                     aiTaskId_.clear();
+                    aiPlanApproved_ = false;
+                } else if (result == "TIMEOUT") {
+                    aiJobStatus_ = "Plano aprovado. O editor ainda nao confirmou a aplicacao. Clique em Verificar aplicacao.";
+                } else {
+                    aiJobStatus_ = result;
                 }
             }
-            aiJobKind_ = 0;
+            if (aiJobKind_ != 3 || !aiJob_.valid()) aiJobKind_ = 0;
         }
 
         ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiInstruction_[0] == '\0');
@@ -1334,7 +1365,7 @@ void Editor::drawAiPanel() {
             const std::string instruction = aiInstruction_;
             const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
             aiJobStatus_ = "Gerando plano em segundo plano...";
-            aiPlanPreview_.clear(); aiTaskId_.clear(); aiJobKind_ = 1;
+            aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
             aiJob_ = std::async(std::launch::async, [project, instruction, provider]() {
                 std::string response, error;
                 std::string body = "{\"project\":\"" + escapeJson(project) +
@@ -1358,19 +1389,43 @@ void Editor::drawAiPanel() {
             ImGui::BeginChild("AIPlanPreview", ImVec2(0, 120), true);
             ImGui::TextWrapped("%s", aiPlanPreview_.c_str());
             ImGui::EndChild();
-            ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
-            if (ImGui::Button("Aprovar e aplicar na cena", ImVec2(-1.0f, 0.0f))) {
-                const std::string taskId = aiTaskId_;
-                aiJobKind_ = 2;
-                aiJobStatus_ = "Enviando aprovacao...";
-                aiJob_ = std::async(std::launch::async, [taskId]() {
-                    std::string response, error;
-                    std::wstring endpoint = L"/api/tasks/" + std::wstring(taskId.begin(), taskId.end()) + L"/approve";
-                    if (!postOrchestrator(endpoint, "{\"confirm\":true}", response, error)) return error;
-                    return std::string("Plano aprovado. A AIGE vai aplicar as acoes na cena.");
-                });
+            if (!aiPlanApproved_) {
+                ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
+                if (ImGui::Button("Aprovar e aplicar na cena", ImVec2(-1.0f, 0.0f))) {
+                    const std::string taskId = aiTaskId_;
+                    aiJobKind_ = 2;
+                    aiJobStatus_ = "Enviando aprovacao...";
+                    aiJob_ = std::async(std::launch::async, [taskId]() {
+                        std::string response, error;
+                        const std::wstring endpoint = L"/api/tasks/" +
+                            std::wstring(taskId.begin(), taskId.end()) + L"/approve";
+                        if (!postOrchestrator(endpoint, "{\"confirm\":true}", response, error)) return error;
+                        return std::string("APPROVED");
+                    });
+                }
+                ImGui::EndDisabled();
+            } else {
+                ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
+                if (ImGui::Button("Verificar aplicacao", ImVec2(-1.0f, 0.0f))) {
+                    const std::string taskId = aiTaskId_;
+                    aiJobKind_ = 3;
+                    aiJobStatus_ = "Verificando se a cena foi atualizada...";
+                    aiJob_ = std::async(std::launch::async, [taskId]() {
+                        for (int attempt = 0; attempt < 40; ++attempt) {
+                            std::string response, error;
+                            const std::wstring endpoint = L"/api/tasks/" +
+                                std::wstring(taskId.begin(), taskId.end());
+                            if (!postOrchestrator(endpoint, "", response, error, L"GET")) return error;
+                            const std::string status = readJsonString(response, "status");
+                            if (status == "applied") return std::string("APPLIED");
+                            if (status != "approved") return std::string("Estado inesperado da tarefa: ") + response.substr(0, 300);
+                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                        }
+                        return std::string("TIMEOUT");
+                    });
+                }
+                ImGui::EndDisabled();
             }
-            ImGui::EndDisabled();
         }
         if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de gerar ou aprovar.");
     }

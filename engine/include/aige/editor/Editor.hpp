@@ -89,6 +89,7 @@ private:
     std::string aiPlanPreview_;
     std::string aiJobStatus_;
     int aiJobKind_{0};
+    bool aiPlanApproved_{false};
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
