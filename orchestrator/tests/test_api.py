@@ -90,7 +90,7 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert response.status_code==200
     body=response.json()
     assert body["provider"]=="mock" and body["status"]=="planned"
-    assert [a["type"] for a in body["plan"]]==["create_scene","create_entity"]
+    assert [a["type"] for a in body["plan"]]==["create_scene","create_entity","create_lua_script"]
     assert "not been executed" in body["note"]
 
 
