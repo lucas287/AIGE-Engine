@@ -24,6 +24,7 @@ public:
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
+    void addMouseDelta(float deltaX, float deltaY);
     void clearInputKeys();
     void endInputFrame();
     bool executeFile(const std::string& path);
@@ -53,6 +54,7 @@ private:
     static int luaWasMouseButtonPressed(lua_State* state);
     static int luaWasMouseButtonReleased(lua_State* state);
     static int luaGetMousePosition(lua_State* state);
+    static int luaGetMouseDelta(lua_State* state);
     static int luaBindAction(lua_State* state);
     static int luaClearAction(lua_State* state);
     static int luaIsActionDown(lua_State* state);
@@ -75,5 +77,7 @@ private:
     std::unordered_map<std::string, std::vector<std::string>> actionBindings_;
     float mouseX_{0.0f};
     float mouseY_{0.0f};
+    float mouseDeltaX_{0.0f};
+    float mouseDeltaY_{0.0f};
 };
 }
