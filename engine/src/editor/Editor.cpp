@@ -1072,6 +1072,134 @@ void Editor::drawInspector(Scene& scene) {
     }
 
     ImGui::Separator();
+    ImGui::Text("Camera");
+
+    bool hasCamera = scene.camera(selectedEntity_) != nullptr;
+    if (ImGui::Checkbox("Componente de camera", &hasCamera)) {
+        if (hasCamera) {
+            CameraComponent defaults{};
+            bool hasPrimaryCamera = false;
+            for (const EntityId id : scene.entities()) {
+                const CameraComponent* other = scene.camera(id);
+                if (other && other->primary) {
+                    hasPrimaryCamera = true;
+                    break;
+                }
+            }
+            defaults.primary = !hasPrimaryCamera;
+            if (scene.setCamera(selectedEntity_, defaults)) {
+                pushUndo(scene);
+                sceneDirty_ = true;
+                statusMessage_ = "Componente de camera adicionado.";
+            }
+        } else {
+            pushUndo(scene);
+            scene.removeCamera(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Componente de camera removido.";
+        }
+    }
+
+    if (const CameraComponent* storedCamera = scene.camera(selectedEntity_)) {
+        CameraComponent editedCamera = *storedCamera;
+        bool cameraChanged = false;
+        bool cameraItemActivated = false;
+
+        cameraChanged |= ImGui::DragFloat("Campo de visao (graus)",
+            &editedCamera.verticalFovDegrees, 0.25f, 1.0f, 179.0f, "%.1f");
+        cameraItemActivated |= ImGui::IsItemActivated();
+        cameraChanged |= ImGui::DragFloat("Plano proximo",
+            &editedCamera.nearPlane, 0.001f, 0.001f, 999999.0f, "%.3f");
+        cameraItemActivated |= ImGui::IsItemActivated();
+        editedCamera.nearPlane = glm::clamp(editedCamera.nearPlane, 0.001f, 999999.0f);
+        cameraChanged |= ImGui::DragFloat("Plano distante",
+            &editedCamera.farPlane, 1.0f, editedCamera.nearPlane + 0.001f,
+            1000000.0f, "%.2f");
+        cameraItemActivated |= ImGui::IsItemActivated();
+        cameraChanged |= ImGui::Checkbox("Camera principal", &editedCamera.primary);
+        cameraItemActivated |= ImGui::IsItemActivated();
+
+        if (cameraChanged) {
+            editedCamera.verticalFovDegrees =
+                glm::clamp(editedCamera.verticalFovDegrees, 1.0f, 179.0f);
+            editedCamera.farPlane = glm::clamp(editedCamera.farPlane,
+                editedCamera.nearPlane + 0.001f, 1000000.0f);
+            if (cameraItemActivated) pushUndo(scene);
+            if (scene.setCamera(selectedEntity_, editedCamera)) {
+                if (editedCamera.primary) {
+                    for (const EntityId id : scene.entities()) {
+                        if (id == selectedEntity_) continue;
+                        const CameraComponent* other = scene.camera(id);
+                        if (other && other->primary) {
+                            CameraComponent nonPrimary = *other;
+                            nonPrimary.primary = false;
+                            scene.setCamera(id, nonPrimary);
+                        }
+                    }
+                }
+                sceneDirty_ = true;
+                statusMessage_ = "Configuracoes de camera atualizadas.";
+            } else {
+                statusMessage_ = "Configuracao de camera invalida.";
+            }
+        }
+        ImGui::TextDisabled("A rotacao do objeto define a orientacao da camera.");
+        if (ImGui::Button("Remover camera")) {
+            pushUndo(scene);
+            scene.removeCamera(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Componente de camera removido.";
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::Text("Luz direcional");
+
+    bool hasDirectionalLight = scene.directionalLight(selectedEntity_) != nullptr;
+    if (ImGui::Checkbox("Componente de luz direcional", &hasDirectionalLight)) {
+        if (hasDirectionalLight) {
+            pushUndo(scene);
+            if (scene.setDirectionalLight(selectedEntity_, DirectionalLightComponent{})) {
+                sceneDirty_ = true;
+                statusMessage_ = "Luz direcional adicionada.";
+            }
+        } else {
+            pushUndo(scene);
+            scene.removeDirectionalLight(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Luz direcional removida.";
+        }
+    }
+
+    if (const DirectionalLightComponent* storedLight = scene.directionalLight(selectedEntity_)) {
+        DirectionalLightComponent editedLight = *storedLight;
+        bool lightChanged = false;
+        bool lightItemActivated = false;
+        lightChanged |= ImGui::ColorEdit3("Cor da luz", glm::value_ptr(editedLight.color));
+        lightItemActivated |= ImGui::IsItemActivated();
+        lightChanged |= ImGui::SliderFloat("Intensidade da luz",
+            &editedLight.intensity, 0.0f, 100.0f, "%.2f");
+        lightItemActivated |= ImGui::IsItemActivated();
+
+        if (lightChanged) {
+            editedLight.color = glm::clamp(editedLight.color, glm::vec3(0.0f), glm::vec3(1.0f));
+            editedLight.intensity = glm::clamp(editedLight.intensity, 0.0f, 100.0f);
+            if (lightItemActivated) pushUndo(scene);
+            if (scene.setDirectionalLight(selectedEntity_, editedLight)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Configuracoes da luz atualizadas.";
+            }
+        }
+        ImGui::TextDisabled("A rotacao do objeto define a direcao da luz.");
+        if (ImGui::Button("Remover luz direcional")) {
+            pushUndo(scene);
+            scene.removeDirectionalLight(selectedEntity_);
+            sceneDirty_ = true;
+            statusMessage_ = "Luz direcional removida.";
+        }
+    }
+
+    ImGui::Separator();
     ImGui::Text("Physics");
 
     bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;
