@@ -19,6 +19,10 @@ struct SceneSnapshotEntity {
     bool hasPhysics{false};
     ScriptComponent script{};
     bool hasScript{false};
+    CameraComponent camera{};
+    bool hasCamera{false};
+    DirectionalLightComponent directionalLight{};
+    bool hasDirectionalLight{false};
 };
 
 struct SceneSnapshot {
@@ -48,6 +52,12 @@ public:
     const ScriptComponent* script(EntityId id) const;
     bool setScript(EntityId id, const ScriptComponent& script);
     bool removeScript(EntityId id);
+    const CameraComponent* camera(EntityId id) const;
+    bool setCamera(EntityId id, const CameraComponent& camera);
+    bool removeCamera(EntityId id);
+    const DirectionalLightComponent* directionalLight(EntityId id) const;
+    bool setDirectionalLight(EntityId id, const DirectionalLightComponent& light);
+    bool removeDirectionalLight(EntityId id);
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
@@ -64,5 +74,7 @@ private:
     std::unordered_map<EntityId, MaterialComponent> materials_;
     std::unordered_map<EntityId, PhysicsComponent> physics_;
     std::unordered_map<EntityId, ScriptComponent> scripts_;
+    std::unordered_map<EntityId, CameraComponent> cameras_;
+    std::unordered_map<EntityId, DirectionalLightComponent> directionalLights_;
 };
 }
