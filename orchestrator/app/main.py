@@ -23,7 +23,7 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "set_mesh", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
@@ -171,6 +171,12 @@ def propose_plan(task_id: str, request: PlanRequest):
             for vector in (action.position, action.rotation, action.scale):
                 if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
                     raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
+        if action.type == "set_mesh":
+            if not action.entity_id or not action.script_path:
+                raise HTTPException(status_code=422, detail="set_mesh requires entity_id and script_path")
+            mesh_path = Path(action.script_path)
+            if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.script_path or ":" in action.script_path or mesh_path.suffix.lower() != ".obj":
+                raise HTTPException(status_code=422, detail="Mesh path must be a safe relative .obj path inside Assets")
         if action.type == "set_material":
             if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
                 raise HTTPException(status_code=422, detail="set_material requires entity_id and RGB base_color")
@@ -249,6 +255,12 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 for vector in (action.position,action.rotation,action.scale):
                     if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
                         raise ValueError("Transform vectors must contain 3 bounded numbers")
+            if action.type == "set_mesh":
+                if not action.entity_id or not action.script_path:
+                    raise ValueError("set_mesh requires entity_id and script_path")
+                mesh_path=Path(action.script_path)
+                if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.script_path or ":" in action.script_path or mesh_path.suffix.lower() != ".obj":
+                    raise ValueError("Mesh path must be a safe relative .obj path inside Assets")
             if action.type == "set_material":
                 if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
                     raise ValueError("set_material requires entity_id and RGB base_color")
@@ -327,6 +339,18 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
                 raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
             editor_actions.append(("CREATE_ENTITY", name))
+        elif action_type == "set_mesh":
+            target = action.get("entity_id", "")
+            mesh_path = action.get("script_path", "")
+            relative = Path(mesh_path) if isinstance(mesh_path, str) else Path("/")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Mesh target must be an entity name")
+            if (not isinstance(mesh_path, str) or not mesh_path or len(mesh_path) > 240 or
+                    relative.is_absolute() or ".." in relative.parts or "." in relative.parts or
+                    "\\" in mesh_path or ":" in mesh_path or relative.suffix.lower() != ".obj"):
+                raise HTTPException(status_code=422, detail="Mesh path must be a relative .obj path inside Assets")
+            editor_actions.append(("SET_MESH", target, mesh_path))
         elif action_type == "set_material":
             target = action.get("entity_id", "")
             color = action.get("base_color")

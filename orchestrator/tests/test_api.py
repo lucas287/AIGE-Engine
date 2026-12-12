@@ -345,3 +345,35 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     assert "CREATE_ENTITY\tPlayer" in bridge
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
+
+
+def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo" / "Assets" / "Models").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Apply model"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_mesh", "entity_id": "House", "script_path": "Models/house.obj"}
+    ]})
+    assert planned.status_code == 200
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "CREATE_ENTITY\\tHouse"
+    assert lines[4] == "SET_MESH\\tHouse\\tModels/house.obj"
+
+
+def test_mesh_action_rejects_unsafe_or_non_obj_paths(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Apply model"}).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "set_mesh", "entity_id": "House", "script_path": "../outside.obj"}
+    ]})
+    assert response.status_code == 422

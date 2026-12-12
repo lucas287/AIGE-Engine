@@ -2004,6 +2004,31 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0)) {
                 rejectPlan("escala precisa ser positiva."); return;
             }
+        } else if (fields[0] == "SET_MESH" && fields.size() == 3 &&
+                   validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
+            action.type = fields[0];
+            action.target = fields[1];
+            action.scriptPath = fields[2];
+            const std::filesystem::path relative(action.scriptPath);
+            if (relative.is_absolute() || relative.has_root_name() ||
+                relative.has_root_directory() || relative.extension() != ".obj") {
+                rejectPlan("caminho do modelo OBJ invalido."); return;
+            }
+            for (const auto& part : relative) {
+                if (part == "." || part == "..") { rejectPlan("caminho do modelo OBJ invalido."); return; }
+            }
+            std::error_code pathError;
+            const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), pathError);
+            if (pathError) { rejectPlan("pasta Assets indisponivel."); return; }
+            const auto meshFile = std::filesystem::weakly_canonical(assetsRoot / relative, pathError);
+            if (pathError || !std::filesystem::is_regular_file(meshFile, pathError) || pathError) {
+                rejectPlan("modelo OBJ nao encontrado em Assets."); return;
+            }
+            const auto relativeCheck = std::filesystem::relative(meshFile, assetsRoot, pathError);
+            if (pathError || relativeCheck.empty() || relativeCheck.is_absolute() ||
+                std::any_of(relativeCheck.begin(), relativeCheck.end(), [](const auto& part) { return part == ".."; })) {
+                rejectPlan("modelo OBJ fora de Assets."); return;
+            }
         } else if (fields[0] == "SET_MATERIAL" && fields.size() == 7 && validLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
@@ -2092,6 +2117,10 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (action.hasPosition) transform->value.position = action.position;
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
             if (action.hasScale) transform->value.scale = action.scale;
+        } else if (action.type == "SET_MESH") {
+            if (!scene.setMesh(targets[action.target], action.scriptPath)) {
+                scene.restoreSnapshot(before); rejectPlan("modelo OBJ nao aplicado."); return;
+            }
         } else if (action.type == "SET_MATERIAL") {
             MaterialComponent material = scene.material(targets[action.target])
                 ? *scene.material(targets[action.target]) : MaterialComponent{};
