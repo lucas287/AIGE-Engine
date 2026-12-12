@@ -135,6 +135,12 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const ScriptComponent* sourceScript = script(source);
     const bool hasScriptCopy = sourceScript != nullptr;
     const ScriptComponent scriptCopy = sourceScript ? *sourceScript : ScriptComponent{};
+    const CameraComponent* sourceCamera = camera(source);
+    const bool hasCameraCopy = sourceCamera != nullptr;
+    const CameraComponent cameraCopy = sourceCamera ? *sourceCamera : CameraComponent{};
+    const DirectionalLightComponent* sourceLight = directionalLight(source);
+    const bool hasLightCopy = sourceLight != nullptr;
+    const DirectionalLightComponent lightCopy = sourceLight ? *sourceLight : DirectionalLightComponent{};
 
     const EntityId duplicate = createEntity(newName);
     if (duplicate == InvalidEntity) return InvalidEntity;
@@ -158,6 +164,14 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         return InvalidEntity;
     }
     if (hasScriptCopy && !setScript(duplicate, scriptCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    if (hasCameraCopy && !setCamera(duplicate, cameraCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
+    if (hasLightCopy && !setDirectionalLight(duplicate, lightCopy)) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
@@ -209,7 +223,11 @@ SceneSnapshot Scene::createSnapshot() const {
                                          physics(id) ? *physics(id) : PhysicsComponent{},
                                          physics(id) != nullptr,
                                          script(id) ? *script(id) : ScriptComponent{},
-                                         script(id) != nullptr});
+                                         script(id) != nullptr,
+                                         camera(id) ? *camera(id) : CameraComponent{},
+                                         camera(id) != nullptr,
+                                         directionalLight(id) ? *directionalLight(id) : DirectionalLightComponent{},
+                                         directionalLight(id) != nullptr});
         }
     }
     return snapshot;
@@ -229,6 +247,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             (entity.hasMaterial && !validMaterial(entity.material)) ||
             (entity.hasPhysics && !validPhysics(entity.physics)) ||
             (entity.hasScript && !validScriptAssetPath(entity.script.assetPath)) ||
+            (entity.hasCamera && !validCamera(entity.camera)) ||
+            (entity.hasDirectionalLight && !validDirectionalLight(entity.directionalLight)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -243,6 +263,10 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.physics_.emplace(entity.id, entity.physics);
         if (entity.hasScript)
             restored.scripts_.emplace(entity.id, entity.script);
+        if (entity.hasCamera)
+            restored.cameras_.emplace(entity.id, entity.camera);
+        if (entity.hasDirectionalLight)
+            restored.directionalLights_.emplace(entity.id, entity.directionalLight);
     }
 
     *this = std::move(restored);
