@@ -571,3 +571,78 @@ def test_generate_plan_validates_physics_actions(tmp_path, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["plan"][0]["type"] == "set_physics"
 
+
+def test_full_playable_scene_plan_writes_camera_player_and_physics_scripts(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Create a playable third-person scene with a player, ground, camera and sunlight"
+    }).json()["task_id"]
+
+    camera_script = (
+        "function OnUpdate(dt)\n"
+        "  local px, py, pz = entity.get_position_by_name('Player')\n"
+        "  local cx, cy, cz = entity.get_position()\n"
+        "  local alpha = math.min(1, dt * 5)\n"
+        "  entity.set_position(cx + (px - cx) * alpha, cy + (py + 3 - cy) * alpha, cz + (pz + 6 - cz) * alpha)\n"
+        "end\n"
+    )
+    player_script = (
+        "function OnUpdate(dt)\n"
+        "  physics.move_character(0, -5 * dt)\n"
+        "end\n"
+    )
+    actions = [
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "set_transform", "entity_id": "Main Camera",
+         "position": [0, 4, 8], "rotation": [-0.35, 0, 0]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65, "near_plane": 0.1, "far_plane": 800, "primary": True},
+        {"type": "create_lua_script", "entity_id": "Main Camera",
+         "script_path": "Scripts/camera_follow.lua", "script_content": camera_script},
+        {"type": "create_entity", "name": "Directional Light"},
+        {"type": "set_transform", "entity_id": "Directional Light",
+         "rotation": [-0.8, 0.35, 0]},
+        {"type": "set_directional_light", "entity_id": "Directional Light",
+         "light_color": [1.0, 0.92, 0.82], "intensity": 1.4},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0, 1, 0]},
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 1, 0.5],
+         "mass": 1, "restitution": 0, "use_gravity": True, "is_static": False},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player_controller.lua", "script_content": player_script},
+        {"type": "create_entity", "name": "Ground"},
+        {"type": "set_transform", "entity_id": "Ground", "position": [0, -1, 0],
+         "scale": [10, 1, 10]},
+        {"type": "set_physics", "entity_id": "Ground", "half_extents": [10, 0.5, 10],
+         "mass": 1, "restitution": 0, "use_gravity": False, "is_static": True}
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["editor_action_count"] == 14
+
+    plan_lines = (project / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert plan_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert plan_lines[2] == "14"
+    assert any(line == "SET_CAMERA\tMain Camera\t65.0\t0.1\t800.0\t1" for line in plan_lines)
+    assert any(line.startswith("SET_DIRECTIONAL_LIGHT\tDirectional Light\t") for line in plan_lines)
+    assert any(line.startswith("SET_PHYSICS\tPlayer\t") for line in plan_lines)
+    assert any(line.startswith("SET_PHYSICS\tGround\t") for line in plan_lines)
+
+    camera_file = project / "Assets" / "Scripts" / "camera_follow.lua"
+    player_file = project / "Assets" / "Scripts" / "player_controller.lua"
+    assert camera_file.read_text(encoding="utf-8") == camera_script
+    assert player_file.read_text(encoding="utf-8") == player_script
+    assert sum(line.startswith("ATTACH_LUA_SCRIPT\t") for line in plan_lines) == 2
+
