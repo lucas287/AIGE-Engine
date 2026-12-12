@@ -115,6 +115,28 @@ int main() {
     check(runtime.executeString("assert(not input.was_mouse_button_released('right'))"),
           "mouse release transition lasts one input frame");
 
+    aige::Scene lookupScene;
+    const auto lookupPlayer = lookupScene.createEntity("Player");
+    const auto lookupCamera = lookupScene.createEntity("Camera");
+    if (auto* transform = lookupScene.transform(lookupPlayer))
+        transform->value.position = {3.0f, 4.0f, 5.0f};
+    aige::LuaRuntime lookupRuntime;
+    check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
+          "bind a Lua camera script to its own entity");
+    check(lookupRuntime.executeString(
+        "assert(type(entity.get_position_by_name) == 'function'); "
+        "local x, y, z = entity.get_position_by_name('Player'); "
+        "assert(x == 3 and y == 4 and z == 5)"),
+        "Lua can read another entity position by its exact name");
+    const auto ambiguousPlayer = lookupScene.createEntity("Player");
+    check(!lookupRuntime.executeString("entity.get_position_by_name('Player')"),
+          "Lua rejects ambiguous entity names instead of choosing an arbitrary target");
+    lookupScene.destroyEntity(ambiguousPlayer);
+    check(lookupRuntime.executeString(
+        "local x, y, z = entity.get_position_by_name('Player'); "
+        "assert(x == 3 and y == 4 and z == 5)"),
+        "Lua position lookup recovers after an ambiguous target is removed");
+
     aige::Scene jumpScene;
     const aige::EntityId jumpFloor = jumpScene.createEntity("Jump Floor");
     const aige::EntityId jumpPlayer = jumpScene.createEntity("Jump Player");
