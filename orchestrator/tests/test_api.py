@@ -301,3 +301,27 @@ def test_generated_lua_script_rejects_assets_symlink_escape(tmp_path, monkeypatc
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 400
     assert not (outside / "Scripts" / "player.lua").exists()
+
+
+def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a simple player that moves forward"
+    }).json()["task_id"]
+    generated = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert generated.status_code == 200
+    assert generated.json()["status"] == "planned"
+    assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
+    script = project / "Assets" / "Scripts" / "player_controller.lua"
+    assert not script.exists()
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    assert "entity.translate(0, 0, 2 * dt)" in script.read_text(encoding="utf-8")
+    bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
+    assert "CREATE_ENTITY\tPlayer" in bridge
+    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
