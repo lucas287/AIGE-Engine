@@ -1087,8 +1087,8 @@ void Editor::drawInspector(Scene& scene) {
                 }
             }
             defaults.primary = !hasPrimaryCamera;
+            pushUndo(scene);
             if (scene.setCamera(selectedEntity_, defaults)) {
-                pushUndo(scene);
                 sceneDirty_ = true;
                 statusMessage_ = "Componente de camera adicionado.";
             }
