@@ -457,7 +457,7 @@ def test_ai_camera_and_directional_light_actions_are_serialized_after_approval(t
     ).splitlines()
     assert lines[3] == "CREATE_ENTITY\tMain Camera"
     assert lines[4] == "SET_TRANSFORM\tMain Camera\t0.0\t2.0\t6.0\t-0.2\t0.0\t0.0\t\t\t"
-    assert lines[5] == "SET_CAMERA\tMain Camera\t70\t0.1\t500\t1"
+    assert lines[5] == "SET_CAMERA\tMain Camera\t70.0\t0.1\t500.0\t1"
     assert lines[6] == "CREATE_ENTITY\tSun"
     assert lines[8] == "SET_DIRECTIONAL_LIGHT\tSun\t1.0\t0.9\t0.75\t1.8"
 
