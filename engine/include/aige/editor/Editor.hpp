@@ -23,6 +23,7 @@ public:
     void render(Scene& scene);
     void updatePhysics(Scene& scene, float deltaSeconds);
     void updateScripts(Scene& scene, float deltaSeconds);
+    void stopPlayMode(Scene& scene);
     void processInputEvent(const SDL_Event& event);
     bool consumeFocusRequest() { const bool requested = focusRequest_; focusRequest_ = false; return requested; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
@@ -138,7 +139,6 @@ private:
 
     void processApprovedAiPlan(Scene& scene);
     bool startPlayMode(Scene& scene);
-    void stopPlayMode(Scene& scene);
     void drawMenuBar(Scene& scene);
     void drawProjectDialog(Scene& scene);
     void drawProjectSettingsDialog();
