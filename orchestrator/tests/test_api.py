@@ -708,3 +708,49 @@ def test_generate_plan_attaches_context_report_to_task(tmp_path, monkeypatch):
         "Scenes/main.scene", "Scripts/main.lua"
     ]
     assert payload["status"] == "planned"
+
+
+
+def test_shared_action_validation_rejects_non_finite_and_windows_paths(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Check invalid transforms"
+    }).json()["task_id"]
+
+    non_finite = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "set_transform", "entity_id": "Player",
+        "position": [0, float("nan"), 0]
+    }]})
+    assert non_finite.status_code == 422
+
+    windows_path = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_lua_script", "entity_id": "Player",
+        "script_path": r"Scripts\\..\\outside.lua",
+        "script_content": "function OnUpdate(dt) end"
+    }]})
+    assert windows_path.status_code == 422
+
+
+def test_generate_plan_uses_same_validation_for_model_output(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [{
+        "type": "set_transform", "entity_id": "Player",
+        "position": [0, float("nan"), 0]
+    }])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create player"
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert response.status_code == 502
+    assert "finite" in response.json()["detail"].lower()
