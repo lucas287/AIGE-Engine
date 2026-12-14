@@ -152,6 +152,99 @@ def collect_project_context(root: Path) -> tuple[list[dict], dict]:
     return context, report
 
 
+
+def validate_action(action: PlannedAction) -> dict:
+    """Apply the same domain rules to human-submitted and model-generated plans."""
+    item = action.model_dump(exclude_none=True)
+    if action.type in {"create_scene", "create_entity"} and not action.name:
+        raise ValueError(f"{action.type} requires name")
+
+    def finite_vector(values, label, low=None, high=None):
+        import math
+        if values is None:
+            return
+        if len(values) != 3 or any(not math.isfinite(value) for value in values):
+            raise ValueError(f"{label} must contain 3 finite numbers")
+        if low is not None and any(value < low for value in values):
+            raise ValueError(f"{label} values are below the supported range")
+        if high is not None and any(value > high for value in values):
+            raise ValueError(f"{label} values are above the supported range")
+
+    def safe_relative_file(value: str, suffix: str, label: str):
+        path = Path(value)
+        if (not value or path.is_absolute() or ".." in path.parts or "." in path.parts
+                or "\\\\" in value or ":" in value or path.suffix.lower() != suffix):
+            raise ValueError(f"{label} must be a safe relative {suffix} path")
+
+    if action.type == "set_transform":
+        if not action.entity_id or all(value is None for value in
+                (action.position, action.rotation, action.scale)):
+            raise ValueError("set_transform requires entity_id and a transform")
+        for vector in (action.position, action.rotation, action.scale):
+            finite_vector(vector, "Transform vector", -100000, 100000)
+        if action.scale is not None and any(value <= 0 for value in action.scale):
+            raise ValueError("Scale values must be positive")
+
+    if action.type == "set_physics":
+        if (not action.entity_id or action.half_extents is None or
+                action.mass is None or action.restitution is None or
+                action.use_gravity is None or action.is_static is None):
+            raise ValueError("set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
+        finite_vector(action.half_extents, "Physics half_extents", 0.05, 1000.0)
+        import math
+        if (not math.isfinite(action.mass) or not 0.05 <= action.mass <= 10000.0 or
+                not math.isfinite(action.restitution) or not 0.0 <= action.restitution <= 1.0):
+            raise ValueError("Physics values are outside supported ranges")
+
+    if action.type == "set_camera":
+        import math
+        if (not action.entity_id or action.fov_degrees is None or
+                action.near_plane is None or action.far_plane is None or action.primary is None):
+            raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
+        if (not all(math.isfinite(v) for v in (action.fov_degrees, action.near_plane, action.far_plane)) or
+                not 1.0 <= action.fov_degrees <= 179.0 or
+                not 0.001 <= action.near_plane <= 999999.0 or
+                not action.near_plane < action.far_plane <= 100000.0):
+            raise ValueError("Camera values are outside supported ranges")
+
+    if action.type == "set_directional_light":
+        import math
+        if not action.entity_id or action.light_color is None or action.intensity is None:
+            raise ValueError("set_directional_light requires entity_id, RGB light_color, and intensity")
+        finite_vector(action.light_color, "Directional light color", 0.0, 1.0)
+        if not math.isfinite(action.intensity) or not 0.0 <= action.intensity <= 100.0:
+            raise ValueError("Directional light values are outside supported ranges")
+
+    if action.type == "set_mesh":
+        if not action.entity_id or not action.asset_path:
+            raise ValueError("set_mesh requires entity_id and asset_path")
+        safe_relative_file(action.asset_path, ".obj", "Mesh path")
+
+    if action.type == "set_material":
+        import math
+        if not action.entity_id or action.base_color is None:
+            raise ValueError("set_material requires entity_id and RGB base_color")
+        finite_vector(action.base_color, "Material RGB", 0.0, 1.0)
+        if action.roughness is not None and (not math.isfinite(action.roughness) or not 0.04 <= action.roughness <= 1.0):
+            raise ValueError("Material roughness must be between 0.04 and 1")
+        if action.metallic is not None and (not math.isfinite(action.metallic) or not 0.0 <= action.metallic <= 1.0):
+            raise ValueError("Material metallic must be between 0 and 1")
+
+    if action.type == "attach_lua_script":
+        if not action.entity_id or not action.script_path:
+            raise ValueError("attach_lua_script requires entity_id and script_path")
+        safe_relative_file(action.script_path, ".lua", "Script path")
+
+    if action.type == "create_lua_script":
+        if not action.entity_id or not action.script_path or not action.script_content:
+            raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
+        safe_relative_file(action.script_path, ".lua", "Generated script path")
+        if (chr(0) in action.script_content or not action.script_content.strip()
+                or len(action.script_content.encode("utf-8")) > 16384):
+            raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
+    return item
+
+
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
     record = {"time": datetime.now(timezone.utc).isoformat(), **event}
@@ -256,73 +349,10 @@ def get_task(task_id: str):
 @app.post("/api/tasks/{task_id}/plan")
 def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
-    validated = []
-    for action in request.actions:
-        item = action.model_dump(exclude_none=True)
-        if action.type in {"create_scene", "create_entity"} and not action.name:
-            raise HTTPException(status_code=422, detail=f"{action.type} requires name")
-        if action.type == "set_transform":
-            if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
-                raise HTTPException(status_code=422, detail="set_transform requires entity_id and a transform")
-            for vector in (action.position, action.rotation, action.scale):
-                if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
-                    raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
-        if action.type == "set_physics":
-            extents = action.half_extents
-            if (not action.entity_id or extents is None or len(extents) != 3 or
-                    action.mass is None or action.restitution is None or
-                    action.use_gravity is None or action.is_static is None):
-                raise HTTPException(status_code=422, detail="set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
-            if (any(not 0.05 <= value <= 1000.0 for value in extents) or
-                    not 0.05 <= action.mass <= 10000.0 or
-                    not 0.0 <= action.restitution <= 1.0):
-                raise HTTPException(status_code=422, detail="Physics values are outside supported ranges")
-        if action.type == "set_camera":
-            if (not action.entity_id or action.fov_degrees is None or
-                    action.near_plane is None or action.far_plane is None or
-                    action.primary is None):
-                raise HTTPException(status_code=422, detail="set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
-            if (not 1.0 <= action.fov_degrees <= 179.0 or
-                    not 0.001 <= action.near_plane <= 999999.0 or
-                    not action.near_plane < action.far_plane <= 100000.0):
-                raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
-        if action.type == "set_directional_light":
-            color = action.light_color
-            if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
-                raise HTTPException(status_code=422, detail="set_directional_light requires entity_id, RGB light_color, and intensity")
-            if (any(not 0.0 <= value <= 1.0 for value in color) or
-                    not 0.0 <= action.intensity <= 100.0):
-                raise HTTPException(status_code=422, detail="Directional light values are outside supported ranges")
-        if action.type == "set_mesh":
-            if not action.entity_id or not action.asset_path:
-                raise HTTPException(status_code=422, detail="set_mesh requires entity_id and asset_path")
-            mesh_path = Path(action.asset_path)
-            if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.asset_path or ":" in action.asset_path or mesh_path.suffix.lower() != ".obj":
-                raise HTTPException(status_code=422, detail="Mesh path must be a safe relative .obj path inside Assets")
-        if action.type == "set_material":
-            if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
-                raise HTTPException(status_code=422, detail="set_material requires entity_id and RGB base_color")
-            if any(not 0.0 <= v <= 1.0 for v in action.base_color):
-                raise HTTPException(status_code=422, detail="Material RGB values must be between 0 and 1")
-            if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
-                raise HTTPException(status_code=422, detail="Material roughness must be between 0.04 and 1")
-            if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
-                raise HTTPException(status_code=422, detail="Material metallic must be between 0 and 1")
-        if action.type == "attach_lua_script":
-            if not action.entity_id or not action.script_path:
-                raise HTTPException(status_code=422, detail="attach_lua_script requires entity_id and script_path")
-            script = Path(action.script_path)
-            if script.is_absolute() or ".." in script.parts or script.suffix.lower() != ".lua":
-                raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside the project")
-        if action.type == "create_lua_script":
-            if not action.entity_id or not action.script_path or not action.script_content:
-                raise HTTPException(status_code=422, detail="create_lua_script requires entity_id, script_path, and script_content")
-            script = Path(action.script_path)
-            if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower() != ".lua":
-                raise HTTPException(status_code=422, detail="Generated script path must be a safe relative .lua path inside Assets")
-            if chr(0) in action.script_content or not action.script_content.strip():
-                raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
-        validated.append(item)
+    try:
+        validated = [validate_action(action) for action in request.actions]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     task["plan"] = validated
     task["provider"] = request.provider
     task["status"] = "planned"
@@ -341,82 +371,12 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     context, context_report = collect_project_context(root)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
-        validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
-        if not 1 <= len(validated) <= 100:
+        if not isinstance(proposed, list) or not 1 <= len(proposed) <= 100:
             raise ValueError("The provider returned an invalid action count")
-        for item in validated:
-            action = PlannedAction.model_validate(item)
-            if action.type in {"create_scene","create_entity"} and not action.name:
-                raise ValueError(f"{action.type} requires name")
-            if action.type == "set_transform":
-                if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
-                    raise ValueError("set_transform requires entity_id and a transform")
-                for vector in (action.position,action.rotation,action.scale):
-                    if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
-                        raise ValueError("Transform vectors must contain 3 bounded numbers")
-            if action.type == "set_physics":
-                extents = action.half_extents
-                if (not action.entity_id or extents is None or len(extents) != 3 or
-                        action.mass is None or action.restitution is None or
-                        action.use_gravity is None or action.is_static is None):
-                    raise ValueError("set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
-                if (any(not 0.05 <= value <= 1000.0 for value in extents) or
-                        not 0.05 <= action.mass <= 10000.0 or
-                        not 0.0 <= action.restitution <= 1.0):
-                    raise ValueError("Physics values are outside supported ranges")
-            if action.type == "set_camera":
-                if (not action.entity_id or action.fov_degrees is None or
-                        action.near_plane is None or action.far_plane is None or
-                        action.primary is None):
-                    raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
-                if (not 1.0 <= action.fov_degrees <= 179.0 or
-                        not 0.001 <= action.near_plane <= 999999.0 or
-                        not action.near_plane < action.far_plane <= 100000.0):
-                    raise ValueError("Camera values are outside supported ranges")
-            if action.type == "set_directional_light":
-                color = action.light_color
-                if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
-                    raise ValueError("set_directional_light requires entity_id, RGB light_color, and intensity")
-                if (any(not 0.0 <= value <= 1.0 for value in color) or
-                        not 0.0 <= action.intensity <= 100.0):
-                    raise ValueError("Directional light values are outside supported ranges")
-            if action.type == "set_mesh":
-                if not action.entity_id or not action.asset_path:
-                    raise ValueError("set_mesh requires entity_id and asset_path")
-                mesh_path=Path(action.asset_path)
-                if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.asset_path or ":" in action.asset_path or mesh_path.suffix.lower() != ".obj":
-                    raise ValueError("Mesh path must be a safe relative .obj path inside Assets")
-            if action.type == "set_material":
-                if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
-                    raise ValueError("set_material requires entity_id and RGB base_color")
-                if any(not 0.0 <= v <= 1.0 for v in action.base_color):
-                    raise ValueError("Material RGB values must be between 0 and 1")
-                if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
-                    raise ValueError("Material roughness must be between 0.04 and 1")
-                if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
-                    raise ValueError("Material metallic must be between 0 and 1")
-            if action.type == "attach_lua_script":
-                if not action.entity_id or not action.script_path:
-                    raise ValueError("attach_lua_script requires entity_id and script_path")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or script.suffix.lower()!=".lua":
-                    raise ValueError("Script path must be a relative .lua path inside the project")
-            if action.type == "create_lua_script":
-                if not action.entity_id or not action.script_path or not action.script_content:
-                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
-                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
-                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
-                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
-            if action.type == "create_lua_script":
-                if not action.entity_id or not action.script_path or not action.script_content:
-                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
-                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
-                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
-                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
+        validated = [
+            validate_action(PlannedAction.model_validate(item))
+            for item in proposed
+        ]
     except ProviderError as exc:
         raise HTTPException(status_code=503,detail=str(exc)) from exc
     except (ValueError,TypeError) as exc:
