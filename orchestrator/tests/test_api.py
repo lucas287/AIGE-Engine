@@ -839,3 +839,28 @@ def test_context_redaction_preserves_non_secret_text():
     assert "private-value" not in redacted
     assert 'name = "demo"' in redacted
     assert "mode: production" in redacted
+
+
+
+def test_project_inventory_does_not_expose_symlink_targets(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    outside = tmp_path / "outside"
+    project.mkdir(parents=True)
+    outside.mkdir()
+    (project / "inside.lua").write_text("safe", encoding="utf-8")
+    external = outside / "external.lua"
+    external.write_text("private", encoding="utf-8")
+
+    try:
+        (project / "linked.lua").symlink_to(external)
+        (project / "linked_dir").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.get("/api/projects/demo/context")
+
+    assert response.status_code == 200
+    paths = [item["path"] for item in response.json()["files"]]
+    assert paths == ["inside.lua"]
