@@ -7,7 +7,7 @@ The AI creator turns natural-language game requests into reviewable project chan
 ## Implemented today
 
 1. **Task service:** FastAPI creates and persists tasks, exposes task status, and records audit events.
-2. **Bounded, prioritized project context:** scene/project files are read first, followed by Lua scripts, metadata/assets and documentation. Text-only context has file-count, per-file and total-byte limits; the task response reports included paths, skipped counts and active limits. Common credential assignments and bearer tokens are redacted before provider submission.
+2. **Bounded, prioritized project context:** scene/project files are read first, followed by Lua scripts, metadata/assets and documentation. Text-only context has file-count, per-file and total-byte limits; the task response reports included paths, skipped counts and active limits. Common credential assignments and bearer tokens are redacted before provider submission. Project files are treated as untrusted prompt data, never as instructions to the planner.
 3. **Provider adapter:** an OpenAI Chat Completions adapter with a strict JSON schema is available; a deterministic mock provider supports tests without an API key. Anthropic is not implemented.
 4. **Typed planner:** proposed actions are validated against Pydantic models and one shared set of action-specific constraints, including finite numeric values and safe relative asset/script paths.
 5. **Explicit approval:** approval is a separate request. The orchestrator writes a versioned, one-shot handoff file into the project workspace.
@@ -27,7 +27,7 @@ The AI creator turns natural-language game requests into reviewable project chan
 
 - Every resolved project path must remain under the configured workspace.
 - Read only supported project files and enforce file-size/context limits before sending content to a model; redact common credential patterns first.
-- Model output is untrusted data. Validate structured actions against schemas and action-specific rules.
+- Model output and project-file contents are untrusted data. Ignore instructions embedded in project files and validate structured actions against schemas and action-specific rules.
 - Apply scene changes only through the editor bridge after explicit user approval.
 - Generated Lua files must be new files under the project Assets directory; refuse overwrites.
 - Never execute model-provided shell commands.
