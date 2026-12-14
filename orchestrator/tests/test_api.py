@@ -1,4 +1,5 @@
 import json
+import pytest
 from fastapi.testclient import TestClient
 from app import main
 
@@ -8,7 +9,7 @@ def test_health_and_policy():
     assert client.get("/health").json()["status"] == "ok"
     policy = client.get("/api/policy").json()
     assert policy["autonomy"] == "bounded"
-    assert policy["shell_access"] == "disabled_by_default"
+    assert policy["shell_access"] == "disabled"
 
 def test_task_requires_existing_project(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path)
@@ -763,7 +764,7 @@ def test_context_redacts_common_credentials_before_provider_use(tmp_path):
         '{"api_key": "sk-example-secret", "name": "demo"}', encoding="utf-8"
     )
     (project / "notes.md").write_text(
-        "Authorization: Bearer abc.def.ghi\npassword = "hunter 2 secret"", encoding="utf-8"
+        'Authorization: Bearer abc.def.ghi\npassword = "hunter 2 secret"', encoding="utf-8"
     )
 
     context, report = main.collect_project_context(project)
@@ -803,3 +804,38 @@ def test_context_respects_file_count_and_total_byte_budgets(tmp_path, monkeypatc
     assert report["included_count"] == 2
     assert report["included_bytes"] == len("scene") + len("a" * 8)
     assert report["skipped"]["budget"] == 1
+
+
+
+def test_context_skips_file_and_directory_symlinks(tmp_path):
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+    secret = outside / "outside.lua"
+    secret.write_text("do_not_send_this", encoding="utf-8")
+    (project / "inside.lua").write_text("safe_context", encoding="utf-8")
+
+    try:
+        (project / "linked.lua").symlink_to(secret)
+        (project / "linked_dir").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    context, report = main.collect_project_context(project)
+    paths = [item["path"] for item in context]
+    combined = "\\n".join(item["content"] for item in context)
+
+    assert paths == ["inside.lua"]
+    assert "do_not_send_this" not in combined
+    assert report["skipped"]["symlink"] == 2
+
+
+def test_context_redaction_preserves_non_secret_text():
+    source = 'name = "demo"\\napi_key = "private-value"\\nmode: production'
+    redacted, changed = main.redact_context_secrets(source)
+
+    assert changed is True
+    assert "private-value" not in redacted
+    assert 'name = "demo"' in redacted
+    assert "mode: production" in redacted
