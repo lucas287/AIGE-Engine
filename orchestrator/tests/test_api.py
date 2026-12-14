@@ -824,7 +824,7 @@ def test_context_skips_file_and_directory_symlinks(tmp_path):
 
     context, report = main.collect_project_context(project)
     paths = [item["path"] for item in context]
-    combined = "\\n".join(item["content"] for item in context)
+    combined = "\n".join(item["content"] for item in context)
 
     assert paths == ["inside.lua"]
     assert "do_not_send_this" not in combined
@@ -832,7 +832,7 @@ def test_context_skips_file_and_directory_symlinks(tmp_path):
 
 
 def test_context_redaction_preserves_non_secret_text():
-    source = 'name = "demo"\\napi_key = "private-value"\\nmode: production'
+    source = 'name = "demo"\napi_key = "private-value"\nmode: production'
     redacted, changed = main.redact_context_secrets(source)
 
     assert changed is True
