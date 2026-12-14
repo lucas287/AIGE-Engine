@@ -62,9 +62,11 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Editor Criar com IA panel and application receipt polling
 - [ ] Anthropic provider adapter
 - [x] Prioritized text context with included-file list, skipped-file counts and explicit context budgets
+- [x] Exclude file and directory symlinks from AI context collection and project inventory
 - [x] Redact common credential assignments and bearer tokens before provider submission
 - [x] Treat project file contents as untrusted data in the AI provider prompt
 - [x] Share strict action validation between manual and AI-generated plans
+- [x] Add regression coverage for symlink isolation and credential-redaction preservation (execution pending)
 - [ ] Reviewable general file patches, diff preview and rollback snapshots
 - [ ] Expanded versioned editor bridge for additional engine systems
 - [ ] Controlled build/test execution with allowlisted commands and captured logs
