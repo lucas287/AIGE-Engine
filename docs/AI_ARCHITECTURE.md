@@ -7,7 +7,7 @@ The AI creator turns natural-language game requests into reviewable project chan
 ## Implemented today
 
 1. **Task service:** FastAPI creates and persists tasks, exposes task status, and records audit events.
-2. **Bounded project context:** the orchestrator inventories supported project files and reads a limited number/size of files for planning.
+2. **Bounded, prioritized project context:** scene/project files are read first, followed by Lua scripts, metadata/assets and documentation. Text-only context has file-count, per-file and total-byte limits; the task response reports included paths, skipped counts and active limits.
 3. **Provider adapter:** an OpenAI Chat Completions adapter with a strict JSON schema is available; a deterministic mock provider supports tests without an API key. Anthropic is not implemented.
 4. **Typed planner:** proposed actions are validated against Pydantic models and action-specific constraints before a plan can be approved.
 5. **Explicit approval:** approval is a separate request. The orchestrator writes a versioned, one-shot handoff file into the project workspace.
@@ -16,7 +16,7 @@ The AI creator turns natural-language game requests into reviewable project chan
 
 ## Remaining delivery sequence
 
-1. **Better project understanding:** prioritize scene files, scripts, asset manifests and engine metadata; report which files were included or omitted; enforce context budgets consistently.
+1. **Better project understanding:** include richer semantic parsing of scene/asset metadata, summarize large source files safely and surface context omissions in the editor UI.
 2. **Reviewable file patches:** add proposed file changes with path validation, diff preview, hashes and rollback snapshots. Generated Lua files currently use a restricted create-new-file path, not a general patch system.
 3. **Richer engine bridge:** expand typed actions only when the matching engine component and validation exist; keep the protocol versioned and backward compatible.
 4. **Build/test loop:** allowlisted CMake/CTest commands, captured logs, bounded retries and failure summaries. No unrestricted shell access.
