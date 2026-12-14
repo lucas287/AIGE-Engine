@@ -110,9 +110,11 @@ def redact_context_secrets(content: str) -> tuple[str, bool]:
 def collect_project_context(root: Path) -> tuple[list[dict], dict]:
     """Collect bounded, prioritized text context without following paths outside the project."""
     candidates = []
-    skipped = {"unsupported": 0, "oversized": 0, "outside_project": 0, "unreadable": 0, "budget": 0}
+    skipped = {"unsupported": 0, "oversized": 0, "outside_project": 0, "unreadable": 0, "budget": 0, "symlink": 0}
     redacted_files = 0
     for current, dirs, names in os.walk(root, followlinks=False):
+        symlink_dirs = [directory for directory in dirs if (Path(current) / directory).is_symlink()]
+        skipped["symlink"] += len(symlink_dirs)
         dirs[:] = sorted(
             directory for directory in dirs
             if directory not in IGNORED_DIRS
@@ -120,6 +122,9 @@ def collect_project_context(root: Path) -> tuple[list[dict], dict]:
         )
         for name in names:
             candidate = Path(current) / name
+            if candidate.is_symlink():
+                skipped["symlink"] += 1
+                continue
             if candidate.suffix.lower() not in CONTEXT_TEXT_SUFFIXES:
                 skipped["unsupported"] += 1
                 continue
