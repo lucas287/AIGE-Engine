@@ -62,7 +62,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Editor Criar com IA panel and application receipt polling
 - [ ] Anthropic provider adapter
 - [x] Prioritized text context with included-file list, skipped-file counts and explicit context budgets
-- [x] Redact common credential assignments and bearer tokens before provider submission
+- [x] Redact common credential assignments and bearer tokens before provider submission\n- [x] Treat project file contents as untrusted data in the AI provider prompt
 - [x] Share strict action validation between manual and AI-generated plans
 - [ ] Reviewable general file patches, diff preview and rollback snapshots
 - [ ] Expanded versioned editor bridge for additional engine systems
