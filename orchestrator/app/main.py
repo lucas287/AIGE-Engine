@@ -299,11 +299,14 @@ def project_context(project: str):
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     files = []
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+    for current, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in IGNORED_DIRS and not (Path(current) / d).is_symlink()
+        )
         for name in sorted(names):
             candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
+            if candidate.is_symlink() or candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
                 continue
             try:
                 relative = candidate.relative_to(root).as_posix()
