@@ -173,7 +173,7 @@ def validate_action(action: PlannedAction) -> dict:
     def safe_relative_file(value: str, suffix: str, label: str):
         path = Path(value)
         if (not value or path.is_absolute() or ".." in path.parts or "." in path.parts
-                or "\\\\" in value or ":" in value or path.suffix.lower() != suffix):
+                or "\\" in value or ":" in value or path.suffix.lower() != suffix):
             raise ValueError(f"{label} must be a safe relative {suffix} path")
 
     if action.type == "set_transform":
