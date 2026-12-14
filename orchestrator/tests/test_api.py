@@ -793,7 +793,7 @@ def test_context_respects_file_count_and_total_byte_budgets(tmp_path, monkeypatc
     (project / "Scripts" / "a.lua").write_text("a" * 8, encoding="utf-8")
     (project / "Scripts" / "b.lua").write_text("b" * 8, encoding="utf-8")
     monkeypatch.setattr(main, "CONTEXT_MAX_FILES", 2)
-    monkeypatch.setattr(main, "CONTEXT_MAX_TOTAL_BYTES", 12)
+    monkeypatch.setattr(main, "CONTEXT_MAX_TOTAL_BYTES", 13)
 
     context, report = main.collect_project_context(project)
 
