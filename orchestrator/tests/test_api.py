@@ -754,3 +754,32 @@ def test_generate_plan_uses_same_validation_for_model_output(tmp_path, monkeypat
     )
     assert response.status_code == 502
     assert "finite" in response.json()["detail"].lower()
+
+
+def test_context_redacts_common_credentials_before_provider_use(tmp_path):
+    project = tmp_path / "demo"
+    project.mkdir()
+    (project / "settings.json").write_text(
+        '{"api_key": "sk-example-secret", "name": "demo"}', encoding="utf-8"
+    )
+    (project / "notes.md").write_text(
+        "Authorization: Bearer abc.def.ghi\npassword = hunter2", encoding="utf-8"
+    )
+
+    context, report = main.collect_project_context(project)
+    combined = "\n".join(item["content"] for item in context)
+
+    assert "sk-example-secret" not in combined
+    assert "abc.def.ghi" not in combined
+    assert "hunter2" not in combined
+    assert "[REDACTED]" in combined
+    assert report["redacted_files"] == 2
+
+
+def test_policy_does_not_advertise_unimplemented_patch_or_test_execution():
+    policy = client.get("/api/policy").json()
+
+    assert policy["shell_access"] == "disabled"
+    assert "general_file_patches" in policy["not_implemented"]
+    assert "build_and_test_execution" in policy["not_implemented"]
+    assert "propose_patch" not in policy["allowed"]
