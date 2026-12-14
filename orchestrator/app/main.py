@@ -68,6 +68,90 @@ def project_path(name: str) -> Path:
         raise HTTPException(status_code=400, detail="Invalid project path")
     return path
 
+CONTEXT_TEXT_SUFFIXES = {".aige", ".scene", ".lua", ".mtl", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
+CONTEXT_MAX_FILES = 30
+CONTEXT_MAX_FILE_BYTES = 16384
+CONTEXT_MAX_TOTAL_BYTES = 65536
+
+
+def context_priority(relative_path: str) -> tuple[int, str]:
+    """Lower scores are more useful to understand a game's current structure."""
+    path = Path(relative_path)
+    parts = [part.lower() for part in path.parts]
+    name = path.name.lower()
+    suffix = path.suffix.lower()
+    if suffix in {".aige", ".scene"} or name in {"project.json", "project.aige", "manifest.json"}:
+        score = 0
+    elif suffix == ".lua" or "scripts" in parts:
+        score = 1
+    elif suffix == ".json" or "assets" in parts:
+        score = 2
+    elif suffix in {".md", ".txt"}:
+        score = 3
+    else:
+        score = 4
+    return score, relative_path.lower()
+
+
+def collect_project_context(root: Path) -> tuple[list[dict], dict]:
+    """Collect bounded, prioritized text context without following paths outside the project."""
+    candidates = []
+    skipped = {"unsupported": 0, "oversized": 0, "outside_project": 0, "unreadable": 0, "budget": 0}
+    for current, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(
+            directory for directory in dirs
+            if directory not in IGNORED_DIRS
+            and not (Path(current) / directory).is_symlink()
+        )
+        for name in names:
+            candidate = Path(current) / name
+            if candidate.suffix.lower() not in CONTEXT_TEXT_SUFFIXES:
+                skipped["unsupported"] += 1
+                continue
+            try:
+                resolved = candidate.resolve(strict=True)
+                if root not in resolved.parents or not resolved.is_file():
+                    skipped["outside_project"] += 1
+                    continue
+                size = resolved.stat().st_size
+            except (OSError, ValueError):
+                skipped["unreadable"] += 1
+                continue
+            if size > CONTEXT_MAX_FILE_BYTES:
+                skipped["oversized"] += 1
+                continue
+            relative = candidate.relative_to(root).as_posix()
+            candidates.append((context_priority(relative), relative, resolved, size))
+
+    candidates.sort(key=lambda item: item[0])
+    context = []
+    total_bytes = 0
+    for _, relative, resolved, size in candidates:
+        if len(context) >= CONTEXT_MAX_FILES or total_bytes + size > CONTEXT_MAX_TOTAL_BYTES:
+            skipped["budget"] += 1
+            continue
+        try:
+            content = resolved.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            skipped["unreadable"] += 1
+            continue
+        context.append({"path": relative, "content": content})
+        total_bytes += size
+
+    report = {
+        "included_files": [item["path"] for item in context],
+        "included_count": len(context),
+        "included_bytes": total_bytes,
+        "skipped": skipped,
+        "limits": {
+            "max_files": CONTEXT_MAX_FILES,
+            "max_file_bytes": CONTEXT_MAX_FILE_BYTES,
+            "max_total_bytes": CONTEXT_MAX_TOTAL_BYTES,
+        },
+    }
+    return context, report
+
+
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
     record = {"time": datetime.now(timezone.utc).isoformat(), **event}
@@ -254,30 +338,7 @@ def propose_plan(task_id: str, request: PlanRequest):
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
-    context = []
-    total_bytes = 0
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
-        for name in sorted(names):
-            candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
-                continue
-            try:
-                resolved = candidate.resolve(strict=True)
-                if root not in resolved.parents or not resolved.is_file():
-                    continue
-                size = resolved.stat().st_size
-                if size > 16384 or total_bytes + size > 65536:
-                    continue
-                content = resolved.read_text(encoding="utf-8")
-            except (OSError, UnicodeError, ValueError):
-                continue
-            context.append({"path":candidate.relative_to(root).as_posix(),"content":content})
-            total_bytes += size
-            if len(context) >= 30:
-                break
-        if len(context) >= 30:
-            break
+    context, context_report = collect_project_context(root)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
@@ -361,10 +422,11 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=502,detail=f"Provider returned an invalid plan: {exc}") from exc
     task["plan"]=validated
+    task["context_report"] = context_report
     task["provider"]=request.provider
     task["status"]="planned"
     task["updated_at"]=datetime.now(timezone.utc).isoformat()
-    task["note"]="AI-generated proposal validated and saved. Actions have not been executed."
+    task["note"]="AI-generated proposal validated and saved. Actions have not been executed. Context report is attached."
     TASKS.mkdir(parents=True,exist_ok=True)
     task_path(task_id).write_text(json.dumps(task,ensure_ascii=False,indent=2),encoding="utf-8")
     audit({"event":"plan_generated","task_id":task_id,"action_count":len(validated),"provider":request.provider})
