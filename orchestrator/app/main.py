@@ -93,10 +93,24 @@ def context_priority(relative_path: str) -> tuple[int, str]:
     return score, relative_path.lower()
 
 
+SECRET_ASSIGNMENT_RE = re.compile(
+    r'(?im)(["\']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|authorization|private[_-]?key)["\']?\s*[:=]\s*["\']?)([^"\'\s,}]+)',
+)
+BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*")
+
+
+def redact_context_secrets(content: str) -> tuple[str, bool]:
+    """Redact common credential assignments before project text reaches an AI provider."""
+    redacted, assignment_count = SECRET_ASSIGNMENT_RE.subn(r"\1[REDACTED]", content)
+    redacted, bearer_count = BEARER_TOKEN_RE.subn(r"\1[REDACTED]", redacted)
+    return redacted, bool(assignment_count or bearer_count)
+
+
 def collect_project_context(root: Path) -> tuple[list[dict], dict]:
     """Collect bounded, prioritized text context without following paths outside the project."""
     candidates = []
     skipped = {"unsupported": 0, "oversized": 0, "outside_project": 0, "unreadable": 0, "budget": 0}
+    redacted_files = 0
     for current, dirs, names in os.walk(root, followlinks=False):
         dirs[:] = sorted(
             directory for directory in dirs
@@ -135,6 +149,8 @@ def collect_project_context(root: Path) -> tuple[list[dict], dict]:
         except (OSError, UnicodeError):
             skipped["unreadable"] += 1
             continue
+        content, was_redacted = redact_context_secrets(content)
+        redacted_files += int(was_redacted)
         context.append({"path": relative, "content": content})
         total_bytes += size
 
@@ -142,6 +158,7 @@ def collect_project_context(root: Path) -> tuple[list[dict], dict]:
         "included_files": [item["path"] for item in context],
         "included_count": len(context),
         "included_bytes": total_bytes,
+        "redacted_files": redacted_files,
         "skipped": skipped,
         "limits": {
             "max_files": CONTEXT_MAX_FILES,
@@ -396,10 +413,11 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
 def policy():
     return {
         "autonomy": "bounded",
-        "allowed": ["read_project_context", "propose_patch", "write_inside_project_workspace", "run_allowlisted_tests"],
-        "approval_required": ["delete_project", "install_dependency", "change_credentials", "publish_build"],
-        "shell_access": "disabled_by_default",
-        "task_execution": "disabled_until_provider_and_patch_review_are_configured"
+        "allowed": ["read_bounded_project_context", "propose_typed_editor_actions"],
+        "approval_required": ["apply_editor_plan", "create_new_lua_script", "delete_project", "install_dependency", "change_credentials", "publish_build"],
+        "shell_access": "disabled",
+        "task_execution": "bounded_editor_handoff_only",
+        "not_implemented": ["general_file_patches", "build_and_test_execution", "automatic_failure_repair"]
     }
 
 
