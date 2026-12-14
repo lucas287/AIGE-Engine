@@ -28,7 +28,7 @@ jobs:
         run: ctest --test-dir engine/build -C Release --output-on-failure
 
       - name: Preparar pacote Windows
-        shell: pwsh
+        shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path package | Out-Null
           Copy-Item engine/build/Release/aige_runtime.exe package/
