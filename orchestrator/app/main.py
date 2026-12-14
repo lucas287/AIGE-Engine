@@ -94,7 +94,7 @@ def context_priority(relative_path: str) -> tuple[int, str]:
 
 
 SECRET_ASSIGNMENT_RE = re.compile(
-    r'(?im)(["\']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|authorization|private[_-]?key)["\']?\s*[:=]\s*["\']?)([^"\'\s,}]+)',
+    r'(?im)(["\']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|authorization|private[_-]?key)["\']?\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^,\r\n}]+)',
 )
 BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*")
 
@@ -102,8 +102,9 @@ BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*")
 def redact_context_secrets(content: str) -> tuple[str, bool]:
     """Redact common credential assignments before project text reaches an AI provider."""
     redacted, bearer_count = BEARER_TOKEN_RE.subn(r"\1[REDACTED]", content)
-    redacted, assignment_count = SECRET_ASSIGNMENT_RE.subn(r"\1[REDACTED]", redacted)
+    redacted, assignment_count = SECRET_ASSIGNMENT_RE.subn(r'\1"[REDACTED]"', redacted)
     return redacted, bool(assignment_count or bearer_count)
+
 
 
 def collect_project_context(root: Path) -> tuple[list[dict], dict]:
