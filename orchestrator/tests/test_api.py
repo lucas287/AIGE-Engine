@@ -646,3 +646,65 @@ def test_full_playable_scene_plan_writes_camera_player_and_physics_scripts(tmp_p
     assert player_file.read_text(encoding="utf-8") == player_script
     assert sum(line.startswith("ATTACH_LUA_SCRIPT\t") for line in plan_lines) == 2
 
+
+
+
+def test_context_prioritizes_scenes_and_scripts_and_reports_skips(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets" / "Scripts").mkdir(parents=True)
+    (project / "Scenes").mkdir()
+    (project / "Scenes" / "forest.scene").write_text("scene-data", encoding="utf-8")
+    (project / "Assets" / "Scripts" / "player.lua").write_text("function OnUpdate(dt) end", encoding="utf-8")
+    (project / "README.md").write_text("project notes", encoding="utf-8")
+    (project / "texture.png").write_bytes(b"not text context")
+    (project / "large.lua").write_text("x" * 17000, encoding="utf-8")
+
+    context, report = main.collect_project_context(project)
+
+    assert [item["path"] for item in context] == [
+        "Scenes/forest.scene",
+        "Assets/Scripts/player.lua",
+        "README.md",
+    ]
+    assert report["included_count"] == 3
+    assert report["included_bytes"] == sum(len(item["content"].encode("utf-8")) for item in context)
+    assert report["skipped"]["unsupported"] == 1
+    assert report["skipped"]["oversized"] == 1
+    assert report["limits"]["max_files"] == 30
+
+
+def test_generate_plan_attaches_context_report_to_task(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Scenes" / "main.scene").write_text("scene contents", encoding="utf-8")
+    (project / "Scripts").mkdir()
+    (project / "Scripts" / "main.lua").write_text("print('hello')", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: (
+        captured.update({"context": context}) or [
+            {"type": "create_scene", "name": "Generated"}
+        ]
+    ))
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a small game"
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert [item["path"] for item in captured["context"]] == [
+        "Scenes/main.scene", "Scripts/main.lua"
+    ]
+    assert payload["context_report"]["included_count"] == 2
+    assert payload["context_report"]["included_files"] == [
+        "Scenes/main.scene", "Scripts/main.lua"
+    ]
+    assert payload["status"] == "planned"
