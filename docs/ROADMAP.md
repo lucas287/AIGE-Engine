@@ -53,12 +53,20 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 
 ## AI development workflow
 
-- [x] Initial scoped AI task endpoint and explicit autonomy safety policy
-- [ ] ChatGPT and Claude provider adapters
-- [ ] Agent task planner and project context
-- [ ] Proposed code changes as reviewable patches
-- [ ] Controlled build/test execution and repair loop
-- [ ] User approval for destructive actions and publishing
+- [x] FastAPI task service, persisted task status and audit events
+- [x] Bounded project file inventory and context collection
+- [x] OpenAI Chat Completions provider adapter with strict structured output
+- [x] Deterministic mock provider for tests without an API key
+- [x] Typed action planner with action-specific validation
+- [x] Explicit approval and versioned one-shot editor handoff
+- [x] Editor Criar com IA panel and application receipt polling
+- [ ] Anthropic provider adapter
+- [ ] Prioritized project context with included/omitted file diagnostics
+- [ ] Reviewable general file patches, diff preview and rollback snapshots
+- [ ] Expanded versioned editor bridge for additional engine systems
+- [ ] Controlled build/test execution with allowlisted commands and captured logs
+- [ ] Failure diagnosis, bounded repair attempts and safe rollback
+- [ ] Verified end-to-end run: generate, approve, apply, build, launch and play a small prototype
 
 ## First game: dark fantasy survival RPG
 
