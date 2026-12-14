@@ -763,7 +763,7 @@ def test_context_redacts_common_credentials_before_provider_use(tmp_path):
         '{"api_key": "sk-example-secret", "name": "demo"}', encoding="utf-8"
     )
     (project / "notes.md").write_text(
-        "Authorization: Bearer abc.def.ghi\npassword = hunter2", encoding="utf-8"
+        "Authorization: Bearer abc.def.ghi\npassword = "hunter 2 secret"", encoding="utf-8"
     )
 
     context, report = main.collect_project_context(project)
@@ -771,7 +771,7 @@ def test_context_redacts_common_credentials_before_provider_use(tmp_path):
 
     assert "sk-example-secret" not in combined
     assert "abc.def.ghi" not in combined
-    assert "hunter2" not in combined
+    assert "hunter 2 secret" not in combined
     assert "[REDACTED]" in combined
     assert report["redacted_files"] == 2
 
