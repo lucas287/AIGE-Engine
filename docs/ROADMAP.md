@@ -61,7 +61,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Explicit approval and versioned one-shot editor handoff
 - [x] Editor Criar com IA panel and application receipt polling
 - [ ] Anthropic provider adapter
-- [x] Prioritized text context with included-file list, skipped-file counts and explicit context budgets
+- [x] Prioritized text context with included-file list, skipped-file counts and explicit context budgets\n- [x] Redact common credential assignments and bearer tokens before provider submission\n- [x] Share strict action validation between manual and AI-generated plans
 - [ ] Reviewable general file patches, diff preview and rollback snapshots
 - [ ] Expanded versioned editor bridge for additional engine systems
 - [ ] Controlled build/test execution with allowlisted commands and captured logs
