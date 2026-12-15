@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .providers import ProviderError, generate_actions
+from .providers import ProviderError, diagnose_test_result, generate_actions
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -69,6 +69,13 @@ class TaskRequest(BaseModel):
 
 class TestRunRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
+
+
+class TestDiagnosisRequest(BaseModel):
+    suite: Literal["all", "physics"]
+    exit_code: int = Field(ge=0, le=255)
+    stdout: str = Field(default="", max_length=20000)
+    stderr: str = Field(default="", max_length=20000)
 
 def project_path(name: str) -> Path:
     path = (WORKSPACE / name).resolve()
@@ -192,6 +199,38 @@ def run_allowlisted_tests(request: TestRunRequest):
         "duration_seconds": result["duration_seconds"],
     })
     return result
+
+
+@app.post("/api/tests/diagnose")
+def diagnose_test_run(request: TestDiagnosisRequest):
+    """Analyze captured test output. This endpoint never edits files or runs commands."""
+    try:
+        diagnosis = diagnose_test_result(
+            request.suite, request.exit_code, request.stdout, request.stderr
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    required = {"summary", "likely_causes", "next_steps", "needs_human_review"}
+    if (
+        not isinstance(diagnosis, dict)
+        or set(diagnosis) != required
+        or not isinstance(diagnosis["summary"], str)
+        or not isinstance(diagnosis["likely_causes"], list)
+        or not all(isinstance(item, str) for item in diagnosis["likely_causes"])
+        or not isinstance(diagnosis["next_steps"], list)
+        or not all(isinstance(item, str) for item in diagnosis["next_steps"])
+        or not isinstance(diagnosis["needs_human_review"], bool)
+    ):
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid diagnosis")
+
+    audit({
+        "event": "tests_diagnosed",
+        "suite": request.suite,
+        "exit_code": request.exit_code,
+        "needs_human_review": diagnosis["needs_human_review"],
+    })
+    return {"suite": request.suite, "exit_code": request.exit_code, "diagnosis": diagnosis}
 
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
