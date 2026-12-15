@@ -592,7 +592,7 @@ bool LuaRuntime::callFunction(const std::string& functionName) {
         log(LogLevel::Error, lastError_);
         return false;
     }
-    if (lua_pcall(state_, 0, 0, 0) != LUA_OK) {
+    if (protectedCall(0, 0) != LUA_OK) {
         const bool result = reportLuaError("Lua callback failed.");
         lua_settop(state_, initialStackTop);
         return result;
@@ -652,7 +652,7 @@ bool LuaRuntime::executeString(const std::string& source, const std::string& chu
         lua_settop(state_, initialStackTop);
         return result;
     }
-    if (lua_pcall(state_, 0, 0, 0) != LUA_OK) {
+    if (protectedCall(0, 0) != LUA_OK) {
         const bool result = reportLuaError("Lua script execution failed.");
         lua_settop(state_, initialStackTop);
         return result;
