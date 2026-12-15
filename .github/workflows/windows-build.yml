@@ -10,30 +10,54 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-windows:
-    runs-on: [self-hosted, Windows, X64, aige-runner]
+    runs-on: windows-latest
+    timeout-minutes: 30
 
     steps:
       - name: Baixar codigo
         uses: actions/checkout@v4
 
       - name: Configurar CMake
+        shell: pwsh
         run: cmake -S engine -B engine/build -A x64
 
       - name: Compilar AIGE
-        run: cmake --build engine/build --config Release
+        shell: pwsh
+        run: cmake --build engine/build --config Release --parallel 2
 
       - name: Executar testes automatizados
+        shell: pwsh
         run: ctest --test-dir engine/build -C Release --output-on-failure
 
       - name: Preparar pacote Windows
-        shell: powershell
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path package | Out-Null
-          Copy-Item engine/build/Release/aige_runtime.exe package/
-          Copy-Item engine/build/Release/SDL3.dll package/
-          Compress-Archive -Path package/* -DestinationPath AIGE-Windows-x64.zip -Force
+          $ErrorActionPreference = "Stop"
+          $exe = Get-ChildItem -Path "engine/build" -Filter "aige_runtime.exe" -Recurse -File |
+            Where-Object { $_.FullName -match "[\\/]Release[\\/]" } |
+            Select-Object -First 1
+          if (-not $exe) {
+            throw "aige_runtime.exe não foi encontrado na pasta Release após a compilação."
+          }
+
+          $dll = Join-Path $exe.DirectoryName "SDL3.dll"
+          if (-not (Test-Path $dll)) {
+            $dll = "deps/SDL3/lib/x64/SDL3.dll"
+          }
+          if (-not (Test-Path $dll)) {
+            throw "SDL3.dll não foi encontrada ao lado do executável nem em deps/SDL3/lib/x64."
+          }
+
+          New-Item -ItemType Directory -Force -Path "package" | Out-Null
+          Copy-Item $exe.FullName "package/aige_runtime.exe"
+          Copy-Item $dll "package/SDL3.dll"
+          Compress-Archive -Path "package/*" -DestinationPath "AIGE-Windows-x64.zip" -Force
 
       - name: Publicar artefato
         uses: actions/upload-artifact@v4
