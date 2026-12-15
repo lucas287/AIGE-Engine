@@ -1103,6 +1103,6 @@ def test_create_task_rejects_malformed_live_editor_scene_snapshot(tmp_path, monk
     response = client.post("/api/tasks", json={
         "project": "demo",
         "instruction": "Add a tree",
-        "editor_scene": "AIGE_SCENE 9\\n1 1\\nnot a valid entity\\n",
+        "editor_scene": "AIGE_SCENE 9\n1 1\nnot a valid entity\n",
     })
     assert response.status_code == 422
