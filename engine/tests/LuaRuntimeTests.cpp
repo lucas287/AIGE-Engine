@@ -294,6 +294,8 @@ int main() {
     check(!runtime.executeString(""), "reject empty in-memory scripts");
     check(runtime.executeString("assert(dofile == nil and loadfile == nil and load == nil)"),
           "keep unsafe base-library loaders unavailable");
+    check(runtime.executeString("assert(io == nil and os == nil and package == nil and debug == nil and require == nil)"),
+          "keep filesystem, operating-system, package and debug libraries unavailable");
 
     const auto scriptPath = std::filesystem::temp_directory_path() / "aige_lua_runtime_test.lua";
     {
