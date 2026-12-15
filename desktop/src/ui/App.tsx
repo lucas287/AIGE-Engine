@@ -150,7 +150,7 @@ export default function App() {
         const first = errors[0];
         const reportedPath = first.file || "";
         const absolutePath = /^[A-Za-z]:/.test(reportedPath) || reportedPath.startsWith("/");
-        setSourcePath(absolutePath ? "" : reportedPath.replaceAll("\\", "/").replace(/^\\.\\//, ""));
+        setSourcePath(absolutePath ? "" : reportedPath.replaceAll("\\", "/"));
         setErrorCode(first.code || "");
         setErrorLine(first.line ? String(first.line) : "");
         setErrorMessage(first.message || "");
