@@ -1733,16 +1733,16 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     ImGui::Separator();
-    if (assetFilter_[0] != '\\0') {
+    if (assetFilter_[0] != '\0') {
         ImGui::SetNextItemWidth(-90.0f);
     } else {
         ImGui::SetNextItemWidth(-1.0f);
     }
     ImGui::InputTextWithHint("##assetFilter", "Pesquisar assets por nome, tipo ou caminho...",
                              assetFilter_, sizeof(assetFilter_));
-    if (assetFilter_[0] != '\\0') {
+    if (assetFilter_[0] != '\0') {
         ImGui::SameLine();
-        if (ImGui::Button("Limpar")) assetFilter_[0] = '\\0';
+        if (ImGui::Button("Limpar")) assetFilter_[0] = '\0';
     }
 
     std::string filter = assetFilter_;
