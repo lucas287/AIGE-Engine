@@ -65,6 +65,7 @@ def test_approved_build_runs_only_fixed_build_and_test_commands(tmp_path, monkey
 
     assert response.status_code == 200
     assert response.json()["status"] == "success"
+    assert response.json()["steps"][0]["diagnostics"] == []
     assert [call[0][1] for call in calls] == ["--build", "--test-dir"]
     assert calls[0][0] == ["/usr/bin/cmake", "--build", str(build.resolve()),
                             "--config", "Release", "--parallel", "2"]
@@ -118,3 +119,33 @@ def test_build_rejects_symlinked_build_directory(tmp_path, monkeypatch):
     response = client.get("/api/projects/demo/build-preview")
 
     assert response.status_code == 422
+
+
+
+def test_project_root_symlink_is_rejected(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (workspace / "demo").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+    monkeypatch.setattr(build_runner, "WORKSPACE", workspace)
+    monkeypatch.setattr(build_runner, "AUDIT", tmp_path / "audit.jsonl")
+    response = client.get("/api/projects/demo/build-preview")
+    assert response.status_code == 422
+
+
+def test_build_result_includes_parsed_compiler_errors(tmp_path, monkeypatch):
+    _setup_build_project(tmp_path, monkeypatch)
+    def fake_run(command, cwd, timeout):
+        return {"status": "failed", "exit_code": 1, "duration_seconds": 0.01,
+                "output": "src\\Player.cpp(12,3): error C2065: 'speed' undeclared",
+                "truncated": False}
+    monkeypatch.setattr(build_runner, "_run_fixed_command", fake_run)
+    response = client.post("/api/projects/demo/build", json={"confirm": True})
+    diagnostic = response.json()["steps"][0]["diagnostics"][0]
+    assert diagnostic["tool"] == "msvc"
+    assert diagnostic["code"] == "C2065"
+    assert diagnostic["line"] == 12
