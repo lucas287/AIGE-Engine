@@ -85,7 +85,7 @@ O Desktop Shell React/Electron é uma interface inicial separada: verifica a con
 
 ## O que ainda não está implementado
 
-- Edição geral de arquivos C++/Lua com diff e aprovação.
+- Edição irrestrita de arquivos ou criação de arquivos arbitrários pela IA (o fluxo atual é limitado a arquivos existentes e extensões permitidas).
 - Execução automática de build e testes solicitada pela IA.
 - Leitura automática de logs de falha e diagnóstico de compilação.
 - Ciclo autônomo de correção, recompilação e validação.
