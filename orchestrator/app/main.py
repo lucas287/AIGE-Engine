@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 from typing import Literal
 
 from .providers import ProviderError, generate_actions
+from .patches import router as patches_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
+app.include_router(patches_router)
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
 TASKS = BASE / "tasks"
