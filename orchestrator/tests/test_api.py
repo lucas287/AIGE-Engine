@@ -1132,3 +1132,44 @@ def test_create_task_rejects_inconsistent_live_editor_scene_snapshot(tmp_path, m
     })
 
     assert response.status_code == 422
+
+
+def test_create_task_accepts_empty_live_editor_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Create a starting scene",
+        "editor_scene": "AIGE_SCENE 9\n1 0\n",
+    })
+
+    assert response.status_code == 202
+    assert response.json()["editor_scene_context"]["content"] == "AIGE_SCENE 9\n1 0\n"
+
+
+def test_create_task_accepts_bounded_200_entity_live_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    rows = "\n".join(
+        f'{entity_id} "Entity {entity_id}" 0 0 0 0 0 0 1 1 1 "" 0 0 0 0 0'
+        for entity_id in range(1, 201)
+    )
+    snapshot = f"AIGE_SCENE 9\n202 201\n{rows}\n"
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": snapshot,
+    })
+
+    assert response.status_code == 202
+    assert response.json()["editor_scene_context"]["content"] == snapshot
+    inventory = main.summarize_scene_context([{
+        "path": "[AIGE_LIVE_EDITOR_SCENE].scene",
+        "content": snapshot,
+    }])
+    assert inventory["scenes"][0]["summarized_entities"] == 200
+    assert inventory["scenes"][0]["truncated"] is True
