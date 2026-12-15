@@ -17,25 +17,21 @@ permissions:
 
 jobs:
   test-orchestrator:
-    runs-on: [self-hosted, Windows, X64, aige-runner]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: orchestrator
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Verify installed Python
-        shell: powershell
-        run: |
-          py -3.12 --version
-          if ($LASTEXITCODE -ne 0) { throw "Python 3.12 não está disponível pelo launcher py." }
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: orchestrator/requirements.txt
       - name: Install dependencies
-        shell: powershell
-        run: |
-          py -3.12 -m pip install -r requirements.txt
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar dependências do orquestrador." }
+        run: python -m pip install -r requirements.txt
       - name: Run API tests
-        shell: powershell
-        run: |
-          py -3.12 -m pytest -q
-          if ($LASTEXITCODE -ne 0) { throw "Os testes do orquestrador falharam." }
+        run: python -m pytest -q
