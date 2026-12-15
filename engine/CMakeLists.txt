@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.24)
 
 project(AIGEEngine VERSION 0.2.0 LANGUAGES C CXX)
 
+# Linka o runtime do MSVC estaticamente para evitar exigir o Visual C++ Redistributable
+# na máquina do usuário ao executar o pacote Windows.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
