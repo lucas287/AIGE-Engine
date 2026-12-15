@@ -148,11 +148,15 @@ export default function App() {
       setBuildDiagnostics(diagnostics);
       if (errors.length) {
         const first = errors[0];
-        setSourcePath(first.file || "");
+        const reportedPath = first.file || "";
+        const absolutePath = /^[A-Za-z]:[\\\\/]/.test(reportedPath) || reportedPath.startsWith("/");
+        setSourcePath(absolutePath ? "" : reportedPath.replace(/^\\.?[\\\\/]/, "").replaceAll("\\\\", "/"));
         setErrorCode(first.code || "");
         setErrorLine(first.line ? String(first.line) : "");
         setErrorMessage(first.message || "");
-        setPatchStatus(`${errors.length} erro(s) encontrados. O primeiro foi carregado no formulário para análise.`);
+        setPatchStatus(absolutePath
+          ? `${errors.length} erro(s) encontrados. A localização retornada é absoluta; informe o caminho relativo ao projeto antes de gerar uma proposta.`
+          : `${errors.length} erro(s) encontrados. O primeiro foi carregado no formulário para análise.`);
       }
       setBuildMessage(`Resultado: ${data.status}. ${diagnostics.length} diagnóstico(s) extraído(s). ${errors.length ? "Revise os erros abaixo." : "Nenhum erro estruturado encontrado."}`);
       setBuildPreview((data.steps ?? []).map((step: { name: string; status: string; exit_code?: number; duration_seconds?: number }) =>
