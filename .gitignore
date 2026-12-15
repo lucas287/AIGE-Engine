@@ -1,16 +1,26 @@
-
 # Arquivos de compilacao
 build/
 **/build/
+dist/
+**/dist/
+node_modules/
+**/node_modules/
+out/
+release/
+package/
+*.zip
 
 # Visual Studio
 .vs/
 *.suo
 *.user
 
-# Arquivos temporarios
+# Arquivos temporarios e logs
 *.log
 *.tmp
+__pycache__/
+.pytest_cache/
+*.py[cod]
 
 # Arquivos compilados
 *.obj
@@ -19,7 +29,19 @@ build/
 *.exe
 /deps/lua54/src/build-msvc/
 
-# Configuracoes locais
+# Configuracoes e segredos locais
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Dados locais do orquestrador
+orchestrator/.venv/
+orchestrator/projects/
+orchestrator/tasks/
+orchestrator/audit.jsonl
+
+# Configuracoes locais do editor
 imgui.ini
 
 # Sistema operacional
