@@ -157,23 +157,53 @@ def approve_patch_proposal(proposal_id: str, request: PatchApprovalRequest):
     if not isinstance(content, str) or sha256(content.encode("utf-8")).hexdigest() != proposal["proposed_sha256"]:
         raise HTTPException(status_code=409, detail="Stored proposal integrity check failed")
 
-    backup_dir = root / ".aige" / "ai" / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    resolved_backup = backup_dir.resolve()
-    if root not in resolved_backup.parents:
-        raise HTTPException(status_code=422, detail="Backup directory escapes project")
-    backup = resolved_backup / f"{proposal_id}-{target.name}.bak"
+    # Build the backup directory one component at a time. Never follow a
+    # pre-existing symlink in the project's hidden metadata path.
+    backup_dir = root
+    for part in (".aige", "ai", "backups"):
+        backup_dir = backup_dir / part
+        if backup_dir.is_symlink():
+            raise HTTPException(status_code=422, detail="Backup path must not contain symbolic links")
+        try:
+            backup_dir.mkdir(exist_ok=True)
+        except FileExistsError:
+            pass
+        if backup_dir.is_symlink() or not backup_dir.is_dir():
+            raise HTTPException(status_code=422, detail="Backup path is not a safe directory")
+        resolved_dir = backup_dir.resolve()
+        if root not in resolved_dir.parents:
+            raise HTTPException(status_code=422, detail="Backup directory escapes project")
+
+    backup = backup_dir / f"{proposal_id}-{target.name}.bak"
     temp = target.with_name(f".{target.name}.{proposal_id}.tmp")
+    backup_created = False
+    temp_created = False
     try:
-        # Exclusive backup creation and atomic replacement prevent accidental overwrite.
+        # Exclusive creation prevents overwriting any pre-existing backup/temp.
         with backup.open("x", encoding="utf-8", newline="") as handle:
+            backup_created = True
             handle.write(current)
         with temp.open("x", encoding="utf-8", newline="") as handle:
+            temp_created = True
             handle.write(content)
+
+        # Recheck immediately before replacement to reduce the stale-write race.
+        latest = target.read_text(encoding="utf-8")
+        if sha256(latest.encode("utf-8")).hexdigest() != proposal["original_sha256"]:
+            raise HTTPException(status_code=409, detail="Source file changed while patch was being applied")
         os.replace(temp, target)
+        temp_created = False
+    except HTTPException:
+        if temp_created:
+            temp.unlink(missing_ok=True)
+        if backup_created:
+            backup.unlink(missing_ok=True)
+        raise
     except Exception as exc:
-        temp.unlink(missing_ok=True)
-        backup.unlink(missing_ok=True)
+        if temp_created:
+            temp.unlink(missing_ok=True)
+        if backup_created:
+            backup.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Could not safely apply patch; original file was preserved") from exc
 
     proposal["status"] = "applied"
