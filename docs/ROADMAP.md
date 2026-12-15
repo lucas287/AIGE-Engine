@@ -97,8 +97,8 @@ Este documento separa funcionalidades existentes, validações pendentes e recur
 ## 7. Estabilização, testes e distribuição
 
 - [x] Build Windows x64 aprovado na CI no commit `7c3b9b5` (run #49571852192).
-- [x] 10/10 testes C++ aprovados na CI; pacote Windows preparado, publicado e inspecionado.
-- [x] Build do Desktop Shell aprovado na CI (run #49566119624).
+- [x] 10/10 testes C++ aprovados na CI no commit `0b3488a3ea6c3aa86b0178e54b5473b236fde529`, incluindo orçamento de instruções Lua e isolamento de falhas por entidade; pacote Windows preparado e publicado (run #49604938262).
+- [x] Build do Desktop Shell aprovado na CI (run #49604938352, commit `0b3488a3ea6c3aa86b0178e54b5473b236fde529`).
 - [x] 80 testes do Orchestrator aprovados na CI (run #49571832205).
 - [ ] Teste de inicialização real do executável em Windows limpo.
 - [x] Inspecionar a tabela de imports do executável e da SDL3.dll no pacote (dependências do Windows identificadas; inicialização real ainda pendente).
