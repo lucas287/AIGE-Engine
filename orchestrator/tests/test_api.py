@@ -1074,8 +1074,10 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
         ]
     ))
 
+    live_scene = 'AIGE_SCENE 9\\n2 1\\n1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\\n'
     task_id = client.post("/api/tasks", json={
-        "project": "demo", "instruction": "Add a tree beside the player"
+        "project": "demo", "instruction": "Add a tree beside the player",
+        "editor_scene": live_scene,
     }).json()["task_id"]
     response = client.post(
         f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
@@ -1086,4 +1088,21 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
                       if item["path"] == "[AIGE_STRUCTURED_SCENE_INVENTORY]")
     assert '"name":"Player"' in structured["content"]
     assert response.json()["context_report"]["scene_inventory"]["included"] is True
-    assert response.json()["context_report"]["scene_inventory"]["summarized_entities"] == 1
+    assert response.json()["context_report"]["scene_inventory"]["summarized_entities"] == 2
+    assert response.json()["context_report"]["live_editor_scene"]["included"] is True
+    live_entry = next(item for item in captured["context"]
+                      if item["path"] == "__live_editor__/active.scene")
+    assert '"name":"Player"' in live_entry["content"]
+
+
+
+def test_create_task_rejects_malformed_live_editor_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": "AIGE_SCENE 9\\n1 1\\nnot a valid entity\\n",
+    })
+    assert response.status_code == 422
