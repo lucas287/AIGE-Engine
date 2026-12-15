@@ -94,3 +94,25 @@ O Desktop Shell React/Electron é uma interface inicial separada: verifica a con
 - Serviço online ou colaboração multiplayer.
 
 Esses recursos fazem parte da evolução planejada da AIGE, mas não devem ser considerados disponíveis até serem implementados e testados.
+
+
+## Human-approved file patches
+
+The Orchestrator now supports bounded text-file patch proposals:
+
+1. Submit a project-relative path and proposed replacement content to
+   `POST /api/projects/{project}/patch-proposals`.
+2. Review the returned unified diff and proposal metadata. Creating a proposal
+   does not modify the project.
+3. Apply only after an explicit `{"confirm": true}` request to
+   `POST /api/patch-proposals/{proposal_id}/approve`.
+4. Approval rechecks the original SHA-256. If the file changed since proposal
+   creation, the operation returns a conflict and does not overwrite it.
+5. Successful application uses a temporary file and atomic replacement, and
+   retains the original under `.aige/ai/backups/`.
+
+Initial scope is deliberately narrow: existing UTF-8 text files with approved
+source/documentation/scene extensions, up to 256 KB. Absolute paths, traversal,
+symlink targets, generated/build folders, binary files, and new-file creation
+are rejected. There is no arbitrary shell execution or autonomous approval.
+Build/test execution and automatic repair remain future work.
