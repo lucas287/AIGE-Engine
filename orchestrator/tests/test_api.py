@@ -722,10 +722,13 @@ def test_shared_action_validation_rejects_non_finite_and_windows_paths(tmp_path,
         "project": "demo", "instruction": "Check invalid transforms"
     }).json()["task_id"]
 
-    non_finite = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
-        "type": "set_transform", "entity_id": "Player",
-        "position": [0, float("nan"), 0]
-    }]})
+    # Send the non-standard JSON NaN token directly: TestClient's json=
+    # encoder rejects NaN before the request reaches our API.
+    non_finite = client.post(
+        f"/api/tasks/{task_id}/plan",
+        content='{"actions":[{"type":"set_transform","entity_id":"Player","position":[0,NaN,0]}]}',
+        headers={"Content-Type": "application/json"},
+    )
     assert non_finite.status_code == 422
 
     windows_path = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
