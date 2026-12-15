@@ -18,6 +18,8 @@
   },
   "devDependencies": {
     "electron": "latest",
-    "concurrently": "latest"
+    "concurrently": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest"
   }
 }
