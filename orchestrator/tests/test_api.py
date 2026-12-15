@@ -708,3 +708,36 @@ def test_allowlisted_test_runner_reports_failed_tests(tmp_path, monkeypatch):
 def test_allowlisted_test_runner_rejects_unknown_suite():
     response = client.post("/api/tests/run", json={"suite": "powershell"})
     assert response.status_code == 422
+
+
+def test_ai_test_diagnosis_returns_structured_analysis(monkeypatch):
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, code, out, err: {
+        "summary": "The physics test failed.",
+        "likely_causes": ["The collision response did not stop upward movement."],
+        "next_steps": ["Inspect the ceiling collision test and velocity resolution."],
+        "needs_human_review": True,
+    })
+    response = client.post("/api/tests/diagnose", json={
+        "suite": "physics", "exit_code": 8,
+        "stdout": "1 test failed", "stderr": "ceiling collision"
+    })
+    assert response.status_code == 200
+    assert response.json()["diagnosis"]["needs_human_review"] is True
+    assert response.json()["diagnosis"]["summary"] == "The physics test failed."
+
+
+def test_ai_test_diagnosis_reports_missing_provider(monkeypatch):
+    def no_provider(*args, **kwargs):
+        raise main.ProviderError("OPENAI_API_KEY is not configured on the orchestrator")
+    monkeypatch.setattr(main, "diagnose_test_result", no_provider)
+    response = client.post("/api/tests/diagnose", json={
+        "suite": "all", "exit_code": 1, "stdout": "failed"
+    })
+    assert response.status_code == 503
+
+
+def test_ai_test_diagnosis_rejects_oversized_logs():
+    response = client.post("/api/tests/diagnose", json={
+        "suite": "all", "exit_code": 1, "stdout": "x" * 20001
+    })
+    assert response.status_code == 422
