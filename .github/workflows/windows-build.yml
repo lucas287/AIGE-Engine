@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Baixar codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configurar CMake
         shell: pwsh
@@ -60,7 +60,7 @@ jobs:
           Compress-Archive -Path "package/*" -DestinationPath "AIGE-Windows-x64.zip" -Force
 
       - name: Publicar artefato
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AIGE-Windows-x64
           path: AIGE-Windows-x64.zip
