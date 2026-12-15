@@ -86,7 +86,6 @@ O Desktop Shell React/Electron é uma interface inicial separada: verifica a con
 ## O que ainda não está implementado
 
 - Edição irrestrita de arquivos ou criação de arquivos arbitrários pela IA (o fluxo atual é limitado a arquivos existentes e extensões permitidas).
-- Execução automática de build e testes solicitada pela IA.
 - Leitura automática de logs de falha e diagnóstico de compilação.
 - Ciclo autônomo de correção, recompilação e validação.
 - Criação completa de cenas, terrenos, níveis e jogos inteiros por linguagem natural.
@@ -115,4 +114,32 @@ Initial scope is deliberately narrow: existing UTF-8 text files with approved
 source/documentation/scene extensions, up to 256 KB. Absolute paths, traversal,
 symlink targets, generated/build folders, binary files, and new-file creation
 are rejected. There is no arbitrary shell execution or autonomous approval.
-Build/test execution and automatic repair remain future work.
+Automatic failure repair remains future work.
+
+## Human-approved build and test execution
+
+The Orchestrator can preview and, after explicit human confirmation, run only
+these fixed operations against an already-configured project build directory:
+
+1. `GET /api/projects/{project}/build-preview` validates
+   `engine/CMakeLists.txt`, `engine/build/CMakeCache.txt`, the configured
+   CMake source directory, and the availability of CMake/CTest. It does not
+   start a process or modify files.
+2. Review the exact Release build and CTest steps returned by the preview.
+3. Submit `POST /api/projects/{project}/build` with
+   `{"confirm": true}` to approve and execute those two fixed commands.
+4. CTest runs only if the build succeeds. The response includes each exit code,
+   duration, status, and bounded output.
+
+The runner does not accept command strings, shell scripts, custom arguments,
+package installation, or arbitrary executables. It uses argument arrays with
+`shell=False`, requires an existing configured build directory whose CMake
+cache points to that project's `engine` directory, rejects symlinked build
+paths, applies a 180-second build timeout and a 90-second test timeout, and
+limits returned logs to 64 KB per step. A timed-out process is terminated.
+The build itself can execute build rules already defined by the project, so
+only approve builds for source trees you trust. Configure the build manually
+in a trusted local environment before using this endpoint.
+
+This is not autonomous repair: the Orchestrator does not edit code in response
+to a failed build, retry, install dependencies, or publish binaries.
