@@ -2,7 +2,7 @@ name: Orchestrator Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai-creator-context-roadmap]
     paths:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
