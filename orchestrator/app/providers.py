@@ -153,7 +153,7 @@ def propose_build_patch(diagnostic: dict, source: str, path: str, provider: str 
         proposed = result.get("content") if isinstance(result, dict) else None
         summary = result.get("summary") if isinstance(result, dict) else None
         if (not isinstance(proposed, str) or not isinstance(summary, str)
-                or "\\x00" in proposed or len(proposed.encode("utf-8")) > 262144):
+                or "\x00" in proposed or len(proposed.encode("utf-8")) > 262144):
             raise ValueError("Invalid patch proposal response")
         return {"content": proposed, "summary": summary[:240]}
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
