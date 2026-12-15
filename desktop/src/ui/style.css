@@ -16,3 +16,35 @@
 .ai select:disabled{opacity:.6}
 .run:disabled,.send:disabled{opacity:.48;cursor:not-allowed}
 .task-note{color:#858795;font-size:10px;line-height:1.5}
+
+
+/* Human-reviewed build diagnostics and patch review panel. */
+.content{overflow:auto}
+.diagnostics{margin-top:18px;background:#171820;border:1px solid #2d2e39;border-radius:12px;padding:18px}
+.diagnostics-title{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px}
+.diagnostics-title h2{display:flex;align-items:center;gap:9px;font-size:15px;margin:0;color:#d9d2ff}
+.diagnostics-title p{font-size:11px;color:#9293a0;margin:7px 0 0}
+.diagnostics-title>span{display:flex;align-items:center;gap:6px;color:#79d9ad;font-size:9px;letter-spacing:.8px;white-space:nowrap}
+.diagnostics-grid{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(320px,1.15fr);gap:18px}
+.diagnostic-form,.review-panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+.diagnostic-form label{display:block;margin:2px 0 0;font-size:9px}
+.diagnostic-form input,.diagnostic-form select,.diagnostic-form textarea{width:100%;background:#101116;border:1px solid #353642;border-radius:7px;padding:10px;color:#eeeef4;outline:none;font:12px Inter,Segoe UI,Arial,sans-serif}
+.diagnostic-form input:focus,.diagnostic-form select:focus,.diagnostic-form textarea:focus{border-color:#8066ed}
+.diagnostic-form textarea.error-input{height:88px;resize:vertical}
+.diagnostic-row{display:grid;grid-template-columns:1fr 100px;gap:10px}
+.diagnostic-row>div{display:flex;flex-direction:column;gap:8px}
+.diagnostic-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:3px}
+.diagnostic-actions button,.approve{border:0;border-radius:7px;padding:10px 12px;font-size:11px;font-weight:600;cursor:pointer}
+.secondary{background:#29243d;color:#d0c5ff;border:1px solid #514478!important}
+.diagnostic-actions button:disabled,.approve:disabled{opacity:.5;cursor:not-allowed}
+.review-panel{background:#111218;border:1px solid #2d2e39;border-radius:8px;padding:13px}
+.review-panel>b{font-size:9px;letter-spacing:1px;color:#aaa2ce}
+.analysis-output,.diff-output{margin:0;background:#0c0d11;border:1px solid #292a33;border-radius:6px;padding:11px;color:#c6c7d2;font:11px/1.6 Consolas,monospace;white-space:pre-wrap;overflow:auto;max-height:190px;min-height:85px;overflow-wrap:anywhere}
+.diff-output{color:#bce7cf;max-height:260px}
+.patch-status{font-size:11px;line-height:1.5;color:#e5c98e;margin:0}
+.proposal-meta{display:flex;flex-direction:column;gap:4px;padding:9px;background:#20212a;border-radius:6px}
+.proposal-meta b{font-size:11px;color:#eee}
+.proposal-meta small{font-size:10px;color:#aaa}
+.approve{display:flex;justify-content:center;align-items:center;gap:8px;background:#8c6331;color:#fff}
+.review-panel .task-note{margin-top:-4px}
+@media(max-width:1100px){.diagnostics-grid{grid-template-columns:1fr}.diagnostics-title{flex-direction:column}.content{padding:18px}}
