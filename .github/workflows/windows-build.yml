@@ -57,6 +57,38 @@ jobs:
           New-Item -ItemType Directory -Force -Path "package" | Out-Null
           Copy-Item $exe.FullName "package/aige_runtime.exe"
           Copy-Item $dll "package/SDL3.dll"
+
+          @"
+          AIGE Windows x64 package
+          Commit: $env:GITHUB_SHA
+          Configuration: Release
+          Built by GitHub Actions on $((Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
+          Runtime: C++20 / MSVC static CRT; Lua 5.4 compiled from bundled sources
+          "@" | Set-Content "package/BUILD-INFO.txt"
+
+          $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
+          $dumpbinPath = $null
+          if (Test-Path $vswhere) {
+            $vsPath = & $vswhere -latest -products "*" -property installationPath
+            if ($vsPath) {
+              $dumpbinPath = Get-ChildItem (Join-Path $vsPath "VC/Tools/MSVC") -Filter "dumpbin.exe" -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "Hostx64[\\/]x64[\\/]dumpbin.exe$" } |
+                Select-Object -First 1 -ExpandProperty FullName
+            }
+          }
+
+          if ($dumpbinPath) {
+            $dependencyReport = @()
+            foreach ($binary in @("package/aige_runtime.exe", "package/SDL3.dll")) {
+              $dependencyReport += "=== $binary ==="
+              $dependencyReport += & $dumpbinPath /nologo /dependents $binary
+            }
+            $dependencyReport | Set-Content "package/DEPENDENCIES.txt"
+            Write-Output ($dependencyReport -join "`n")
+          } else {
+            Write-Warning "dumpbin.exe não foi encontrado; relatório de dependências não foi gerado."
+          }
+
           Compress-Archive -Path "package/*" -DestinationPath "AIGE-Windows-x64.zip" -Force
 
       - name: Publicar artefato
