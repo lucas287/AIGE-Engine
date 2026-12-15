@@ -933,3 +933,45 @@ def test_patch_rejects_traversal_and_stale_source(tmp_path, monkeypatch):
     stale = client.post(f"/api/patch-proposals/{proposal['proposal_id']}/approve", json={"confirm": True})
     assert stale.status_code == 409
     assert (project / "main.lua").read_text(encoding="utf-8") == "print('changed elsewhere')\\n"
+
+
+def test_patch_failure_never_deletes_a_preexisting_backup(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    backup_dir = project / ".aige" / "ai" / "backups"
+    backup_dir.mkdir(parents=True)
+    backup = backup_dir / f"{proposal['proposal_id']}-main.lua.bak"
+    backup.write_text("pre-existing backup must survive", encoding="utf-8")
+
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 500
+    assert backup.read_text(encoding="utf-8") == "pre-existing backup must survive"
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_rejects_symlinked_backup_directory(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (project / ".aige").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 422
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+    assert list(outside.iterdir()) == []
