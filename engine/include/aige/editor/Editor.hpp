@@ -146,7 +146,7 @@ private:
     void drawHierarchy(Scene& scene);
     void drawInspector(Scene& scene);
     void drawConsole();
-    void drawAiPanel();
+    void drawAiPanel(Scene& scene);
     void drawAssetsPanel(Scene& scene);
 };
 
