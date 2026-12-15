@@ -67,6 +67,7 @@ class ApprovalRequest(BaseModel):
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
+    editor_scene: str | None = Field(default=None, max_length=49152)
 
 def project_path(name: str) -> Path:
     path = (WORKSPACE / name).resolve()
@@ -439,10 +440,21 @@ def create_task(request: TaskRequest):
         raise HTTPException(status_code=404, detail="Project not found")
     task_id = f"task-{uuid4().hex}"
     now = datetime.now(timezone.utc).isoformat()
+    editor_scene_context = None
+    if request.editor_scene is not None:
+        candidate = {"path": "__live_editor__/active.scene", "content": request.editor_scene}
+        inventory = summarize_scene_context([candidate])
+        if (inventory["scene_count"] != 1 or
+                inventory["scenes"][0]["malformed_records"] != 0 or
+                inventory["scenes"][0]["summarized_entities"] > 200):
+            raise HTTPException(status_code=422, detail="Invalid live editor scene snapshot")
+        editor_scene_context = candidate
+
     task = {
         "task_id": task_id,
         "project": request.project,
         "instruction": request.instruction.strip(),
+        "editor_scene_context": editor_scene_context,
         "status": "queued",
         "created_at": now,
         "updated_at": now,
@@ -509,6 +521,16 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
     context, context_report = collect_project_context(root)
+    live_scene = task.get("editor_scene_context")
+    if isinstance(live_scene, dict) and live_scene.get("path") == "__live_editor__/active.scene":
+        context.append(live_scene)
+        context_report["live_editor_scene"] = {
+            "included": True,
+            "path": live_scene["path"],
+            "bytes": len(live_scene["content"].encode("utf-8")),
+        }
+    else:
+        context_report["live_editor_scene"] = {"included": False}
     add_scene_inventory_context(context, context_report)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
