@@ -67,7 +67,7 @@ O identificador de entidade usado nas ações é atualmente o nome exato da enti
 
 ## Painel de IA e Desktop Shell
 
-O painel nativo `Criar com IA` do editor conversa com o Orchestrator, apresenta o plano e exige aprovação explícita antes da aplicação. Depois, acompanha o recibo escrito pelo editor para confirmar a conclusão.
+O painel nativo `Criar com IA` do editor conversa com o Orchestrator, apresenta o plano e exige aprovação explícita antes da aplicação. Depois, acompanha o recibo escrito pelo editor para confirmar a conclusão. Ao gerar um plano, o editor também envia um snapshot somente de leitura da cena que está na memória, incluindo alterações ainda não salvas. O snapshot é limitado a 200 entidades e 48 KB; quando presente, ele tem prioridade sobre a cena salva para evitar que a IA planeje usando um estado desatualizado. O snapshot não grava nem altera a cena.
 
 O Desktop Shell React/Electron é uma interface inicial separada: verifica a conexão com o serviço, lista projetos e registra tarefas. Ele ainda não substitui o editor nativo nem representa um editor 3D completo. A área de viewport demonstrativa não deve ser confundida com uma cena 3D efetivamente renderizada.
 
