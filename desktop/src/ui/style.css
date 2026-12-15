@@ -48,3 +48,12 @@
 .approve{display:flex;justify-content:center;align-items:center;gap:8px;background:#8c6331;color:#fff}
 .review-panel .task-note{margin-top:-4px}
 @media(max-width:1100px){.diagnostics-grid{grid-template-columns:1fr}.diagnostics-title{flex-direction:column}.content{padding:18px}}
+
+
+.build-controls{display:flex;flex-direction:column;gap:9px;padding:13px;margin-bottom:16px;background:#111218;border:1px solid #34313f;border-radius:8px}
+.build-controls>div:first-child{display:flex;flex-direction:column;gap:4px}
+.build-controls b{font-size:10px;letter-spacing:1px;color:#cfc4ff}
+.build-controls small,.build-controls p{font-size:10px;line-height:1.5;color:#9b9daa;margin:0}
+.build-actions{display:flex;gap:9px;flex-wrap:wrap}
+.build-actions button{font-size:10px}
+.build-controls pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:#0c0d11;border-radius:6px;color:#c6c7d2;font:10px/1.6 Consolas,monospace}
