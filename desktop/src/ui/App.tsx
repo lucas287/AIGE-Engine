@@ -37,6 +37,8 @@ export default function App() {
   const [applying, setApplying] = useState(false);
   const [diagnosis, setDiagnosis] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [appliedPatch, setAppliedPatch] = useState<Proposal | null>(null);
+  const [rollingBack, setRollingBack] = useState(false);
   const [patchStatus, setPatchStatus] = useState("");
   const [buildPreview, setBuildPreview] = useState("");
   const [buildReady, setBuildReady] = useState(false);
@@ -229,13 +231,36 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error((data as ApiError).detail || "A aprovação foi recusada.");
-      setPatchStatus("Alteração aplicada e backup criado. Execute uma compilação separadamente para validar.");
+      setAppliedPatch(data as Proposal);
+      setPatchStatus("Alteração aplicada e backup criado. Execute uma compilação separadamente para validar; se ela falhar, você poderá restaurar o original.");
       setProposal(null);
     } catch (error) {
       setPatchStatus(error instanceof Error ? error.message : "Falha ao aplicar a proposta.");
     } finally { setApplying(false); }
   }
 
+  async function rollbackAppliedPatch() {
+    if (!appliedPatch || rollingBack) return;
+    const accepted = window.confirm(
+      "RESTAURAR ARQUIVO ORIGINAL?\n\nArquivo: " + appliedPatch.path + "\n\nA restauração só ocorrerá se o arquivo ainda estiver exatamente igual à versão aplicada pela IA."
+    );
+    if (!accepted) return;
+    setRollingBack(true);
+    setPatchStatus("Verificando a integridade do arquivo e do backup…");
+    try {
+      const response = await fetch(`${API}/api/patch-proposals/${encodeURIComponent(appliedPatch.proposal_id)}/rollback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error((data as ApiError).detail || "A restauração foi recusada.");
+      setAppliedPatch(null);
+      setPatchStatus("Arquivo original restaurado com sucesso a partir do backup verificado.");
+    } catch (error) {
+      setPatchStatus(error instanceof Error ? error.message : "Falha ao restaurar o arquivo original.");
+    } finally { setRollingBack(false); }
+  }
   return (
     <main className="shell">
       <header className="top">
@@ -300,7 +325,7 @@ export default function App() {
               </div>
 
               <label htmlFor="project">PROJETO DO WORKSPACE</label>
-              <select id="project" value={project} onChange={event => { setProject(event.target.value); setProposal(null); }} disabled={!apiOnline || loadingProjects || projects.length === 0}>
+              <select id="project" value={project} onChange={event => { setProject(event.target.value); setProposal(null); setAppliedPatch(null); }} disabled={!apiOnline || loadingProjects || projects.length === 0}>
                 {projects.length === 0
                   ? <option value="">Nenhum projeto disponível</option>
                   : projects.map(name => <option key={name} value={name}>{name}</option>)}
@@ -370,6 +395,12 @@ export default function App() {
                     <ShieldCheck size={15} /> {applying ? "Aplicando…" : "Aprovar e aplicar alteração"}
                   </button>
                   <small className="task-note">A aprovação cria backup e altera somente este arquivo. A compilação exige outra ação separada.</small>
+                </>}                {appliedPatch && <>
+                  <div className="proposal-meta"><b>Alteração aplicada: {appliedPatch.path}</b><small>Backup original disponível e verificado pelo servidor.</small></div>
+                  <button className="secondary" onClick={() => void rollbackAppliedPatch()} disabled={rollingBack}>
+                    {rollingBack ? "Restaurando…" : "Restaurar arquivo original"}
+                  </button>
+                  <small className="task-note">A restauração exige confirmação e será recusada se alguém tiver alterado o arquivo depois da aplicação.</small>
                 </>}
               </div>
             </div>
