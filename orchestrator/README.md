@@ -143,3 +143,15 @@ in a trusted local environment before using this endpoint.
 
 This is not autonomous repair: the Orchestrator does not edit code in response
 to a failed build, retry, install dependencies, or publish binaries.
+
+
+## Structured build diagnostics
+
+Each approved build/test result now includes a bounded `diagnostics` list per
+step. The parser recognizes common MSVC, GCC/Clang, CMake, and CTest failure
+formats and extracts severity, source location, code, and message where
+available. Unrecognized output remains available in the bounded raw log; it is
+not guessed into an error. Diagnostics are analysis data only: the Orchestrator
+does not edit source files or automatically retry. A proposed correction must
+go through the existing human-reviewed patch workflow, followed by a separate
+explicit build approval.
