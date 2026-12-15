@@ -179,12 +179,17 @@ export default function App() {
       const response = await fetch(`${API}/api/build-diagnostics/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, diagnostics: [buildDiagnostic()] })
+        body: JSON.stringify({
+          provider,
+          diagnostics: buildDiagnostics.length ? buildDiagnostics.slice(0, 50) : [buildDiagnostic()]
+        })
       });
       const data = await response.json();
       if (!response.ok) throw new Error((data as ApiError).detail || "Falha na análise.");
       const result = data.analysis;
+      const diagnosticCount = buildDiagnostics.length ? Math.min(buildDiagnostics.length, 50) : 1;
       setDiagnosis([
+        `Diagnósticos enviados: ${diagnosticCount}`,
         result.summary,
         ...(result.likely_causes ?? []).map((item: string) => `• ${item}`),
         ...(result.recommended_checks ?? []).map((item: string) => `Verificar: ${item}`),
