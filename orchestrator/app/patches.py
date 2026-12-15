@@ -214,3 +214,85 @@ def approve_patch_proposal(proposal_id: str, request: PatchApprovalRequest):
     _audit({"event": "file_patch_applied", "proposal_id": proposal_id, "project": proposal["project"],
             "path": proposal["path"], "backup": proposal["backup_path"]})
     return {key: value for key, value in proposal.items() if key != "proposed_content"}
+
+
+
+@router.post("/api/patch-proposals/{proposal_id}/rollback")
+def rollback_patch_proposal(proposal_id: str, request: PatchApprovalRequest):
+    """Restore the exact pre-patch source, but only while the applied patch is untouched."""
+    if request.confirm is not True:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+
+    proposal = _read_proposal(proposal_id)
+    if proposal.get("status") != "applied":
+        raise HTTPException(status_code=409, detail="Only an applied patch can be rolled back")
+
+    root = _project_root(proposal["project"])
+    target = _target_file(root, proposal["path"])
+    try:
+        current = target.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise HTTPException(status_code=422, detail="Patched file is no longer UTF-8 text") from exc
+
+    if sha256(current.encode("utf-8")).hexdigest() != proposal.get("proposed_sha256"):
+        raise HTTPException(
+            status_code=409,
+            detail="Patched file changed after approval; refusing to overwrite newer work",
+        )
+
+    expected_backup_rel = f".aige/ai/backups/{proposal_id}-{target.name}.bak"
+    if proposal.get("backup_path") != expected_backup_rel:
+        raise HTTPException(status_code=409, detail="Recorded backup path is invalid")
+
+    backup_dir = root / ".aige" / "ai" / "backups"
+    current_dir = root
+    for part in (".aige", "ai", "backups"):
+        current_dir = current_dir / part
+        if current_dir.is_symlink() or not current_dir.is_dir():
+            raise HTTPException(status_code=422, detail="Backup path is missing or contains a symbolic link")
+        if root not in current_dir.resolve().parents:
+            raise HTTPException(status_code=422, detail="Backup directory escapes project")
+
+    backup = backup_dir / f"{proposal_id}-{target.name}.bak"
+    if backup.is_symlink() or not backup.is_file():
+        raise HTTPException(status_code=409, detail="Original backup is missing or unsafe")
+    try:
+        original = backup.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise HTTPException(status_code=422, detail="Original backup is not UTF-8 text") from exc
+
+    if sha256(original.encode("utf-8")).hexdigest() != proposal.get("original_sha256"):
+        raise HTTPException(status_code=409, detail="Original backup integrity check failed")
+
+    temp = target.with_name(f".{target.name}.{proposal_id}.rollback.tmp")
+    temp_created = False
+    try:
+        with temp.open("x", encoding="utf-8", newline="") as handle:
+            temp_created = True
+            handle.write(original)
+        latest = target.read_text(encoding="utf-8")
+        if sha256(latest.encode("utf-8")).hexdigest() != proposal.get("proposed_sha256"):
+            raise HTTPException(status_code=409, detail="Patched file changed while rollback was being prepared")
+        os.replace(temp, target)
+        temp_created = False
+    except HTTPException:
+        if temp_created:
+            temp.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        if temp_created:
+            temp.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Could not safely restore the original file") from exc
+
+    proposal["status"] = "rolled_back"
+    proposal["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+    proposal["note"] = "Original file restored from the integrity-checked backup."
+    _proposal_path(proposal_id).write_text(json.dumps(proposal, ensure_ascii=False, indent=2), encoding="utf-8")
+    _audit({
+        "event": "file_patch_rolled_back",
+        "proposal_id": proposal_id,
+        "project": proposal["project"],
+        "path": proposal["path"],
+        "backup": expected_backup_rel,
+    })
+    return {key: value for key, value in proposal.items() if key != "proposed_content"}
