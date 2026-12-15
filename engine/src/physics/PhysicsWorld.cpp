@@ -248,9 +248,23 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 }
             }
 
-            // A full-height wall remains blocking. Existing penetration is
-            // left to the normal physics solver instead of trapping motion.
-            if (playerMax > otherMin && playerMin < otherMax) continue;
+            // If the character is already penetrating a wall, do not let
+            // horizontal input push it farther through the collider. This can
+            // happen after a fast vertical jump/contact on the previous step.
+            if (playerMax > otherMin && playerMin < otherMax) {
+                const float playerCenter = transform->value.position[axis];
+                const float otherCenter = otherTransform->value.position[axis];
+                if (travel > 0.0f && playerCenter <= otherCenter) {
+                    transform->value.position[axis] = otherMin - playerExtent[axis] - skin;
+                    travel = 0.0f;
+                } else if (travel < 0.0f && playerCenter >= otherCenter) {
+                    transform->value.position[axis] = otherMax + playerExtent[axis] + skin;
+                    travel = 0.0f;
+                }
+                // If input points out of the obstacle, allow the character
+                // to leave the overlap instead of trapping it inside.
+                continue;
+            }
             if (blockedForward)
                 travel = std::min(travel, std::max(0.0f, otherMin - playerMax - skin));
             else if (blockedBackward)
