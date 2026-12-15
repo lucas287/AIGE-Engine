@@ -25,7 +25,7 @@ The native C++ editor/runtime currently includes:
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
 - AI task planning, bounded project context, validated action plans, explicit approval, and a local editor bridge.
 
-The Python orchestrator can generate and validate plans. It does not yet provide unrestricted file editing, shell access, build execution, or automatic repair. The Electron shell is a prototype and contains placeholder controls.
+The Python orchestrator can generate and validate plans, create bounded review-only source patches, run fixed CMake/CTest operations after explicit approval, parse build diagnostics, and request read-only AI analysis or a proposed correction. It does not provide unrestricted file editing, arbitrary shell access, or autonomous repair. The Electron shell remains an early prototype; its AI diagnostics panel can analyze a supplied error, create a reviewable diff, and apply it only after a separate explicit confirmation. The native C++ editor remains the actual 3D viewport.
 
 ## Third-person camera example
 
@@ -82,7 +82,10 @@ AI autonomy is bounded:
 - Applying a plan requires explicit human approval.
 - Lua gameplay scripts run in a sandbox without unrestricted OS or file-system libraries.
 - Shell access is disabled.
-- General file patches, controlled build/test execution, and automatic failure repair are not implemented yet.
+- File patch proposals are limited to existing UTF-8 text files with approved extensions and bounded sizes; applying one requires explicit confirmation, a fresh source-hash check, and a backup.
+- Build/test execution is limited to fixed CMake and CTest commands in an existing configured build directory; each run requires explicit approval and has time/output limits.
+- Build diagnostics and AI analysis are bounded and read-only. AI patch proposals never apply automatically; a separate patch approval and a separate build approval are required.
+- Automatic failure repair loops, unrestricted file editing, arbitrary shell access, and autonomous retries are not implemented.
 - Deleting projects, installing dependencies, changing credentials, and publishing builds require approval.
 
 ## Project status
