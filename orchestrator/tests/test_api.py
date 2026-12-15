@@ -1019,7 +1019,7 @@ def test_structured_scene_inventory_extracts_entity_components(tmp_path):
     row = (
         '1 "Player Hero" 1 2 3 0 0 0 1 1 1 "Models/player.obj" '
         '1 0.8 0.7 0.6 0.4 0.1 "Textures/player.png" '
-        '1 0.5 1 0.5 2 0 0 0 1 0 0 0 1 '
+        '1 0.5 1 0.5 2 0 0 0 0 1 0 0 0 1 '
         '1 "Scripts/player.lua" 1 '
         '1 65 0.1 800 1 '
         '1 1 0.9 0.8 1.2'
