@@ -72,13 +72,15 @@ Este documento separa funcionalidades existentes, validações pendentes e recur
 - [x] Conteúdo do projeto tratado como dado não confiável.
 - [x] Validação tipada das ações e aprovação humana explícita.
 - [x] Ponte local versionada para entregar planos aprovados ao editor.
+- [x] Snapshot limitado da cena em memória do editor C++ enviado ao planejador, incluindo alterações ainda não salvas.
+- [x] Validação do snapshot da cena ao receber a tarefa e prioridade sobre arquivos de cena salvos no contexto da IA.
 - [x] Testes de regressão para validação e segurança; suíte do orquestrador aprovada em execução registrada.
 - [ ] Adaptador Anthropic, caso seja necessário e aprovado.
-- [ ] Edição geral de arquivos com diff revisável.
-- [ ] Snapshots e rollback de alterações feitas pela IA.
-- [ ] Ponte ampliada para mais recursos do editor.
-- [ ] Execução controlada de build/teste com comandos permitidos e logs capturados.
-- [ ] Diagnóstico de falhas e reparos limitados, sempre com aprovação e rollback.
+- [x] Sistema limitado de propostas de alteração de arquivos com diff revisável, verificação de hash e backup, sujeito a aprovação.
+- [x] Execução controlada de build/teste com comandos CMake/CTest permitidos, prévia, aprovação e limites.
+- [x] Diagnóstico de falhas de build e análise somente leitura; correções propostas não são aplicadas automaticamente.
+- [ ] Ampliar a ponte para mais recursos do editor, preservando validação e aprovação.
+- [ ] Fluxo de reparo limitado ponta a ponta com aprovação, backup, rollback e nova validação.
 - [ ] Fluxo ponta a ponta comprovado: planejar, aprovar, aplicar, compilar, abrir e jogar um protótipo.
 
 ## 6. Interface desktop React/Electron
@@ -94,9 +96,10 @@ Este documento separa funcionalidades existentes, validações pendentes e recur
 
 ## 7. Estabilização, testes e distribuição
 
-- [x] Build Windows x64 aprovado na CI no commit `df7c061`.
-- [x] 10/10 testes C++ aprovados nessa execução.
-- [x] ZIP Windows gerado e publicado como artefato de CI.
+- [x] Build Windows x64 aprovado na CI no commit `73c9fe1` (run #49566119700).
+- [x] Suíte de testes C++ aprovada na CI e pacote Windows preparado/publicado.
+- [x] Build do Desktop Shell aprovado na CI (run #49566119624).
+- [x] 75 testes do Orchestrator aprovados na CI (run #49566105152).
 - [ ] Teste de inicialização real do executável em Windows limpo.
 - [ ] Verificar dependências transitivas do executável e SDL3.dll no pacote.
 - [ ] Teste manual com GPU e driver do computador-alvo.
