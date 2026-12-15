@@ -6,9 +6,12 @@
 #include <cmath>
 #include <cctype>
 #include <lua.hpp>
+#include <cstddef>
 
 namespace aige {
 namespace {
+constexpr std::size_t LuaInstructionBudget = 1000000;
+constexpr int LuaInstructionHookInterval = 1000;
 LuaRuntime* runtimeFromLua(lua_State* state) {
     return static_cast<LuaRuntime*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
@@ -430,6 +433,7 @@ bool LuaRuntime::initialize() {
         log(LogLevel::Error, lastError_);
         return false;
     }
+    *static_cast<LuaRuntime**>(lua_getextraspace(state_)) = this;
 
     // Only the libraries required by ordinary gameplay scripts are opened.
     // Filesystem, operating-system and package-loading libraries remain disabled.
@@ -509,6 +513,28 @@ bool LuaRuntime::initialize() {
     return true;
 }
 
+void LuaRuntime::luaInstructionLimit(lua_State* state, lua_Debug*) {
+    auto** runtime = static_cast<LuaRuntime**>(lua_getextraspace(state));
+    if (!runtime || !*runtime) return;
+    if ((*runtime)->instructionsRemaining_ <= LuaInstructionHookInterval) {
+        luaL_error(state, "Lua instruction budget exceeded (maximum %zu instructions per call).",
+                   LuaInstructionBudget);
+        return;
+    }
+    (*runtime)->instructionsRemaining_ -= LuaInstructionHookInterval;
+}
+
+int LuaRuntime::protectedCall(int argumentCount, int resultCount) {
+    if (!state_) return LUA_ERRERR;
+    instructionsRemaining_ = LuaInstructionBudget;
+    lua_sethook(state_, &LuaRuntime::luaInstructionLimit, LUA_MASKCOUNT,
+                LuaInstructionHookInterval);
+    const int status = lua_pcall(state_, argumentCount, resultCount, 0);
+    lua_sethook(state_, nullptr, 0, 0);
+    instructionsRemaining_ = 0;
+    return status;
+}
+
 bool LuaRuntime::reportLuaError(const char* fallbackMessage) {
     const char* message = lua_tostring(state_, -1);
     lastError_ = message ? message : fallbackMessage;
@@ -533,7 +559,7 @@ bool LuaRuntime::executeFile(const std::string& path) {
         lua_settop(state_, initialStackTop);
         return result;
     }
-    if (lua_pcall(state_, 0, 0, 0) != LUA_OK) {
+    if (protectedCall(0, 0) != LUA_OK) {
         const bool result = reportLuaError("Lua script execution failed.");
         lua_settop(state_, initialStackTop);
         return result;
@@ -599,7 +625,7 @@ bool LuaRuntime::callFunction(const std::string& functionName, float argument) {
         return false;
     }
     lua_pushnumber(state_, static_cast<lua_Number>(argument));
-    if (lua_pcall(state_, 1, 0, 0) != LUA_OK) {
+    if (protectedCall(1, 0) != LUA_OK) {
         const bool result = reportLuaError("Lua callback failed.");
         lua_settop(state_, initialStackTop);
         return result;
