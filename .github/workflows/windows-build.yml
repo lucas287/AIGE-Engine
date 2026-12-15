@@ -58,13 +58,13 @@ jobs:
           Copy-Item $exe.FullName "package/aige_runtime.exe"
           Copy-Item $dll "package/SDL3.dll"
 
-          @"
-          AIGE Windows x64 package
-          Commit: $env:GITHUB_SHA
-          Configuration: Release
-          Built by GitHub Actions on $((Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
-          Runtime: C++20 / MSVC static CRT; Lua 5.4 compiled from bundled sources
-          "@" | Set-Content "package/BUILD-INFO.txt"
+          @(
+            "AIGE Windows x64 package"
+            "Commit: $env:GITHUB_SHA"
+            "Configuration: Release"
+            "Built by GitHub Actions on $((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+            "Runtime: C++20 / MSVC static CRT; Lua 5.4 compiled from bundled sources"
+          ) | Set-Content "package/BUILD-INFO.txt"
 
           $vswhere = Join-Path "${env:ProgramFiles(x86)}" "Microsoft Visual Studio/Installer/vswhere.exe"
           $dumpbinPath = $null
