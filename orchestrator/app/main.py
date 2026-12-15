@@ -232,6 +232,33 @@ def diagnose_test_run(request: TestDiagnosisRequest):
     })
     return {"suite": request.suite, "exit_code": request.exit_code, "diagnosis": diagnosis}
 
+
+@app.post("/api/tests/check")
+def run_and_diagnose_tests(request: TestRunRequest):
+    """Run an allowlisted suite and automatically ask the AI to explain failures."""
+    result = run_allowlisted_tests(request)
+    if result["status"] == "passed":
+        return {"test_run": result, "diagnosis": None}
+
+    try:
+        diagnosis = diagnose_test_result(
+            result["suite"], result["exit_code"], result["stdout"], result["stderr"]
+        )
+    except ProviderError as exc:
+        diagnosis = {
+            "status": "unavailable",
+            "message": str(exc),
+            "needs_human_review": True,
+        }
+
+    audit({
+        "event": "tests_checked",
+        "suite": result["suite"],
+        "status": result["status"],
+        "diagnosis_available": diagnosis.get("status") != "unavailable",
+    })
+    return {"test_run": result, "diagnosis": diagnosis}
+
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
     root = project_path(request.project)
