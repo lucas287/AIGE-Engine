@@ -57,7 +57,9 @@ Example:
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/tests/run -ContentType "application/json" -Body '{"suite":"physics"}'
 ```
 
-This is the first piece of the AI test loop. Automatic build orchestration, AI diagnosis of failed logs, retries and code repair are not implemented yet.
+To ask the configured AI model to explain captured output, send `POST /api/tests/diagnose` with `{"suite":"physics","exit_code":8,"stdout":"...","stderr":"..."}`. This requires `OPENAI_API_KEY` on the orchestrator. The response contains a summary, likely causes, safe next steps and whether human review is needed. Logs are size-limited and treated as untrusted input; this endpoint never edits files or runs commands.
+
+This is the first piece of the AI test loop. Automatic build orchestration, automatic retries and code repair are not implemented yet.
 
 ## Editor AI panel
 
