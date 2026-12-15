@@ -426,11 +426,11 @@ bool Scene::saveToFile(const std::string& path) const {
                  << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
                  << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << ' '
                  << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{});
-            if (const MaterialComponent* value = material(id)) {
-                if (!validMaterial(*value)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
-                file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
-                     << ' ' << value->roughness << ' ' << value->metallic
-                     << ' ' << std::quoted(value->texturePath);
+            if (const MaterialComponent* materialValue = material(id)) {
+                if (!validMaterial(*materialValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << materialValue->baseColor.r << ' ' << materialValue->baseColor.g << ' ' << materialValue->baseColor.b
+                     << ' ' << materialValue->roughness << ' ' << materialValue->metallic
+                     << ' ' << std::quoted(materialValue->texturePath);
             } else {
                 file << " 0";
             }
