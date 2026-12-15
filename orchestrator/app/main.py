@@ -426,11 +426,11 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
 def policy():
     return {
         "autonomy": "bounded",
-        "allowed": ["read_bounded_project_context", "propose_typed_editor_actions", "propose_bounded_file_diff"],
-        "approval_required": ["apply_editor_plan", "apply_file_patch", "create_new_lua_script", "delete_project", "install_dependency", "change_credentials", "publish_build"],
+        "allowed": ["read_bounded_project_context", "propose_typed_editor_actions", "propose_bounded_file_diff", "preview_fixed_cmake_build_and_ctest"],
+        "approval_required": ["apply_editor_plan", "apply_file_patch", "run_fixed_cmake_build_and_ctest", "create_new_lua_script", "delete_project", "install_dependency", "change_credentials", "publish_build"],
         "shell_access": "disabled",
-        "task_execution": "bounded_editor_handoff_only",
-        "not_implemented": ["build_and_test_execution", "automatic_failure_repair"]
+        "task_execution": "bounded_editor_handoff_and_human_approved_build_test",
+        "not_implemented": ["automatic_failure_repair"]
     }
 
 
