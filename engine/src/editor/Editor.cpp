@@ -1595,7 +1595,7 @@ void Editor::drawAiPanel(Scene& scene) {
             const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
             const std::string liveScene = serializeSceneForAi(scene);
             aiJobStatus_ = liveScene.empty()
-                ? "Gerando plano com contexto salvo (cena vazia ou snapshot acima do limite)..."
+                ? "Snapshot acima do limite; gerando plano com contexto salvo do projeto..."
                 : "Enviando a cena atual do editor para a IA e gerando plano...";
             aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
             aiJob_ = std::async(std::launch::async, [project, instruction, provider, liveScene]() {
