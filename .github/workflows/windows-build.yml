@@ -37,6 +37,8 @@ jobs:
 
       - name: Preparar pacote Windows
         shell: pwsh
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           $ErrorActionPreference = "Stop"
           $exe = Get-ChildItem -Path "engine/build" -Filter "aige_runtime.exe" -Recurse -File |
@@ -60,7 +62,7 @@ jobs:
 
           @(
             "AIGE Windows x64 package"
-            "Commit: $env:GITHUB_SHA"
+            "Commit: $env:SOURCE_COMMIT"
             "Configuration: Release"
             "Built by GitHub Actions on $((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))"
             "Runtime: C++20 / MSVC static CRT; Lua 5.4 compiled from bundled sources"
@@ -89,12 +91,10 @@ jobs:
             Write-Warning "dumpbin.exe não foi encontrado; relatório de dependências não foi gerado."
           }
 
-          Compress-Archive -Path "package/*" -DestinationPath "AIGE-Windows-x64.zip" -Force
-
       - name: Publicar artefato
         uses: actions/upload-artifact@v7
         with:
           name: AIGE-Windows-x64
-          path: AIGE-Windows-x64.zip
+          path: package/*
           if-no-files-found: error
           retention-days: 14
