@@ -867,3 +867,67 @@ def test_project_inventory_does_not_expose_symlink_targets(tmp_path, monkeypatch
     assert response.status_code == 200
     paths = [item["path"] for item in response.json()["files"]]
     assert paths == ["inside.lua"]
+
+
+def _patch_test_setup(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "main.lua").write_text("print('old')\\n", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main.patches_router, "unused_test_marker", None, raising=False)
+    from app import patches
+    monkeypatch.setattr(patches, "WORKSPACE", workspace)
+    monkeypatch.setattr(patches, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(patches, "AUDIT", tmp_path / "audit.jsonl")
+    return project
+
+
+def test_patch_proposal_does_not_modify_source_until_approved(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    response = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua",
+        "content": "print('new')\\n",
+        "summary": "Update startup script",
+    })
+    assert response.status_code == 201
+    proposal = response.json()
+    assert proposal["status"] == "pending_approval"
+    assert "print('old')" in proposal["diff"]
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_requires_explicit_approval_and_keeps_backup(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    proposal_id = proposal["proposal_id"]
+    denied = client.post(f"/api/patch-proposals/{proposal_id}/approve", json={"confirm": False})
+    assert denied.status_code == 400
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+    applied = client.post(f"/api/patch-proposals/{proposal_id}/approve", json={"confirm": True})
+    assert applied.status_code == 200
+    assert applied.json()["status"] == "applied"
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('new')\\n"
+    backup = project / applied.json()["backup_path"]
+    assert backup.read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_rejects_traversal_and_stale_source(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    traversal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "../outside.lua", "content": "bad"
+    })
+    assert traversal.status_code == 422
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    (project / "main.lua").write_text("print('changed elsewhere')\\n", encoding="utf-8")
+    stale = client.post(f"/api/patch-proposals/{proposal['proposal_id']}/approve", json={"confirm": True})
+    assert stale.status_code == 409
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('changed elsewhere')\\n"
