@@ -102,3 +102,80 @@ def test_patch_proposal_rejects_path_traversal(monkeypatch, tmp_path):
     )
 
     assert response.status_code == 422
+
+
+
+def _create_applied_patch(project, source):
+    proposed = "int main() { return 0; }\n"
+    created = client.post(
+        "/api/projects/demo/patch-proposals",
+        json={"path": "src/Player.cpp", "content": proposed, "summary": "Test patch"},
+    )
+    assert created.status_code == 201
+    proposal_id = created.json()["proposal_id"]
+    approved = client.post(
+        f"/api/patch-proposals/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200
+    assert source.read_text(encoding="utf-8") == proposed
+    return proposal_id
+
+
+def test_approved_patch_can_be_rolled_back_from_integrity_checked_backup(monkeypatch, tmp_path):
+    project, source = _workspace(monkeypatch, tmp_path)
+    original = source.read_text(encoding="utf-8")
+    proposal_id = _create_applied_patch(project, source)
+
+    response = client.post(
+        f"/api/patch-proposals/{proposal_id}/rollback",
+        json={"confirm": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "rolled_back"
+    assert source.read_text(encoding="utf-8") == original
+    assert (project / ".aige" / "ai" / "backups" / f"{proposal_id}-Player.cpp.bak").is_file()
+
+
+def test_rollback_requires_explicit_confirmation(monkeypatch, tmp_path):
+    project, source = _workspace(monkeypatch, tmp_path)
+    proposal_id = _create_applied_patch(project, source)
+    patched = source.read_text(encoding="utf-8")
+
+    response = client.post(
+        f"/api/patch-proposals/{proposal_id}/rollback",
+        json={"confirm": False},
+    )
+
+    assert response.status_code == 400
+    assert source.read_text(encoding="utf-8") == patched
+
+
+def test_rollback_refuses_to_overwrite_changes_made_after_patch(monkeypatch, tmp_path):
+    project, source = _workspace(monkeypatch, tmp_path)
+    proposal_id = _create_applied_patch(project, source)
+    source.write_text("// newer user work\n", encoding="utf-8")
+
+    response = client.post(
+        f"/api/patch-proposals/{proposal_id}/rollback",
+        json={"confirm": True},
+    )
+
+    assert response.status_code == 409
+    assert source.read_text(encoding="utf-8") == "// newer user work\n"
+
+
+def test_rollback_rejects_modified_backup(monkeypatch, tmp_path):
+    project, source = _workspace(monkeypatch, tmp_path)
+    proposal_id = _create_applied_patch(project, source)
+    backup = project / ".aige" / "ai" / "backups" / f"{proposal_id}-Player.cpp.bak"
+    backup.write_text("// tampered backup\n", encoding="utf-8")
+
+    response = client.post(
+        f"/api/patch-proposals/{proposal_id}/rollback",
+        json={"confirm": True},
+    )
+
+    assert response.status_code == 409
+    assert source.read_text(encoding="utf-8") == "int main() { return 0; }\n"
