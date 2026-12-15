@@ -3,21 +3,27 @@
 Last checked: 2026-12-15  
 Repository: [lucas287/AIGE-Engine](https://github.com/lucas287/AIGE-Engine)  
 Working branch: `ai-creator-context-roadmap`  
-Validated commit: `73c9fe1ed3925b98855559d12af5b6e4680da3c4`
+Validated commit: `7c3b9b555c6fe6d01042e4f53aba3a1fe21f8e1e`
 
 ## Verified by CI
 
 Latest runs for the validated commit:
 
-- [Windows Build #49566119700](https://github.com/lucas287/AIGE-Engine/actions/runs/49566119700): passed.
+- [Windows Build #49571852192](https://github.com/lucas287/AIGE-Engine/actions/runs/49571852192): passed.
   - MSVC x64 CMake configure and C++ compilation: passed.
-  - Automated C++ tests: passed.
-  - Windows ZIP package preparation: passed.
-  - Artifact publication: passed.
-- [Desktop Shell Build #49566119624](https://github.com/lucas287/AIGE-Engine/actions/runs/49566119624): passed.
-- [Orchestrator Tests #49566105152](https://github.com/lucas287/AIGE-Engine/actions/runs/49566105152): passed, 75 tests.
+  - All 10 C++ CTest targets: passed.
+  - Windows ZIP package preparation and artifact publication: passed.
+  - PE dependency report generated and inspected.
+- [Desktop Shell Build #49571852116](https://github.com/lucas287/AIGE-Engine/actions/runs/49571852116): passed.
+- [Orchestrator Tests #49571832205](https://github.com/lucas287/AIGE-Engine/actions/runs/49571832205): passed, 80 tests.
 
-The Windows workflow also completed its dependency-report step when available. The published artifact is named `AIGE-Windows-x64`; artifact retention is 14 days from the run.
+The published artifact is `AIGE-Windows-x64` (artifact ID `16896655437`, SHA-256 `4a0c594d988e623db9ff9685afdb8bdbbc0ad98af065f7f242697ea3b4e99b43`); retention is 14 days from the run.
+
+## Windows package inspection
+
+The downloaded ZIP contains `aige_runtime.exe`, `SDL3.dll`, `BUILD-INFO.txt`, and `DEPENDENCIES.txt`. Build metadata confirms Release x64, C++20/MSVC static CRT, and Lua 5.4 compiled from bundled sources. The executable's reported PE imports include `SDL3.dll` and Windows system libraries (`WINHTTP.dll`, `KERNEL32.dll`, `USER32.dll`, `SHELL32.dll`, `IMM32.dll`). SDL3 imports standard Windows system libraries. No additional non-system DLL was listed by the dependency report.
+
+This is a static import-table review only. It does not prove successful startup, dynamically loaded dependencies, graphics-driver compatibility, or editor behavior on a clean Windows machine.
 
 ## Recently verified implementation
 
@@ -56,8 +62,8 @@ CI proves that this commit compiles in the Windows runner, the automated suites 
 
 ## Immediate next actions
 
-1. Inspect the Windows artifact contents and dependency report; confirm the runtime dependency chain.
-2. Run a clean-Windows launch smoke test.
-3. Manually verify viewport, camera, save/load, OBJ import, Lua scripts, Play mode, and the AI live-scene handoff.
-4. Fix defects found by those tests before adding large new engine features.
+1. Run a clean-Windows launch smoke test for the inspected package.
+2. Manually verify viewport, camera, save/load, OBJ import, Lua scripts, Play mode, and the AI live-scene handoff.
+3. Fix defects found by those tests before adding large new engine features.
+4. Add repeatable smoke/integration tests for startup and core editor flows.
 5. Keep development on the working branch until reviewed; do not merge into `main` automatically.
