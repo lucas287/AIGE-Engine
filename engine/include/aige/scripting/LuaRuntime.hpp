@@ -6,6 +6,7 @@
 #include <vector>
 
 struct lua_State;
+struct lua_Debug;
 
 namespace aige {
 class Scene;
@@ -63,7 +64,7 @@ private:
     bool actionState(const std::string& action, int state) const;
     bool reportLuaError(const char* fallbackMessage);
     int protectedCall(int argumentCount, int resultCount);
-    static void luaInstructionLimit(lua_State* state, struct lua_Debug* debug);
+    static void luaInstructionLimit(lua_State* state, ::lua_Debug* debug);
 
     lua_State* state_{nullptr};
     std::string lastError_;
