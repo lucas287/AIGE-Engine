@@ -155,3 +155,16 @@ not guessed into an error. Diagnostics are analysis data only: the Orchestrator
 does not edit source files or automatically retry. A proposed correction must
 go through the existing human-reviewed patch workflow, followed by a separate
 explicit build approval.
+
+
+## AI-assisted build failure analysis
+
+After a build returns structured diagnostics, the client may submit them to
+`POST /api/build-diagnostics/analyze` with provider `mock` or `openai`.
+The endpoint validates and bounds each diagnostic, then returns a concise
+explanation, likely causes, recommended checks, and a confidence level.
+The OpenAI provider requires `OPENAI_API_KEY`. Diagnostic text is treated as
+untrusted input. This endpoint is read-only: it does not inspect or modify
+project files, execute commands, or create a patch. Any later source correction
+must be proposed through the existing bounded diff workflow and separately
+approved by a human.
