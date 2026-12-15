@@ -12,10 +12,12 @@ from typing import Literal
 from .providers import ProviderError, generate_actions
 from .patches import router as patches_router
 from .build_runner import router as build_runner_router
+from .build_analysis import router as build_analysis_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 app.include_router(patches_router)
 app.include_router(build_runner_router)
+app.include_router(build_analysis_router)
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
 TASKS = BASE / "tasks"
