@@ -1010,3 +1010,80 @@ def test_patch_rejects_symlink_in_nested_backup_path(tmp_path, monkeypatch, syml
     assert list(outside.iterdir()) == []
 
 
+
+
+def test_structured_scene_inventory_extracts_entity_components(tmp_path):
+    scene = tmp_path / "demo"
+    scene.mkdir()
+    # Scene v9 entity row: identity, transform, mesh, then optional component records.
+    row = (
+        '1 "Player Hero" 1 2 3 0 0 0 1 1 1 "Models/player.obj" '
+        '1 0.8 0.7 0.6 0.4 0.1 "Textures/player.png" '
+        '1 0.5 1 0.5 2 0 0 0 1 0 0 0 1 '
+        '1 "Scripts/player.lua" 1 '
+        '1 65 0.1 800 1 '
+        '1 1 0.9 0.8 1.2'
+    )
+    source = "AIGE_SCENE 9\n2 1\n" + row + "\n"
+    context = [{"path": "Scenes/hero.scene", "content": source}]
+
+    inventory = main.summarize_scene_context(context)
+
+    assert inventory["scene_count"] == 1
+    entity = inventory["scenes"][0]["entities"][0]
+    assert entity["name"] == "Player Hero"
+    assert entity["position"] == [1.0, 2.0, 3.0]
+    assert entity["mesh"] == "Models/player.obj"
+    assert entity["components"] == {
+        "material": True,
+        "physics": True,
+        "lua_script": True,
+        "camera": True,
+        "directional_light": True,
+    }
+
+
+def test_scene_inventory_ignores_unsupported_or_malformed_scene_records(tmp_path):
+    context = [
+        {"path": "Scenes/old.scene", "content": "AIGE_SCENE 8\n1 0\n"},
+        {"path": "Scenes/broken.scene", "content": "AIGE_SCENE 9\n1 1\nnot a scene row\n"},
+    ]
+
+    inventory = main.summarize_scene_context(context)
+
+    assert inventory["scene_count"] == 1
+    assert inventory["scenes"][0]["malformed_records"] == 1
+    assert inventory["scenes"][0]["entities"] == []
+
+
+def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo" / "Scenes"
+    project.mkdir(parents=True)
+    row = '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0'
+    (project / "main.scene").write_text(
+        "AIGE_SCENE 9\n2 1\n" + row + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace.parent)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: (
+        captured.update({"context": context}) or [
+            {"type": "create_entity", "name": "Tree"}
+        ]
+    ))
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Add a tree beside the player"
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    structured = next(item for item in captured["context"]
+                      if item["path"] == "[AIGE_STRUCTURED_SCENE_INVENTORY]")
+    assert '"name":"Player"' in structured["content"]
+    assert response.json()["context_report"]["scene_inventory"]["included"] is True
+    assert response.json()["context_report"]["scene_inventory"]["summarized_entities"] == 1
