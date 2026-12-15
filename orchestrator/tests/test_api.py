@@ -741,3 +741,47 @@ def test_ai_test_diagnosis_rejects_oversized_logs():
         "suite": "all", "exit_code": 1, "stdout": "x" * 20001
     })
     assert response.status_code == 422
+
+
+def test_check_endpoint_runs_suite_and_automatically_diagnoses_failure(monkeypatch):
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 8,
+        "stdout": "physics test failed", "stderr": "ceiling collision",
+    })
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, code, out, err: {
+        "summary": "A ceiling collision assertion failed.",
+        "likely_causes": ["Vertical velocity may not be cancelled on ceiling contact."],
+        "next_steps": ["Inspect the vertical collision resolution and add a regression test."],
+        "needs_human_review": True,
+    })
+    response = client.post("/api/tests/check", json={"suite": "physics"})
+    assert response.status_code == 200
+    assert response.json()["test_run"]["status"] == "failed"
+    assert response.json()["diagnosis"]["summary"] == "A ceiling collision assertion failed."
+
+
+def test_check_endpoint_returns_test_result_when_ai_provider_is_unavailable(monkeypatch):
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 8,
+        "stdout": "failed", "stderr": "",
+    })
+    def unavailable(*args, **kwargs):
+        raise main.ProviderError("OPENAI_API_KEY is not configured on the orchestrator")
+    monkeypatch.setattr(main, "diagnose_test_result", unavailable)
+    response = client.post("/api/tests/check", json={"suite": "all"})
+    assert response.status_code == 200
+    assert response.json()["test_run"]["status"] == "failed"
+    assert response.json()["diagnosis"]["status"] == "unavailable"
+
+
+def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "passed", "suite": request.suite, "exit_code": 0,
+        "stdout": "100% tests passed", "stderr": "",
+    })
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("Diagnosis should not run when tests pass")
+    monkeypatch.setattr(main, "diagnose_test_result", should_not_run)
+    response = client.post("/api/tests/check", json={"suite": "all"})
+    assert response.status_code == 200
+    assert response.json()["diagnosis"] is None
