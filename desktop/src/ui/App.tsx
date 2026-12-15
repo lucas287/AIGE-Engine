@@ -38,6 +38,11 @@ export default function App() {
   const [diagnosis, setDiagnosis] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [patchStatus, setPatchStatus] = useState("");
+  const [buildPreview, setBuildPreview] = useState("");
+  const [buildReady, setBuildReady] = useState(false);
+  const [buildBusy, setBuildBusy] = useState(false);
+  const [buildMessage, setBuildMessage] = useState("");
+  const [buildDiagnostics, setBuildDiagnostics] = useState<Diagnostic[]>([]);
 
   async function refreshProjects() {
     setLoadingProjects(true);
@@ -98,6 +103,64 @@ export default function App() {
       ...(errorCode.trim() ? { code: errorCode.trim() } : {}),
       message: errorMessage.trim()
     };
+  }
+
+  async function previewBuild() {
+    if (!project || buildBusy) return;
+    setBuildBusy(true);
+    setBuildReady(false);
+    setBuildPreview("");
+    setBuildMessage("Validando a configuração do CMake…");
+    try {
+      const response = await fetch(`${API}/api/projects/${encodeURIComponent(project)}/build-preview`);
+      const data = await response.json();
+      if (!response.ok) throw new Error((data as ApiError).detail || "Não foi possível preparar a compilação.");
+      setBuildPreview((data.steps ?? []).map((step: { name: string; executable: string; arguments: string[]; timeout_seconds: number }) =>
+        `${step.name.toUpperCase()} · ${step.executable} ${step.arguments.join(" ")}\\nLimite: ${step.timeout_seconds}s`
+      ).join("\\n\\n"));
+      setBuildReady(true);
+      setBuildMessage("Prévia pronta. Nenhum processo foi iniciado.");
+    } catch (error) {
+      setBuildMessage(error instanceof Error ? error.message : "Falha ao validar o build.");
+    } finally { setBuildBusy(false); }
+  }
+
+  async function runApprovedBuild() {
+    if (!project || !buildReady || buildBusy) return;
+    const accepted = window.confirm(
+      "APROVAR COMPILAÇÃO E TESTES?\\n\\nSerão executados somente os comandos CMake/CTest mostrados na prévia. O build pode executar regras já definidas no projeto. Continue apenas se confiar no código."
+    );
+    if (!accepted) return;
+    setBuildBusy(true);
+    setBuildReady(false);
+    setBuildMessage("Compilando e executando testes aprovados…");
+    setBuildDiagnostics([]);
+    try {
+      const response = await fetch(`${API}/api/projects/${encodeURIComponent(project)}/build`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error((data as ApiError).detail || "A compilação foi recusada.");
+      const diagnostics = (data.steps ?? []).flatMap((step: { diagnostics?: Diagnostic[] }) => step.diagnostics ?? []);
+      const errors = diagnostics.filter((item: Diagnostic) => ["error", "fatal error"].includes(item.severity.toLowerCase()));
+      setBuildDiagnostics(diagnostics);
+      if (errors.length) {
+        const first = errors[0];
+        setSourcePath(first.file || "");
+        setErrorCode(first.code || "");
+        setErrorLine(first.line ? String(first.line) : "");
+        setErrorMessage(first.message || "");
+        setPatchStatus(`${errors.length} erro(s) encontrados. O primeiro foi carregado no formulário para análise.`);
+      }
+      setBuildMessage(`Resultado: ${data.status}. ${diagnostics.length} diagnóstico(s) extraído(s). ${errors.length ? "Revise os erros abaixo." : "Nenhum erro estruturado encontrado."}`);
+      setBuildPreview((data.steps ?? []).map((step: { name: string; status: string; exit_code?: number; duration_seconds?: number }) =>
+        `${step.name.toUpperCase()}: ${step.status} · código ${step.exit_code ?? "—"} · ${step.duration_seconds ?? 0}s`
+      ).join("\\n"));
+    } catch (error) {
+      setBuildMessage(error instanceof Error ? error.message : "Falha durante a compilação.");
+    } finally { setBuildBusy(false); }
   }
 
   async function analyzeError() {
@@ -252,6 +315,20 @@ export default function App() {
             <div className="diagnostics-title">
               <div><h2><Wrench size={18} /> Diagnóstico e correção assistida</h2><p>Envie um erro, revise a análise e só aplique uma correção após conferir o diff.</p></div>
               <span><ShieldCheck size={14} /> APROVAÇÃO MANUAL</span>
+            </div>
+            <div className="build-controls">
+              <div><b>BUILD E TESTES DO PROJETO</b><small>Prévia segura primeiro; execução somente após confirmação explícita.</small></div>
+              <div className="build-actions">
+                <button className="secondary" onClick={() => void previewBuild()} disabled={!apiOnline || !project || buildBusy}>
+                  {buildBusy ? "Aguarde…" : "Preparar prévia"}
+                </button>
+                <button className="send" onClick={() => void runApprovedBuild()} disabled={!buildReady || buildBusy}>
+                  <Play size={14} /> Aprovar build e testes
+                </button>
+              </div>
+              {buildMessage && <p>{buildMessage}</p>}
+              {buildPreview && <pre>{buildPreview}</pre>}
+              {buildDiagnostics.length > 0 && <small>{buildDiagnostics.length} diagnóstico(s) detectado(s); o primeiro erro foi transferido para o formulário.</small>}
             </div>
             <div className="diagnostics-grid">
               <div className="diagnostic-form">
