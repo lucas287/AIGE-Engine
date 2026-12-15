@@ -13,9 +13,9 @@ router = APIRouter()
 MAX_AI_SOURCE_BYTES = 65536
 CREDENTIAL_ASSIGNMENT_RE = re.compile(
     r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
-    r"password|passwd|secret|authorization|private[_-]?key)\\s*[:=]"
+    r"password|passwd|secret|authorization|private[_-]?key)\s*[:=]"
 )
-BEARER_TOKEN_RE = re.compile(r"(?i)Bearer\\s+[A-Za-z0-9._~+/-]{12,}")
+BEARER_TOKEN_RE = re.compile(r"(?i)Bearer\s+[A-Za-z0-9._~+/-]{12,}")
 
 
 class BuildDiagnosticsRequest(BaseModel):
