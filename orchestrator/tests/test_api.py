@@ -975,3 +975,36 @@ def test_patch_rejects_symlinked_backup_directory(tmp_path, monkeypatch):
     assert applied.status_code == 422
     assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
     assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("symlink_component", ["ai", "backups"])
+def test_patch_rejects_symlink_in_nested_backup_path(tmp_path, monkeypatch, symlink_component):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    aige_dir = project / ".aige"
+    aige_dir.mkdir()
+    ai_dir = aige_dir / "ai"
+
+    try:
+        if symlink_component == "ai":
+            ai_dir.symlink_to(outside, target_is_directory=True)
+        else:
+            ai_dir.mkdir()
+            (ai_dir / "backups").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 422
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+    assert list(outside.iterdir()) == []
+
+
