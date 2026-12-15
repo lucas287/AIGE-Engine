@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import threading
 import time
+from uuid import uuid4
 
+from .diagnostics import parse_diagnostics
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -36,7 +38,10 @@ def _project_root(project: str) -> Path:
     import re
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", project):
         raise HTTPException(status_code=400, detail="Invalid project name")
-    root = (WORKSPACE / project).resolve()
+    candidate = WORKSPACE / project
+    if candidate.is_symlink():
+        raise HTTPException(status_code=422, detail="Project directory must not be a symbolic link")
+    root = candidate.resolve()
     if root == WORKSPACE or WORKSPACE not in root.parents or not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     return root
@@ -198,7 +203,8 @@ def run_build(project: str, request: BuildApprovalRequest):
     test_command = [ctest, "--test-dir", str(build_dir), "-C", "Release",
                     "--output-on-failure", "--timeout", str(TEST_TIMEOUT_SECONDS)]
 
-    run_id = f"build-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{os.getpid()}"
+    run_id = f"build-{uuid4().hex}"
+    started_at = datetime.now(timezone.utc).isoformat()
     _audit({"event": "build_started", "run_id": run_id, "project": project,
             "approved": True, "commands": ["cmake --build <validated-build-dir> --config Release --parallel 2",
                                            "ctest --test-dir <validated-build-dir> -C Release --output-on-failure"]})
@@ -217,8 +223,9 @@ def run_build(project: str, request: BuildApprovalRequest):
         "run_id": run_id,
         "project": project,
         "status": overall,
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "steps": steps,
+        "started_at": started_at,
+        "steps": [{**item, "diagnostics": parse_diagnostics(item.get("output", ""))}
+                  if item.get("output") else {**item, "diagnostics": []} for item in steps],
         "log_limit_bytes_per_step": MAX_LOG_BYTES,
         "note": "Only fixed CMake build and CTest commands were run. No arbitrary shell command was accepted.",
     }
