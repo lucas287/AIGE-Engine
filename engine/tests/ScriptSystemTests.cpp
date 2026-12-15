@@ -47,15 +47,15 @@ int main() {
 
     const auto failingEntity = scene.createEntity("Failing Script Entity");
     writeFile(root / "Assets" / "failing.lua",
-        "function OnStart() end\\n"
-        "function OnUpdate(dt) entity.translate(1, 0, 0); error('intentional isolated failure') end\\n");
+        "function OnStart() end\n"
+        "function OnUpdate(dt) entity.translate(1, 0, 0); error('intentional isolated failure') end\n");
     check(scene.setScript(failingEntity, aige::ScriptComponent{"failing.lua", true}),
           "attach script that fails during its update");
 
     const auto survivingEntity = scene.createEntity("Surviving Script Entity");
     writeFile(root / "Assets" / "surviving.lua",
-        "function OnStart() end\\n"
-        "function OnUpdate(dt) entity.translate(0, 0, dt) end\\n");
+        "function OnStart() end\n"
+        "function OnUpdate(dt) entity.translate(0, 0, dt) end\n");
     check(scene.setScript(survivingEntity, aige::ScriptComponent{"surviving.lua", true}),
           "attach healthy script beside a failing script");
 
