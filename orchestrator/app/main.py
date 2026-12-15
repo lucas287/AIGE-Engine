@@ -197,11 +197,17 @@ def summarize_scene_context(context: list[dict]) -> dict:
         if len(header) != 2 or header[0] != "AIGE_SCENE" or header[1] != "9":
             continue
         try:
-            declared_count = int(lines[1].split()[1])
+            header_values = lines[1].split()
+            if len(header_values) != 2:
+                raise ValueError("invalid scene header")
+            next_entity_id, declared_count = (int(value) for value in header_values)
+            if next_entity_id <= 0 or declared_count < 0:
+                raise ValueError("invalid scene counters")
         except (IndexError, ValueError):
             continue
 
         entities = []
+        seen_entity_ids = set()
         malformed = 0
         for line in lines[2:]:
             if len(entities) >= 200:
@@ -213,8 +219,9 @@ def summarize_scene_context(context: list[dict]) -> dict:
                 entity_id = int(fields[0])
                 name = fields[1]
                 transform = [float(value) for value in fields[2:11]]
-                if entity_id <= 0 or not name or len(name) > 80:
-                    raise ValueError("invalid entity identity")
+                if (entity_id <= 0 or entity_id >= next_entity_id or
+                        entity_id in seen_entity_ids or not name or len(name) > 80):
+                    raise ValueError("invalid or duplicate entity identity")
                 if not all(__import__("math").isfinite(value) for value in transform):
                     raise ValueError("non-finite transform")
                 mesh_path = fields[11]
@@ -234,6 +241,7 @@ def summarize_scene_context(context: list[dict]) -> dict:
                 if cursor != len(fields):
                     raise ValueError("unexpected entity record fields")
 
+                seen_entity_ids.add(entity_id)
                 entities.append({
                     "id": entity_id,
                     "name": name,
@@ -255,6 +263,7 @@ def summarize_scene_context(context: list[dict]) -> dict:
         scenes.append({
             "path": item["path"],
             "format_version": 9,
+            "next_entity_id": next_entity_id,
             "declared_entities": declared_count,
             "summarized_entities": len(entities),
             "truncated": declared_count > len(entities),
@@ -444,9 +453,14 @@ def create_task(request: TaskRequest):
     if request.editor_scene is not None:
         candidate = {"path": "[AIGE_LIVE_EDITOR_SCENE].scene", "content": request.editor_scene}
         inventory = summarize_scene_context([candidate])
-        if (inventory["scene_count"] != 1 or
-                inventory["scenes"][0]["malformed_records"] != 0 or
-                inventory["scenes"][0]["summarized_entities"] > 200):
+        if inventory["scene_count"] != 1:
+            raise HTTPException(status_code=422, detail="Invalid live editor scene snapshot")
+        parsed_scene = inventory["scenes"][0]
+        declared = parsed_scene["declared_entities"]
+        summarized = parsed_scene["summarized_entities"]
+        expected_rows = min(declared, 200)
+        if (parsed_scene["malformed_records"] != 0 or
+                summarized != expected_rows or summarized > 200):
             raise HTTPException(status_code=422, detail="Invalid live editor scene snapshot")
         editor_scene_context = candidate
 
