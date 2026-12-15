@@ -41,6 +41,24 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
+## Automated test runner (first stage)
+
+The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
+
+- Run the complete CTest suite: `{"suite":"all"}`
+- Run only the physics tests: `{"suite":"physics"}`
+- The build directory defaults to `<AIGE repository>/engine/build`; override it with `AIGE_ENGINE_BUILD_DIR` if needed.
+- CTest is invoked as an argument list with `shell=False`, a 180-second timeout and captured output. The API does not accept executable names, shell commands or arbitrary test filters.
+- Configure and compile the engine before calling the endpoint. The endpoint never builds or installs dependencies.
+
+Example:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/tests/run -ContentType "application/json" -Body '{"suite":"physics"}'
+```
+
+This is the first piece of the AI test loop. Automatic build orchestration, AI diagnosis of failed logs, retries and code repair are not implemented yet.
+
 ## Editor AI panel
 
 The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0.1:8765`. It creates a task, requests a proposal, displays the returned plan, and waits for explicit approval. After approval, the editor applies the one-shot handoff when a project is open and play mode is stopped. The panel then polls the task endpoint until the editor writes a matching result receipt, and reports when the actions are applied. If the editor has not applied the plan within the polling window, use **Verificar aplicacao** to check again.
