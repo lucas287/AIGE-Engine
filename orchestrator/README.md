@@ -86,7 +86,7 @@ O Desktop Shell React/Electron é uma interface inicial separada: verifica a con
 ## O que ainda não está implementado
 
 - Edição irrestrita de arquivos ou criação de arquivos arbitrários pela IA (o fluxo atual é limitado a arquivos existentes e extensões permitidas).
-- Leitura automática de logs de falha e diagnóstico de compilação.
+- Leitura automática de logs de falha e diagnóstico autônomo; os diagnósticos estruturados e a análise manual já estão disponíveis.
 - Ciclo autônomo de correção, recompilação e validação.
 - Criação completa de cenas, terrenos, níveis e jogos inteiros por linguagem natural.
 - Editor Desktop totalmente integrado ao núcleo nativo.
@@ -168,3 +168,39 @@ untrusted input. This endpoint is read-only: it does not inspect or modify
 project files, execute commands, or create a patch. Any later source correction
 must be proposed through the existing bounded diff workflow and separately
 approved by a human.
+
+
+## AI-assisted review-only patch proposals
+
+For a selected compiler error and an existing project source file, the client
+may call
+`POST /api/projects/{project}/build-diagnostics/propose-patch` with:
+
+```json
+{
+  "path": "src/Player.cpp",
+  "provider": "openai",
+  "diagnostic": {
+    "tool": "msvc",
+    "severity": "error",
+    "file": "src/Player.cpp",
+    "line": 42,
+    "column": 7,
+    "code": "C2065",
+    "message": "undeclared identifier"
+  }
+}
+```
+
+The endpoint reads only the selected existing UTF-8 source file (maximum 64 KB),
+rejects unsafe paths and likely credential-bearing files, and asks the selected
+provider for a complete replacement proposal. The returned content is passed
+to the existing patch-proposal store, which returns a unified diff and proposal
+ID. The source file is not changed. The client must display the diff for human
+review; applying it requires the separate explicit approval endpoint described
+above, and a later build still requires its own approval.
+
+The mock provider intentionally does not invent code fixes. It returns no-change
+so that tests can verify the safe rejection path. The OpenAI provider requires
+`OPENAI_API_KEY`. Provider output is bounded and validated; it is never
+executed. This is a proposal workflow, not an automatic repair loop.
