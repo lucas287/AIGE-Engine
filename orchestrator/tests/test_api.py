@@ -1074,7 +1074,7 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
         ]
     ))
 
-    live_scene = 'AIGE_SCENE 9\\n2 1\\n1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\\n'
+    live_scene = 'AIGE_SCENE 9\n2 1\n1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n'
     task_id = client.post("/api/tasks", json={
         "project": "demo", "instruction": "Add a tree beside the player",
         "editor_scene": live_scene,
@@ -1091,7 +1091,7 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
     assert response.json()["context_report"]["scene_inventory"]["summarized_entities"] == 2
     assert response.json()["context_report"]["live_editor_scene"]["included"] is True
     live_entry = next(item for item in captured["context"]
-                      if item["path"] == "__live_editor__/active.scene")
+                      if item["path"] == "[AIGE_LIVE_EDITOR_SCENE].scene")
     assert '"name":"Player"' in live_entry["content"]
 
 
