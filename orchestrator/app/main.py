@@ -442,7 +442,7 @@ def create_task(request: TaskRequest):
     now = datetime.now(timezone.utc).isoformat()
     editor_scene_context = None
     if request.editor_scene is not None:
-        candidate = {"path": "__live_editor__/active.scene", "content": request.editor_scene}
+        candidate = {"path": "[AIGE_LIVE_EDITOR_SCENE].scene", "content": request.editor_scene}
         inventory = summarize_scene_context([candidate])
         if (inventory["scene_count"] != 1 or
                 inventory["scenes"][0]["malformed_records"] != 0 or
@@ -522,7 +522,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     root = project_path(task["project"])
     context, context_report = collect_project_context(root)
     live_scene = task.get("editor_scene_context")
-    if isinstance(live_scene, dict) and live_scene.get("path") == "__live_editor__/active.scene":
+    if isinstance(live_scene, dict) and live_scene.get("path") == "[AIGE_LIVE_EDITOR_SCENE].scene":
         context.append(live_scene)
         context_report["live_editor_scene"] = {
             "included": True,
