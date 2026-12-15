@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <iomanip>
 #include <utility>
 #include <unordered_map>
 #include <cmath>
@@ -62,6 +63,54 @@ std::string readJsonString(const std::string& json, const std::string& key) {
         else out += ch;
     }
     return out;
+}
+std::string serializeSceneForAi(const Scene& scene) {
+    const SceneSnapshot snapshot = scene.createSnapshot();
+    if (snapshot.entities.empty()) return {};
+    std::ostringstream out;
+    out << "AIGE_SCENE 9\\n" << snapshot.nextId << ' ' << snapshot.entities.size() << '\\n';
+    out << std::setprecision(9);
+    const std::size_t limit = std::min<std::size_t>(snapshot.entities.size(), 200);
+    for (std::size_t i = 0; i < limit; ++i) {
+        const SceneSnapshotEntity& entity = snapshot.entities[i];
+        const Transform& transform = entity.transform;
+        out << entity.id << ' ' << std::quoted(entity.name) << ' '
+            << transform.position.x << ' ' << transform.position.y << ' ' << transform.position.z << ' '
+            << transform.rotationEuler.x << ' ' << transform.rotationEuler.y << ' ' << transform.rotationEuler.z << ' '
+            << transform.scale.x << ' ' << transform.scale.y << ' ' << transform.scale.z << ' '
+            << std::quoted(entity.meshAsset);
+        if (entity.hasMaterial) {
+            const auto& value = entity.material;
+            out << " 1 " << value.baseColor.r << ' ' << value.baseColor.g << ' ' << value.baseColor.b
+                << ' ' << value.roughness << ' ' << value.metallic << ' ' << std::quoted(value.texturePath);
+        } else out << " 0";
+        if (entity.hasPhysics) {
+            const auto& value = entity.physics;
+            const auto& body = value.body;
+            out << " 1 " << value.collider.halfExtents.x << ' ' << value.collider.halfExtents.y
+                << ' ' << value.collider.halfExtents.z << ' ' << body.mass << ' ' << body.restitution
+                << ' ' << body.velocity.x << ' ' << body.velocity.y << ' ' << body.velocity.z
+                << ' ' << (body.useGravity ? 1 : 0) << ' ' << (body.isStatic ? 1 : 0)
+                << ' ' << (value.isRamp ? 1 : 0)
+                << ' ' << static_cast<int>(value.rampRiseAxis)
+                << ' ' << (value.rampRisesTowardPositive ? 1 : 0);
+        } else out << " 0";
+        if (entity.hasScript)
+            out << " 1 " << std::quoted(entity.script.assetPath) << ' ' << (entity.script.enabled ? 1 : 0);
+        else out << " 0";
+        if (entity.hasCamera)
+            out << " 1 " << entity.camera.verticalFovDegrees << ' ' << entity.camera.nearPlane
+                << ' ' << entity.camera.farPlane << ' ' << (entity.camera.primary ? 1 : 0);
+        else out << " 0";
+        if (entity.hasDirectionalLight)
+            out << " 1 " << entity.directionalLight.color.r << ' ' << entity.directionalLight.color.g
+                << ' ' << entity.directionalLight.color.b << ' ' << entity.directionalLight.intensity;
+        else out << " 0";
+        out << '\\n';
+        if (out.tellp() > 48000) return {};
+    }
+    const std::string serialized = out.str();
+    return serialized.size() <= 49152 ? serialized : std::string{};
 }
 bool postOrchestrator(const std::wstring& path, const std::string& body,
                       std::string& response, std::string& error,
@@ -1479,7 +1528,7 @@ void Editor::drawConsole() {
     ImGui::End();
 }
 
-void Editor::drawAiPanel() {
+void Editor::drawAiPanel(Scene& scene) {
     if (!aiPanelOpen_) return;
     ImGui::SetNextWindowSize(ImVec2(460, 440), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) { ImGui::End(); return; }
@@ -1545,12 +1594,17 @@ void Editor::drawAiPanel() {
             const std::string project = currentProject_.rootPath().filename().string();
             const std::string instruction = aiInstruction_;
             const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
-            aiJobStatus_ = "Gerando plano em segundo plano...";
+            const std::string liveScene = serializeSceneForAi(scene);
+            aiJobStatus_ = liveScene.empty()
+                ? "Gerando plano com contexto salvo (cena vazia ou snapshot acima do limite)..."
+                : "Enviando a cena atual do editor para a IA e gerando plano...";
             aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
-            aiJob_ = std::async(std::launch::async, [project, instruction, provider]() {
+            aiJob_ = std::async(std::launch::async, [project, instruction, provider, liveScene]() {
                 std::string response, error;
                 std::string body = "{\"project\":\"" + escapeJson(project) +
-                    "\",\"instruction\":\"" + escapeJson(instruction) + "\"}";
+                    "\",\"instruction\":\"" + escapeJson(instruction) + "\"";
+                if (!liveScene.empty()) body += ",\"editor_scene\":\"" + escapeJson(liveScene) + "\"";
+                body += "}";
                 if (!postOrchestrator(L"/api/tasks", body, response, error)) return error;
                 std::string taskId = readJsonString(response, "task_id");
                 if (taskId.empty()) return std::string("Resposta invalida ao criar tarefa: ") + response.substr(0, 300);
@@ -2587,7 +2641,7 @@ void Editor::render(Scene& scene) {
     drawHierarchy(scene);
     drawInspector(scene);
     drawAssetsPanel(scene);
-    drawAiPanel();
+    drawAiPanel(scene);
     drawConsole();
 
     ImGui::Render();
