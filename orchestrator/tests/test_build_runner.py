@@ -108,6 +108,7 @@ def test_build_rejects_symlinked_build_directory(tmp_path, monkeypatch):
     workspace, engine, build = _setup_build_project(tmp_path, monkeypatch)
     outside = tmp_path / "outside"
     outside.mkdir()
+    (build / "CMakeCache.txt").unlink()
     build.rmdir()
     try:
         build.symlink_to(outside, target_is_directory=True)
