@@ -381,7 +381,7 @@ export default function App() {
                 </select>
                 <div className="diagnostic-actions">
                   <button className="secondary" onClick={() => void analyzeError()} disabled={!apiOnline || !errorMessage.trim() || diagnosing}>
-                    {diagnosing ? "Analisando…" : "Analisar erro"}
+                    {diagnosing ? "Analisando…" : (buildDiagnostics.length ? "Analisar todos os diagnósticos" : "Analisar erro")}
                   </button>
                   <button className="send" onClick={() => void createProposal()} disabled={!apiOnline || !project || !sourcePath.trim() || !errorMessage.trim() || proposing}>
                     <FileCode2 size={15} /> {proposing ? "Preparando…" : "Gerar proposta"}
