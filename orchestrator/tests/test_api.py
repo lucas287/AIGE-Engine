@@ -1106,3 +1106,29 @@ def test_create_task_rejects_malformed_live_editor_scene_snapshot(tmp_path, monk
         "editor_scene": "AIGE_SCENE 9\n1 1\nnot a valid entity\n",
     })
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("scene_source", [
+    # Duplicate entity IDs must never be ambiguous in an AI scene snapshot.
+    'AIGE_SCENE 9\n3 2\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n'
+    '1 "Enemy" 2 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+    # The declared count must match rows when the scene is below the 200-entity cap.
+    'AIGE_SCENE 9\n3 2\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+    # next_entity_id must be greater than every live entity ID.
+    'AIGE_SCENE 9\n1 1\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+])
+def test_create_task_rejects_inconsistent_live_editor_scene_snapshot(tmp_path, monkeypatch, scene_source):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": scene_source,
+    })
+
+    assert response.status_code == 422
