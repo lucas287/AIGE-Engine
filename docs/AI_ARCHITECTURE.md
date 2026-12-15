@@ -12,7 +12,7 @@ The AI creator turns natural-language game requests into reviewable project chan
 4. **Planner:** structured plan with typed actions such as create entity, set transform, attach component, create Lua script, import asset and save scene.
 5. **Patch review:** proposed file changes with path validation, diff preview, hashes and rollback snapshots. No arbitrary filesystem writes.
 6. **Engine bridge:** versioned local API/IPC for scene operations. Validate every entity/component argument before applying.
-7. **Build/test loop:** allowlisted CMake/CTest commands, captured logs, bounded retries and failure summaries. No unrestricted shell access.
+7. **Build/test loop (first slice implemented):** a local API runs only the preconfigured CTest suite or the physics test target, captures bounded logs, enforces a timeout and records an audit event. Build orchestration, bounded retries and AI failure diagnosis remain future work. No unrestricted shell access.
 8. **Editor experience:** chat/task panel, plan preview, apply/reject controls, progress and diagnostics.
 9. **End-to-end sample:** ask the AI to create a small playable prototype, run tests, launch it and repair only failures it can explain.
 
@@ -28,4 +28,4 @@ The AI creator turns natural-language game requests into reviewable project chan
 
 ## Current implementation boundary
 
-The orchestrator now persists queued tasks, exposes a bounded project file inventory and returns task status. It does **not** call an LLM, generate patches, modify project files or execute builds yet. Those are separate milestones and must not be represented as working until implemented and tested.
+The orchestrator persists queued tasks, exposes a bounded project file inventory and returns task status. It can generate validated plans when a provider is configured and the editor bridge applies approved scene actions. The first allowlisted test-runner endpoint is available at `POST /api/tests/run`; it runs CTest from the configured build directory and returns captured output. It does **not** yet build the engine, diagnose failures with an LLM, retry repairs or modify source code automatically.
