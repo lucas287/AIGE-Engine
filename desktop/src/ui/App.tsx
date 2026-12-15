@@ -149,8 +149,8 @@ export default function App() {
       if (errors.length) {
         const first = errors[0];
         const reportedPath = first.file || "";
-        const absolutePath = /^[A-Za-z]:[\\\\/]/.test(reportedPath) || reportedPath.startsWith("/");
-        setSourcePath(absolutePath ? "" : reportedPath.replace(/^\\.?[\\\\/]/, "").replaceAll("\\\\", "/"));
+        const absolutePath = /^[A-Za-z]:/.test(reportedPath) || reportedPath.startsWith("/");
+        setSourcePath(absolutePath ? "" : reportedPath.replaceAll("\\", "/").replace(/^\\.\\//, ""));
         setErrorCode(first.code || "");
         setErrorLine(first.line ? String(first.line) : "");
         setErrorMessage(first.message || "");
