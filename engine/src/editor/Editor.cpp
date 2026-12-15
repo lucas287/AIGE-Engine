@@ -66,9 +66,8 @@ std::string readJsonString(const std::string& json, const std::string& key) {
 }
 std::string serializeSceneForAi(const Scene& scene) {
     const SceneSnapshot snapshot = scene.createSnapshot();
-    if (snapshot.entities.empty()) return {};
     std::ostringstream out;
-    out << "AIGE_SCENE 9\\n" << snapshot.nextId << ' ' << snapshot.entities.size() << '\\n';
+    out << "AIGE_SCENE 9\n" << snapshot.nextId << ' ' << snapshot.entities.size() << '\n';
     out << std::setprecision(9);
     const std::size_t limit = std::min<std::size_t>(snapshot.entities.size(), 200);
     for (std::size_t i = 0; i < limit; ++i) {
@@ -106,8 +105,8 @@ std::string serializeSceneForAi(const Scene& scene) {
             out << " 1 " << entity.directionalLight.color.r << ' ' << entity.directionalLight.color.g
                 << ' ' << entity.directionalLight.color.b << ' ' << entity.directionalLight.intensity;
         else out << " 0";
-        out << '\\n';
-        if (out.tellp() > 48000) return {};
+        out << '\n';
+        if (static_cast<std::streamoff>(out.tellp()) > 48000) return {};
     }
     const std::string serialized = out.str();
     return serialized.size() <= 49152 ? serialized : std::string{};
