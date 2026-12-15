@@ -780,13 +780,15 @@ def test_context_redacts_common_credentials_before_provider_use(tmp_path):
     assert report["redacted_files"] == 2
 
 
-def test_policy_does_not_advertise_unimplemented_patch_or_test_execution():
+def test_policy_advertises_bounded_file_patches_but_not_build_execution():
     policy = client.get("/api/policy").json()
 
     assert policy["shell_access"] == "disabled"
-    assert "general_file_patches" in policy["not_implemented"]
+    assert "propose_bounded_file_diff" in policy["allowed"]
+    assert "apply_file_patch" in policy["approval_required"]
+    assert "general_file_patches" not in policy["not_implemented"]
     assert "build_and_test_execution" in policy["not_implemented"]
-    assert "propose_patch" not in policy["allowed"]
+    assert "automatic_failure_repair" in policy["not_implemented"]
 
 
 def test_context_respects_file_count_and_total_byte_budgets(tmp_path, monkeypatch):
