@@ -181,6 +181,114 @@ def collect_project_context(root: Path) -> tuple[list[dict], dict]:
     return context, report
 
 
+def summarize_scene_context(context: list[dict]) -> dict:
+    """Build a bounded, structured inventory from saved AIGE scene v9 files."""
+    import shlex
+
+    scenes = []
+    for item in context:
+        if Path(item["path"]).suffix.lower() not in {".scene", ".aige"}:
+            continue
+        lines = item["content"].splitlines()
+        if not lines:
+            continue
+        header = lines[0].split()
+        if len(header) != 2 or header[0] != "AIGE_SCENE" or header[1] != "9":
+            continue
+        try:
+            declared_count = int(lines[1].split()[1])
+        except (IndexError, ValueError):
+            continue
+
+        entities = []
+        malformed = 0
+        for line in lines[2:]:
+            if len(entities) >= 200:
+                break
+            try:
+                fields = shlex.split(line, posix=True)
+                if len(fields) < 13:
+                    raise ValueError("incomplete entity record")
+                entity_id = int(fields[0])
+                name = fields[1]
+                transform = [float(value) for value in fields[2:11]]
+                if entity_id <= 0 or not name or len(name) > 80:
+                    raise ValueError("invalid entity identity")
+                if not all(__import__("math").isfinite(value) for value in transform):
+                    raise ValueError("non-finite transform")
+                mesh_path = fields[11]
+                cursor = 12
+
+                def component_size(flag_index: int, payload_size: int):
+                    flag = int(fields[flag_index])
+                    if flag not in (0, 1):
+                        raise ValueError("invalid component flag")
+                    return flag, flag_index + 1 + (payload_size if flag else 0)
+
+                material, cursor = component_size(cursor, 6)
+                physics, cursor = component_size(cursor, 13)
+                script, cursor = component_size(cursor, 2)
+                camera, cursor = component_size(cursor, 4)
+                light, cursor = component_size(cursor, 4)
+                if cursor != len(fields):
+                    raise ValueError("unexpected entity record fields")
+
+                entities.append({
+                    "id": entity_id,
+                    "name": name,
+                    "position": transform[0:3],
+                    "rotation": transform[3:6],
+                    "scale": transform[6:9],
+                    "mesh": mesh_path or None,
+                    "components": {
+                        "material": bool(material),
+                        "physics": bool(physics),
+                        "lua_script": bool(script),
+                        "camera": bool(camera),
+                        "directional_light": bool(light),
+                    },
+                })
+            except (ValueError, IndexError, TypeError):
+                malformed += 1
+
+        scenes.append({
+            "path": item["path"],
+            "format_version": 9,
+            "declared_entities": declared_count,
+            "summarized_entities": len(entities),
+            "truncated": declared_count > len(entities),
+            "malformed_records": malformed,
+            "entities": entities,
+        })
+
+    return {"scene_count": len(scenes), "scenes": scenes}
+
+
+def add_scene_inventory_context(context: list[dict], report: dict) -> None:
+    """Append a small structured scene inventory for the planner, if available."""
+    inventory = summarize_scene_context(context)
+    if not inventory["scene_count"]:
+        report["scene_inventory"] = {"scene_count": 0, "summarized_entities": 0}
+        return
+    content = json.dumps(inventory, ensure_ascii=False, separators=(",", ":"))
+    encoded_size = len(content.encode("utf-8"))
+    if encoded_size > 16000:
+        report["scene_inventory"] = {
+            "scene_count": inventory["scene_count"],
+            "summarized_entities": sum(scene["summarized_entities"] for scene in inventory["scenes"]),
+            "included": False,
+            "reason": "summary_size_limit",
+        }
+        return
+    context.append({"path": "[AIGE_STRUCTURED_SCENE_INVENTORY]", "content": content})
+    report["scene_inventory"] = {
+        "scene_count": inventory["scene_count"],
+        "summarized_entities": sum(scene["summarized_entities"] for scene in inventory["scenes"]),
+        "included": True,
+        "bytes": encoded_size,
+    }
+
+
 
 def validate_action(action: PlannedAction) -> dict:
     """Apply the same domain rules to human-submitted and model-generated plans."""
@@ -401,6 +509,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
     context, context_report = collect_project_context(root)
+    add_scene_inventory_context(context, context_report)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         if not isinstance(proposed, list) or not 1 <= len(proposed) <= 100:
