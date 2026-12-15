@@ -3,6 +3,8 @@ from pathlib import Path
 import json
 import os
 import re
+import shutil
+import subprocess
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
@@ -14,6 +16,8 @@ from .providers import ProviderError, generate_actions
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
+TEST_BUILD_DIR = Path(os.getenv("AIGE_ENGINE_BUILD_DIR", str(BASE / "engine" / "build"))).resolve()
+TEST_TIMEOUT_SECONDS = 180
 TASKS = BASE / "tasks"
 AUDIT = BASE / "audit.jsonl"
 WORKSPACE.mkdir(parents=True, exist_ok=True)
@@ -61,6 +65,10 @@ class ApprovalRequest(BaseModel):
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
+
+
+class TestRunRequest(BaseModel):
+    suite: Literal["all", "physics"] = "all"
 
 def project_path(name: str) -> Path:
     path = (WORKSPACE / name).resolve()
@@ -114,6 +122,76 @@ def project_context(project: str):
             if len(files) >= 500:
                 return {"project": project, "files": files, "truncated": True}
     return {"project": project, "files": files, "truncated": False}
+
+
+@app.post("/api/tests/run")
+def run_allowlisted_tests(request: TestRunRequest):
+    """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
+    build_dir = TEST_BUILD_DIR.resolve()
+    test_manifest = build_dir / "CTestTestfile.cmake"
+    if not build_dir.is_dir() or not test_manifest.is_file():
+        raise HTTPException(
+            status_code=409,
+            detail="AIGE test build not found. Configure and compile engine/CMakeLists.txt first.",
+        )
+
+    ctest = shutil.which("ctest")
+    if not ctest:
+        raise HTTPException(status_code=503, detail="CTest was not found on PATH.")
+
+    command = [ctest, "--test-dir", str(build_dir), "--output-on-failure"]
+    if request.suite == "physics":
+        command.extend(["-R", "^aige_physics_tests$"])
+
+    started = datetime.now(timezone.utc)
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(build_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TEST_TIMEOUT_SECONDS,
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        audit({"event": "tests_timed_out", "suite": request.suite})
+        raise HTTPException(
+            status_code=504,
+            detail={
+                "status": "timeout",
+                "suite": request.suite,
+                "timeout_seconds": TEST_TIMEOUT_SECONDS,
+                "stdout": stdout[-20000:],
+                "stderr": stderr[-20000:],
+            },
+        ) from exc
+
+    duration = (datetime.now(timezone.utc) - started).total_seconds()
+    result = {
+        "status": "passed" if completed.returncode == 0 else "failed",
+        "suite": request.suite,
+        "exit_code": completed.returncode,
+        "duration_seconds": round(duration, 3),
+        "stdout": completed.stdout[-20000:],
+        "stderr": completed.stderr[-20000:],
+    }
+    audit({
+        "event": "tests_completed",
+        "suite": request.suite,
+        "status": result["status"],
+        "exit_code": completed.returncode,
+        "duration_seconds": result["duration_seconds"],
+    })
+    return result
 
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
