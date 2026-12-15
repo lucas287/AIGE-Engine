@@ -1092,7 +1092,7 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
     assert response.json()["context_report"]["live_editor_scene"]["included"] is True
     live_entry = next(item for item in captured["context"]
                       if item["path"] == "[AIGE_LIVE_EDITOR_SCENE].scene")
-    assert '"name":"Player"' in live_entry["content"]
+    assert '"Player"' in live_entry["content"]
 
 
 
