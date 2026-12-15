@@ -23,8 +23,45 @@ set(SDL3_DIR "${AIGE_ROOT}/deps/SDL3/cmake")
 find_package(SDL3 CONFIG REQUIRED)
 
 # Lua 5.4
-set(LUA_INCLUDE_DIR "${AIGE_ROOT}/deps/lua54/include")
-set(LUA_LIBRARY "${AIGE_ROOT}/deps/lua54/lib/lua54.lib")
+set(LUA_INCLUDE_DIR "${AIGE_ROOT}/deps/lua54/src")
+
+# Compila Lua junto com a engine para usar o mesmo runtime do MSVC (/MT).
+# A biblioteca pré-compilada lua54.lib usa /MD e não pode ser misturada com /MT.
+add_library(aige_lua STATIC
+    "${LUA_INCLUDE_DIR}/lapi.c"
+    "${LUA_INCLUDE_DIR}/lauxlib.c"
+    "${LUA_INCLUDE_DIR}/lbaselib.c"
+    "${LUA_INCLUDE_DIR}/lcode.c"
+    "${LUA_INCLUDE_DIR}/lcorolib.c"
+    "${LUA_INCLUDE_DIR}/lctype.c"
+    "${LUA_INCLUDE_DIR}/ldblib.c"
+    "${LUA_INCLUDE_DIR}/ldebug.c"
+    "${LUA_INCLUDE_DIR}/ldo.c"
+    "${LUA_INCLUDE_DIR}/ldump.c"
+    "${LUA_INCLUDE_DIR}/lfunc.c"
+    "${LUA_INCLUDE_DIR}/lgc.c"
+    "${LUA_INCLUDE_DIR}/linit.c"
+    "${LUA_INCLUDE_DIR}/liolib.c"
+    "${LUA_INCLUDE_DIR}/llex.c"
+    "${LUA_INCLUDE_DIR}/lmathlib.c"
+    "${LUA_INCLUDE_DIR}/lmem.c"
+    "${LUA_INCLUDE_DIR}/loadlib.c"
+    "${LUA_INCLUDE_DIR}/lobject.c"
+    "${LUA_INCLUDE_DIR}/lopcodes.c"
+    "${LUA_INCLUDE_DIR}/loslib.c"
+    "${LUA_INCLUDE_DIR}/lparser.c"
+    "${LUA_INCLUDE_DIR}/lstate.c"
+    "${LUA_INCLUDE_DIR}/lstring.c"
+    "${LUA_INCLUDE_DIR}/lstrlib.c"
+    "${LUA_INCLUDE_DIR}/ltable.c"
+    "${LUA_INCLUDE_DIR}/ltablib.c"
+    "${LUA_INCLUDE_DIR}/ltm.c"
+    "${LUA_INCLUDE_DIR}/lundump.c"
+    "${LUA_INCLUDE_DIR}/lutf8lib.c"
+    "${LUA_INCLUDE_DIR}/lvm.c"
+    "${LUA_INCLUDE_DIR}/lzio.c
+)
+target_include_directories(aige_lua PUBLIC "${LUA_INCLUDE_DIR}")
 
 # GLM (header-only)
 set(GLM_INCLUDE_DIR "${AIGE_ROOT}/deps/glm")
@@ -80,7 +117,7 @@ target_include_directories(aige_runtime PRIVATE
 # Bibliotecas
 target_link_libraries(aige_runtime PRIVATE
     SDL3::SDL3
-    "${LUA_LIBRARY}"
+    aige_lua
     aige_glad
     winhttp
 )
@@ -168,7 +205,7 @@ if(BUILD_TESTING)
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
     )
-    target_link_libraries(aige_script_system_tests PRIVATE "${LUA_LIBRARY}")
+    target_link_libraries(aige_script_system_tests PRIVATE aige_lua)
 
     add_executable(aige_lua_runtime_tests
         tests/LuaRuntimeTests.cpp
@@ -182,7 +219,7 @@ if(BUILD_TESTING)
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
     )
-    target_link_libraries(aige_lua_runtime_tests PRIVATE "${LUA_LIBRARY}")
+    target_link_libraries(aige_lua_runtime_tests PRIVATE aige_lua)
     target_compile_definitions(aige_lua_runtime_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
     target_include_directories(aige_asset_registry_tests PRIVATE include)
     target_include_directories(aige_obj_loader_tests PRIVATE include)
