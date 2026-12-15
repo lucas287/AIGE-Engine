@@ -9,15 +9,18 @@
     "desktop": "electron ."
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
-    "vite": "latest",
+    "vite": "8.4.3",
     "typescript": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "latest"
+    "lucide-react": "latest",
+    "@vitejs/plugin-react-swc": "4.3.3"
   },
   "devDependencies": {
     "electron": "latest",
-    "concurrently": "latest"
-  }
+    "concurrently": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest"
+  },
+  "type": "module"
 }

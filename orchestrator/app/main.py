@@ -10,8 +10,14 @@ from pydantic import BaseModel, Field
 from typing import Literal
 
 from .providers import ProviderError, generate_actions
+from .patches import router as patches_router
+from .build_runner import router as build_runner_router
+from .build_analysis import router as build_analysis_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
+app.include_router(patches_router)
+app.include_router(build_runner_router)
+app.include_router(build_analysis_router)
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
 TASKS = BASE / "tasks"
@@ -61,12 +67,330 @@ class ApprovalRequest(BaseModel):
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
+    editor_scene: str | None = Field(default=None, max_length=49152)
 
 def project_path(name: str) -> Path:
     path = (WORKSPACE / name).resolve()
     if path == WORKSPACE or WORKSPACE not in path.parents:
         raise HTTPException(status_code=400, detail="Invalid project path")
     return path
+
+CONTEXT_TEXT_SUFFIXES = {".aige", ".scene", ".lua", ".mtl", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
+CONTEXT_MAX_FILES = 30
+CONTEXT_MAX_FILE_BYTES = 16384
+CONTEXT_MAX_TOTAL_BYTES = 65536
+
+
+def context_priority(relative_path: str) -> tuple[int, str]:
+    """Lower scores are more useful to understand a game's current structure."""
+    path = Path(relative_path)
+    parts = [part.lower() for part in path.parts]
+    name = path.name.lower()
+    suffix = path.suffix.lower()
+    if suffix in {".aige", ".scene"} or name in {"project.json", "project.aige", "manifest.json"}:
+        score = 0
+    elif suffix == ".lua" or "scripts" in parts:
+        score = 1
+    elif suffix == ".json" or "assets" in parts:
+        score = 2
+    elif suffix in {".md", ".txt"}:
+        score = 3
+    else:
+        score = 4
+    return score, relative_path.lower()
+
+
+SECRET_ASSIGNMENT_RE = re.compile(
+    r'(?im)(["\']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|authorization|private[_-]?key)["\']?\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^,\r\n}]+)',
+)
+BEARER_TOKEN_RE = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*")
+
+
+def redact_context_secrets(content: str) -> tuple[str, bool]:
+    """Redact common credential assignments before project text reaches an AI provider."""
+    redacted, bearer_count = BEARER_TOKEN_RE.subn(r"\1[REDACTED]", content)
+    redacted, assignment_count = SECRET_ASSIGNMENT_RE.subn(r'\1"[REDACTED]"', redacted)
+    return redacted, bool(assignment_count or bearer_count)
+
+
+
+def collect_project_context(root: Path) -> tuple[list[dict], dict]:
+    """Collect bounded, prioritized text context without following paths outside the project."""
+    candidates = []
+    skipped = {"unsupported": 0, "oversized": 0, "outside_project": 0, "unreadable": 0, "budget": 0, "symlink": 0}
+    redacted_files = 0
+    for current, dirs, names in os.walk(root, followlinks=False):
+        symlink_dirs = [directory for directory in dirs if (Path(current) / directory).is_symlink()]
+        skipped["symlink"] += len(symlink_dirs)
+        dirs[:] = sorted(
+            directory for directory in dirs
+            if directory not in IGNORED_DIRS
+            and not (Path(current) / directory).is_symlink()
+        )
+        for name in names:
+            candidate = Path(current) / name
+            if candidate.is_symlink():
+                skipped["symlink"] += 1
+                continue
+            if candidate.suffix.lower() not in CONTEXT_TEXT_SUFFIXES:
+                skipped["unsupported"] += 1
+                continue
+            try:
+                resolved = candidate.resolve(strict=True)
+                if root not in resolved.parents or not resolved.is_file():
+                    skipped["outside_project"] += 1
+                    continue
+                size = resolved.stat().st_size
+            except (OSError, ValueError):
+                skipped["unreadable"] += 1
+                continue
+            if size > CONTEXT_MAX_FILE_BYTES:
+                skipped["oversized"] += 1
+                continue
+            relative = candidate.relative_to(root).as_posix()
+            candidates.append((context_priority(relative), relative, resolved, size))
+
+    candidates.sort(key=lambda item: item[0])
+    context = []
+    total_bytes = 0
+    for _, relative, resolved, size in candidates:
+        if len(context) >= CONTEXT_MAX_FILES or total_bytes + size > CONTEXT_MAX_TOTAL_BYTES:
+            skipped["budget"] += 1
+            continue
+        try:
+            content = resolved.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            skipped["unreadable"] += 1
+            continue
+        content, was_redacted = redact_context_secrets(content)
+        redacted_files += int(was_redacted)
+        context.append({"path": relative, "content": content})
+        total_bytes += size
+
+    report = {
+        "included_files": [item["path"] for item in context],
+        "included_count": len(context),
+        "included_bytes": total_bytes,
+        "redacted_files": redacted_files,
+        "skipped": skipped,
+        "limits": {
+            "max_files": CONTEXT_MAX_FILES,
+            "max_file_bytes": CONTEXT_MAX_FILE_BYTES,
+            "max_total_bytes": CONTEXT_MAX_TOTAL_BYTES,
+        },
+    }
+    return context, report
+
+
+def summarize_scene_context(context: list[dict]) -> dict:
+    """Build a bounded, structured inventory from saved AIGE scene v9 files."""
+    import shlex
+
+    scenes = []
+    for item in context:
+        if Path(item["path"]).suffix.lower() not in {".scene", ".aige"}:
+            continue
+        lines = item["content"].splitlines()
+        if not lines:
+            continue
+        header = lines[0].split()
+        if len(header) != 2 or header[0] != "AIGE_SCENE" or header[1] != "9":
+            continue
+        try:
+            header_values = lines[1].split()
+            if len(header_values) != 2:
+                raise ValueError("invalid scene header")
+            next_entity_id, declared_count = (int(value) for value in header_values)
+            if next_entity_id <= 0 or declared_count < 0:
+                raise ValueError("invalid scene counters")
+        except (IndexError, ValueError):
+            continue
+
+        entities = []
+        seen_entity_ids = set()
+        malformed = 0
+        for line in lines[2:]:
+            if len(entities) >= 200:
+                break
+            try:
+                fields = shlex.split(line, posix=True)
+                if len(fields) < 13:
+                    raise ValueError("incomplete entity record")
+                entity_id = int(fields[0])
+                name = fields[1]
+                transform = [float(value) for value in fields[2:11]]
+                if (entity_id <= 0 or entity_id >= next_entity_id or
+                        entity_id in seen_entity_ids or not name or len(name) > 80):
+                    raise ValueError("invalid or duplicate entity identity")
+                if not all(__import__("math").isfinite(value) for value in transform):
+                    raise ValueError("non-finite transform")
+                mesh_path = fields[11]
+                cursor = 12
+
+                def component_size(flag_index: int, payload_size: int):
+                    flag = int(fields[flag_index])
+                    if flag not in (0, 1):
+                        raise ValueError("invalid component flag")
+                    return flag, flag_index + 1 + (payload_size if flag else 0)
+
+                material, cursor = component_size(cursor, 6)
+                physics, cursor = component_size(cursor, 13)
+                script, cursor = component_size(cursor, 2)
+                camera, cursor = component_size(cursor, 4)
+                light, cursor = component_size(cursor, 4)
+                if cursor != len(fields):
+                    raise ValueError("unexpected entity record fields")
+
+                seen_entity_ids.add(entity_id)
+                entities.append({
+                    "id": entity_id,
+                    "name": name,
+                    "position": transform[0:3],
+                    "rotation": transform[3:6],
+                    "scale": transform[6:9],
+                    "mesh": mesh_path or None,
+                    "components": {
+                        "material": bool(material),
+                        "physics": bool(physics),
+                        "lua_script": bool(script),
+                        "camera": bool(camera),
+                        "directional_light": bool(light),
+                    },
+                })
+            except (ValueError, IndexError, TypeError):
+                malformed += 1
+
+        scenes.append({
+            "path": item["path"],
+            "format_version": 9,
+            "next_entity_id": next_entity_id,
+            "declared_entities": declared_count,
+            "summarized_entities": len(entities),
+            "truncated": declared_count > len(entities),
+            "malformed_records": malformed,
+            "entities": entities,
+        })
+
+    return {"scene_count": len(scenes), "scenes": scenes}
+
+
+def add_scene_inventory_context(context: list[dict], report: dict) -> None:
+    """Append a small structured scene inventory for the planner, if available."""
+    inventory = summarize_scene_context(context)
+    if not inventory["scene_count"]:
+        report["scene_inventory"] = {"scene_count": 0, "summarized_entities": 0}
+        return
+    content = json.dumps(inventory, ensure_ascii=False, separators=(",", ":"))
+    encoded_size = len(content.encode("utf-8"))
+    if encoded_size > 16000:
+        report["scene_inventory"] = {
+            "scene_count": inventory["scene_count"],
+            "summarized_entities": sum(scene["summarized_entities"] for scene in inventory["scenes"]),
+            "included": False,
+            "reason": "summary_size_limit",
+        }
+        return
+    context.append({"path": "[AIGE_STRUCTURED_SCENE_INVENTORY]", "content": content})
+    report["scene_inventory"] = {
+        "scene_count": inventory["scene_count"],
+        "summarized_entities": sum(scene["summarized_entities"] for scene in inventory["scenes"]),
+        "included": True,
+        "bytes": encoded_size,
+    }
+
+
+
+def validate_action(action: PlannedAction) -> dict:
+    """Apply the same domain rules to human-submitted and model-generated plans."""
+    item = action.model_dump(exclude_none=True)
+    if action.type in {"create_scene", "create_entity"} and not action.name:
+        raise ValueError(f"{action.type} requires name")
+
+    def finite_vector(values, label, low=None, high=None):
+        import math
+        if values is None:
+            return
+        if len(values) != 3 or any(not math.isfinite(value) for value in values):
+            raise ValueError(f"{label} must contain 3 finite numbers")
+        if low is not None and any(value < low for value in values):
+            raise ValueError(f"{label} values are below the supported range")
+        if high is not None and any(value > high for value in values):
+            raise ValueError(f"{label} values are above the supported range")
+
+    def safe_relative_file(value: str, suffix: str, label: str):
+        path = Path(value)
+        if (not value or path.is_absolute() or ".." in path.parts or "." in path.parts
+                or "\\" in value or ":" in value or path.suffix.lower() != suffix):
+            raise ValueError(f"{label} must be a safe relative {suffix} path")
+
+    if action.type == "set_transform":
+        if not action.entity_id or all(value is None for value in
+                (action.position, action.rotation, action.scale)):
+            raise ValueError("set_transform requires entity_id and a transform")
+        for vector in (action.position, action.rotation, action.scale):
+            finite_vector(vector, "Transform vector", -100000, 100000)
+        if action.scale is not None and any(value <= 0 for value in action.scale):
+            raise ValueError("Scale values must be positive")
+
+    if action.type == "set_physics":
+        if (not action.entity_id or action.half_extents is None or
+                action.mass is None or action.restitution is None or
+                action.use_gravity is None or action.is_static is None):
+            raise ValueError("set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
+        finite_vector(action.half_extents, "Physics half_extents", 0.05, 1000.0)
+        import math
+        if (not math.isfinite(action.mass) or not 0.05 <= action.mass <= 10000.0 or
+                not math.isfinite(action.restitution) or not 0.0 <= action.restitution <= 1.0):
+            raise ValueError("Physics values are outside supported ranges")
+
+    if action.type == "set_camera":
+        import math
+        if (not action.entity_id or action.fov_degrees is None or
+                action.near_plane is None or action.far_plane is None or action.primary is None):
+            raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
+        if (not all(math.isfinite(v) for v in (action.fov_degrees, action.near_plane, action.far_plane)) or
+                not 1.0 <= action.fov_degrees <= 179.0 or
+                not 0.001 <= action.near_plane <= 999999.0 or
+                not action.near_plane < action.far_plane <= 100000.0):
+            raise ValueError("Camera values are outside supported ranges")
+
+    if action.type == "set_directional_light":
+        import math
+        if not action.entity_id or action.light_color is None or action.intensity is None:
+            raise ValueError("set_directional_light requires entity_id, RGB light_color, and intensity")
+        finite_vector(action.light_color, "Directional light color", 0.0, 1.0)
+        if not math.isfinite(action.intensity) or not 0.0 <= action.intensity <= 100.0:
+            raise ValueError("Directional light values are outside supported ranges")
+
+    if action.type == "set_mesh":
+        if not action.entity_id or not action.asset_path:
+            raise ValueError("set_mesh requires entity_id and asset_path")
+        safe_relative_file(action.asset_path, ".obj", "Mesh path")
+
+    if action.type == "set_material":
+        import math
+        if not action.entity_id or action.base_color is None:
+            raise ValueError("set_material requires entity_id and RGB base_color")
+        finite_vector(action.base_color, "Material RGB", 0.0, 1.0)
+        if action.roughness is not None and (not math.isfinite(action.roughness) or not 0.04 <= action.roughness <= 1.0):
+            raise ValueError("Material roughness must be between 0.04 and 1")
+        if action.metallic is not None and (not math.isfinite(action.metallic) or not 0.0 <= action.metallic <= 1.0):
+            raise ValueError("Material metallic must be between 0 and 1")
+
+    if action.type == "attach_lua_script":
+        if not action.entity_id or not action.script_path:
+            raise ValueError("attach_lua_script requires entity_id and script_path")
+        safe_relative_file(action.script_path, ".lua", "Script path")
+
+    if action.type == "create_lua_script":
+        if not action.entity_id or not action.script_path or not action.script_content:
+            raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
+        safe_relative_file(action.script_path, ".lua", "Generated script path")
+        if (chr(0) in action.script_content or not action.script_content.strip()
+                or len(action.script_content.encode("utf-8")) > 16384):
+            raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
+    return item
+
 
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
@@ -99,11 +423,14 @@ def project_context(project: str):
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     files = []
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+    for current, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in IGNORED_DIRS and not (Path(current) / d).is_symlink()
+        )
         for name in sorted(names):
             candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
+            if candidate.is_symlink() or candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
                 continue
             try:
                 relative = candidate.relative_to(root).as_posix()
@@ -122,10 +449,26 @@ def create_task(request: TaskRequest):
         raise HTTPException(status_code=404, detail="Project not found")
     task_id = f"task-{uuid4().hex}"
     now = datetime.now(timezone.utc).isoformat()
+    editor_scene_context = None
+    if request.editor_scene is not None:
+        candidate = {"path": "[AIGE_LIVE_EDITOR_SCENE].scene", "content": request.editor_scene}
+        inventory = summarize_scene_context([candidate])
+        if inventory["scene_count"] != 1:
+            raise HTTPException(status_code=422, detail="Invalid live editor scene snapshot")
+        parsed_scene = inventory["scenes"][0]
+        declared = parsed_scene["declared_entities"]
+        summarized = parsed_scene["summarized_entities"]
+        expected_rows = min(declared, 200)
+        if (parsed_scene["malformed_records"] != 0 or
+                summarized != expected_rows or summarized > 200):
+            raise HTTPException(status_code=422, detail="Invalid live editor scene snapshot")
+        editor_scene_context = candidate
+
     task = {
         "task_id": task_id,
         "project": request.project,
         "instruction": request.instruction.strip(),
+        "editor_scene_context": editor_scene_context,
         "status": "queued",
         "created_at": now,
         "updated_at": now,
@@ -172,73 +515,10 @@ def get_task(task_id: str):
 @app.post("/api/tasks/{task_id}/plan")
 def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
-    validated = []
-    for action in request.actions:
-        item = action.model_dump(exclude_none=True)
-        if action.type in {"create_scene", "create_entity"} and not action.name:
-            raise HTTPException(status_code=422, detail=f"{action.type} requires name")
-        if action.type == "set_transform":
-            if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
-                raise HTTPException(status_code=422, detail="set_transform requires entity_id and a transform")
-            for vector in (action.position, action.rotation, action.scale):
-                if vector is not None and (len(vector) != 3 or any(abs(v) > 100000 for v in vector)):
-                    raise HTTPException(status_code=422, detail="Transform vectors must contain 3 bounded numbers")
-        if action.type == "set_physics":
-            extents = action.half_extents
-            if (not action.entity_id or extents is None or len(extents) != 3 or
-                    action.mass is None or action.restitution is None or
-                    action.use_gravity is None or action.is_static is None):
-                raise HTTPException(status_code=422, detail="set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
-            if (any(not 0.05 <= value <= 1000.0 for value in extents) or
-                    not 0.05 <= action.mass <= 10000.0 or
-                    not 0.0 <= action.restitution <= 1.0):
-                raise HTTPException(status_code=422, detail="Physics values are outside supported ranges")
-        if action.type == "set_camera":
-            if (not action.entity_id or action.fov_degrees is None or
-                    action.near_plane is None or action.far_plane is None or
-                    action.primary is None):
-                raise HTTPException(status_code=422, detail="set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
-            if (not 1.0 <= action.fov_degrees <= 179.0 or
-                    not 0.001 <= action.near_plane <= 999999.0 or
-                    not action.near_plane < action.far_plane <= 100000.0):
-                raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
-        if action.type == "set_directional_light":
-            color = action.light_color
-            if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
-                raise HTTPException(status_code=422, detail="set_directional_light requires entity_id, RGB light_color, and intensity")
-            if (any(not 0.0 <= value <= 1.0 for value in color) or
-                    not 0.0 <= action.intensity <= 100.0):
-                raise HTTPException(status_code=422, detail="Directional light values are outside supported ranges")
-        if action.type == "set_mesh":
-            if not action.entity_id or not action.asset_path:
-                raise HTTPException(status_code=422, detail="set_mesh requires entity_id and asset_path")
-            mesh_path = Path(action.asset_path)
-            if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.asset_path or ":" in action.asset_path or mesh_path.suffix.lower() != ".obj":
-                raise HTTPException(status_code=422, detail="Mesh path must be a safe relative .obj path inside Assets")
-        if action.type == "set_material":
-            if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
-                raise HTTPException(status_code=422, detail="set_material requires entity_id and RGB base_color")
-            if any(not 0.0 <= v <= 1.0 for v in action.base_color):
-                raise HTTPException(status_code=422, detail="Material RGB values must be between 0 and 1")
-            if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
-                raise HTTPException(status_code=422, detail="Material roughness must be between 0.04 and 1")
-            if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
-                raise HTTPException(status_code=422, detail="Material metallic must be between 0 and 1")
-        if action.type == "attach_lua_script":
-            if not action.entity_id or not action.script_path:
-                raise HTTPException(status_code=422, detail="attach_lua_script requires entity_id and script_path")
-            script = Path(action.script_path)
-            if script.is_absolute() or ".." in script.parts or script.suffix.lower() != ".lua":
-                raise HTTPException(status_code=422, detail="Script path must be a relative .lua path inside the project")
-        if action.type == "create_lua_script":
-            if not action.entity_id or not action.script_path or not action.script_content:
-                raise HTTPException(status_code=422, detail="create_lua_script requires entity_id, script_path, and script_content")
-            script = Path(action.script_path)
-            if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower() != ".lua":
-                raise HTTPException(status_code=422, detail="Generated script path must be a safe relative .lua path inside Assets")
-            if chr(0) in action.script_content or not action.script_content.strip():
-                raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
-        validated.append(item)
+    try:
+        validated = [validate_action(action) for action in request.actions]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     task["plan"] = validated
     task["provider"] = request.provider
     task["status"] = "planned"
@@ -254,117 +534,36 @@ def propose_plan(task_id: str, request: PlanRequest):
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
-    context = []
-    total_bytes = 0
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
-        for name in sorted(names):
-            candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
-                continue
-            try:
-                resolved = candidate.resolve(strict=True)
-                if root not in resolved.parents or not resolved.is_file():
-                    continue
-                size = resolved.stat().st_size
-                if size > 16384 or total_bytes + size > 65536:
-                    continue
-                content = resolved.read_text(encoding="utf-8")
-            except (OSError, UnicodeError, ValueError):
-                continue
-            context.append({"path":candidate.relative_to(root).as_posix(),"content":content})
-            total_bytes += size
-            if len(context) >= 30:
-                break
-        if len(context) >= 30:
-            break
+    context, context_report = collect_project_context(root)
+    live_scene = task.get("editor_scene_context")
+    if isinstance(live_scene, dict) and live_scene.get("path") == "[AIGE_LIVE_EDITOR_SCENE].scene":
+        context.append(live_scene)
+        context_report["live_editor_scene"] = {
+            "included": True,
+            "path": live_scene["path"],
+            "bytes": len(live_scene["content"].encode("utf-8")),
+        }
+    else:
+        context_report["live_editor_scene"] = {"included": False}
+    add_scene_inventory_context(context, context_report)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
-        validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
-        if not 1 <= len(validated) <= 100:
+        if not isinstance(proposed, list) or not 1 <= len(proposed) <= 100:
             raise ValueError("The provider returned an invalid action count")
-        for item in validated:
-            action = PlannedAction.model_validate(item)
-            if action.type in {"create_scene","create_entity"} and not action.name:
-                raise ValueError(f"{action.type} requires name")
-            if action.type == "set_transform":
-                if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
-                    raise ValueError("set_transform requires entity_id and a transform")
-                for vector in (action.position,action.rotation,action.scale):
-                    if vector is not None and (len(vector)!=3 or any(abs(v)>100000 for v in vector)):
-                        raise ValueError("Transform vectors must contain 3 bounded numbers")
-            if action.type == "set_physics":
-                extents = action.half_extents
-                if (not action.entity_id or extents is None or len(extents) != 3 or
-                        action.mass is None or action.restitution is None or
-                        action.use_gravity is None or action.is_static is None):
-                    raise ValueError("set_physics requires entity_id, half_extents, mass, restitution, use_gravity, and is_static")
-                if (any(not 0.05 <= value <= 1000.0 for value in extents) or
-                        not 0.05 <= action.mass <= 10000.0 or
-                        not 0.0 <= action.restitution <= 1.0):
-                    raise ValueError("Physics values are outside supported ranges")
-            if action.type == "set_camera":
-                if (not action.entity_id or action.fov_degrees is None or
-                        action.near_plane is None or action.far_plane is None or
-                        action.primary is None):
-                    raise ValueError("set_camera requires entity_id, fov_degrees, near_plane, far_plane, and primary")
-                if (not 1.0 <= action.fov_degrees <= 179.0 or
-                        not 0.001 <= action.near_plane <= 999999.0 or
-                        not action.near_plane < action.far_plane <= 100000.0):
-                    raise ValueError("Camera values are outside supported ranges")
-            if action.type == "set_directional_light":
-                color = action.light_color
-                if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
-                    raise ValueError("set_directional_light requires entity_id, RGB light_color, and intensity")
-                if (any(not 0.0 <= value <= 1.0 for value in color) or
-                        not 0.0 <= action.intensity <= 100.0):
-                    raise ValueError("Directional light values are outside supported ranges")
-            if action.type == "set_mesh":
-                if not action.entity_id or not action.asset_path:
-                    raise ValueError("set_mesh requires entity_id and asset_path")
-                mesh_path=Path(action.asset_path)
-                if mesh_path.is_absolute() or ".." in mesh_path.parts or "." in mesh_path.parts or "\\" in action.asset_path or ":" in action.asset_path or mesh_path.suffix.lower() != ".obj":
-                    raise ValueError("Mesh path must be a safe relative .obj path inside Assets")
-            if action.type == "set_material":
-                if not action.entity_id or action.base_color is None or len(action.base_color) != 3:
-                    raise ValueError("set_material requires entity_id and RGB base_color")
-                if any(not 0.0 <= v <= 1.0 for v in action.base_color):
-                    raise ValueError("Material RGB values must be between 0 and 1")
-                if action.roughness is not None and not 0.04 <= action.roughness <= 1.0:
-                    raise ValueError("Material roughness must be between 0.04 and 1")
-                if action.metallic is not None and not 0.0 <= action.metallic <= 1.0:
-                    raise ValueError("Material metallic must be between 0 and 1")
-            if action.type == "attach_lua_script":
-                if not action.entity_id or not action.script_path:
-                    raise ValueError("attach_lua_script requires entity_id and script_path")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or script.suffix.lower()!=".lua":
-                    raise ValueError("Script path must be a relative .lua path inside the project")
-            if action.type == "create_lua_script":
-                if not action.entity_id or not action.script_path or not action.script_content:
-                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
-                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
-                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
-                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
-            if action.type == "create_lua_script":
-                if not action.entity_id or not action.script_path or not action.script_content:
-                    raise ValueError("create_lua_script requires entity_id, script_path, and script_content")
-                script=Path(action.script_path)
-                if script.is_absolute() or ".." in script.parts or "\\" in action.script_path or ":" in action.script_path or script.suffix.lower()!=".lua":
-                    raise ValueError("Generated script path must be a safe relative .lua path inside Assets")
-                if chr(0) in action.script_content or not action.script_content.strip() or len(action.script_content.encode("utf-8")) > 16384:
-                    raise ValueError("Generated Lua source must be non-empty text up to 16 KB")
+        validated = [
+            validate_action(PlannedAction.model_validate(item))
+            for item in proposed
+        ]
     except ProviderError as exc:
         raise HTTPException(status_code=503,detail=str(exc)) from exc
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=502,detail=f"Provider returned an invalid plan: {exc}") from exc
     task["plan"]=validated
+    task["context_report"] = context_report
     task["provider"]=request.provider
     task["status"]="planned"
     task["updated_at"]=datetime.now(timezone.utc).isoformat()
-    task["note"]="AI-generated proposal validated and saved. Actions have not been executed."
+    task["note"]="AI-generated proposal validated and saved. Actions have not been executed. Context report is attached."
     TASKS.mkdir(parents=True,exist_ok=True)
     task_path(task_id).write_text(json.dumps(task,ensure_ascii=False,indent=2),encoding="utf-8")
     audit({"event":"plan_generated","task_id":task_id,"action_count":len(validated),"provider":request.provider})
@@ -374,10 +573,11 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
 def policy():
     return {
         "autonomy": "bounded",
-        "allowed": ["read_project_context", "propose_patch", "write_inside_project_workspace", "run_allowlisted_tests"],
-        "approval_required": ["delete_project", "install_dependency", "change_credentials", "publish_build"],
-        "shell_access": "disabled_by_default",
-        "task_execution": "disabled_until_provider_and_patch_review_are_configured"
+        "allowed": ["read_bounded_project_context", "propose_typed_editor_actions", "propose_bounded_file_diff", "preview_fixed_cmake_build_and_ctest"],
+        "approval_required": ["apply_editor_plan", "apply_file_patch", "run_fixed_cmake_build_and_ctest", "create_new_lua_script", "delete_project", "install_dependency", "change_credentials", "publish_build"],
+        "shell_access": "disabled",
+        "task_execution": "bounded_editor_handoff_and_human_approved_build_test",
+        "not_implemented": ["automatic_failure_repair"]
     }
 
 

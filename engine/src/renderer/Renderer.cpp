@@ -307,12 +307,12 @@ bool Renderer::initialize(Window& window) {
         const bool axis = (i == 0);
         const float r = axis ? 0.75f : 0.22f;
         const float g = axis ? 0.28f : 0.25f;
-        const float b = axis ? 0.28f : 0.30f;
+        const float gridBlue = axis ? 0.28f : 0.30f;
 
-        addGridVertex(static_cast<float>(i), -1.01f, -10.0f, r, g, b);
-        addGridVertex(static_cast<float>(i), -1.01f,  10.0f, r, g, b);
-        addGridVertex(-10.0f, -1.01f, static_cast<float>(i), r, g, b);
-        addGridVertex( 10.0f, -1.01f, static_cast<float>(i), r, g, b);
+        addGridVertex(static_cast<float>(i), -1.01f, -10.0f, r, g, gridBlue);
+        addGridVertex(static_cast<float>(i), -1.01f,  10.0f, r, g, gridBlue);
+        addGridVertex(-10.0f, -1.01f, static_cast<float>(i), r, g, gridBlue);
+        addGridVertex( 10.0f, -1.01f, static_cast<float>(i), r, g, gridBlue);
     }
 
     gridVertexCount_ = static_cast<int>(gridVertices.size() / 6);

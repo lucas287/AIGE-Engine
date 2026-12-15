@@ -138,15 +138,15 @@ bool PhysicsWorld::isGrounded(const Scene& scene, EntityId entity, float toleran
         if (!rampTransform) continue;
         const glm::vec3 ext = ramp.collider.halfExtents * glm::abs(rampTransform->value.scale);
         const glm::vec3 local = transform->value.position - rampTransform->value.position;
-        const float axis = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
+        const float rampAxisPosition = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
         const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
         const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
         const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
         const float playerAxisExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.x : playerExtent.z;
         const float playerCrossExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.z : playerExtent.x;
-        if (std::abs(axis) > axisExtent + playerAxisExtent ||
+        if (std::abs(rampAxisPosition) > axisExtent + playerAxisExtent ||
             std::abs(cross) >= crossExtent + playerCrossExtent) continue;
-        const float clamped = std::clamp(axis, -axisExtent, axisExtent);
+        const float clamped = std::clamp(rampAxisPosition, -axisExtent, axisExtent);
         const float progress = ramp.collider.risesTowardPositive
             ? (clamped + axisExtent) / (2.0f * axisExtent)
             : (axisExtent - clamped) / (2.0f * axisExtent);
@@ -280,15 +280,15 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 if (!rt) continue;
                 const glm::vec3 ext = ramp.collider.halfExtents * glm::abs(rt->value.scale);
                 const glm::vec3 local = transform->value.position - rt->value.position;
-                const float axis = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
+                const float rampAxisPosition = ramp.collider.riseAxis == RampAxis::X ? local.x : local.z;
                 const float cross = ramp.collider.riseAxis == RampAxis::X ? local.z : local.x;
                 const float axisExtent = ramp.collider.riseAxis == RampAxis::X ? ext.x : ext.z;
                 const float crossExtent = ramp.collider.riseAxis == RampAxis::X ? ext.z : ext.x;
                 const float playerAxisExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.x : playerExtent.z;
                 const float playerCrossExtent = ramp.collider.riseAxis == RampAxis::X ? playerExtent.z : playerExtent.x;
-                if (std::abs(axis) > axisExtent + playerAxisExtent ||
+                if (std::abs(rampAxisPosition) > axisExtent + playerAxisExtent ||
                     std::abs(cross) > crossExtent + playerCrossExtent) continue;
-                const float clampedAxis = std::clamp(axis, -axisExtent, axisExtent);
+                const float clampedAxis = std::clamp(rampAxisPosition, -axisExtent, axisExtent);
                 const float progress = ramp.collider.risesTowardPositive
                     ? (clampedAxis + axisExtent) / (2.0f * axisExtent)
                     : (axisExtent - clampedAxis) / (2.0f * axisExtent);

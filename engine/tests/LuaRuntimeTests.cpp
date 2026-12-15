@@ -294,6 +294,12 @@ int main() {
     check(!runtime.executeString(""), "reject empty in-memory scripts");
     check(runtime.executeString("assert(dofile == nil and loadfile == nil and load == nil)"),
           "keep unsafe base-library loaders unavailable");
+    check(runtime.executeString("assert(io == nil and os == nil and package == nil and debug == nil and require == nil)"),
+          "keep filesystem, operating-system, package and debug libraries unavailable");
+    check(!runtime.executeString("while true do end", "instruction_budget_test"),
+          "stop an infinite Lua loop when its instruction budget is exhausted");
+    check(runtime.executeString("assert(AIGE_TEST_VALUE == 42)"),
+          "keep Lua runtime usable after instruction-budget interruption");
 
     const auto scriptPath = std::filesystem::temp_directory_path() / "aige_lua_runtime_test.lua";
     {

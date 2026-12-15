@@ -45,12 +45,34 @@ int main() {
     check(scene.setScript(secondEntity, aige::ScriptComponent{"second.lua", true}),
           "attach second independent Lua script");
 
+    const auto failingEntity = scene.createEntity("Failing Script Entity");
+    writeFile(root / "Assets" / "failing.lua",
+        "function OnStart() end\n"
+        "function OnUpdate(dt) entity.translate(1, 0, 0); error('intentional isolated failure') end\n");
+    check(scene.setScript(failingEntity, aige::ScriptComponent{"failing.lua", true}),
+          "attach script that fails during its update");
+
+    const auto survivingEntity = scene.createEntity("Surviving Script Entity");
+    writeFile(root / "Assets" / "surviving.lua",
+        "function OnStart() end\n"
+        "function OnUpdate(dt) entity.translate(0, 0, dt) end\n");
+    check(scene.setScript(survivingEntity, aige::ScriptComponent{"surviving.lua", true}),
+          "attach healthy script beside a failing script");
+
     aige::ScriptSystem system;
     check(system.start(scene, (root / "Assets").string()), "start script system");
     check(system.isRunning(), "system reports running");
-    check(system.activeScriptCount() == 2, "two independent script instances created");
+    check(system.activeScriptCount() == 4, "four independent script instances created");
     system.update(scene, 0.25f);
     system.update(scene, 0.5f);
+    const auto* failedTransform = scene.transform(failingEntity);
+    check(failedTransform && failedTransform->value.position.x == 1.0f,
+          "failed script is disabled after its first runtime error");
+    const auto* survivingTransform = scene.transform(survivingEntity);
+    check(survivingTransform && survivingTransform->value.position.z > 0.7f,
+          "healthy entity script continues updating after another script fails");
+    check(system.lastError().find("OnUpdate failed") != std::string::npos,
+          "isolated script failure remains visible in diagnostics");
     const auto* moved = scene.transform(entity);
     check(moved && moved->value.position.x > 1.7f && moved->value.position.y == 2.0f,
           "Lua can move its bound scene entity");
@@ -76,7 +98,7 @@ int main() {
     check(scene.setScript(disabled, aige::ScriptComponent{"disabled.lua", false}),
           "attach disabled script");
     check(system.start(scene, (root / "Assets").string()), "start with disabled script");
-    check(system.activeScriptCount() == 2, "disabled script is skipped while enabled scripts start");
+    check(system.activeScriptCount() == 4, "disabled script is skipped while enabled scripts start");
     system.stop();
 
     const auto invalid = scene.createEntity("Traversal Script");

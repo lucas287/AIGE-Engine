@@ -1,4 +1,5 @@
 import json
+import pytest
 from fastapi.testclient import TestClient
 from app import main
 
@@ -8,7 +9,7 @@ def test_health_and_policy():
     assert client.get("/health").json()["status"] == "ok"
     policy = client.get("/api/policy").json()
     assert policy["autonomy"] == "bounded"
-    assert policy["shell_access"] == "disabled_by_default"
+    assert policy["shell_access"] == "disabled"
 
 def test_task_requires_existing_project(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path)
@@ -646,3 +647,529 @@ def test_full_playable_scene_plan_writes_camera_player_and_physics_scripts(tmp_p
     assert player_file.read_text(encoding="utf-8") == player_script
     assert sum(line.startswith("ATTACH_LUA_SCRIPT\t") for line in plan_lines) == 2
 
+
+
+
+def test_context_prioritizes_scenes_and_scripts_and_reports_skips(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets" / "Scripts").mkdir(parents=True)
+    (project / "Scenes").mkdir()
+    (project / "Scenes" / "forest.scene").write_text("scene-data", encoding="utf-8")
+    (project / "Assets" / "Scripts" / "player.lua").write_text("function OnUpdate(dt) end", encoding="utf-8")
+    (project / "README.md").write_text("project notes", encoding="utf-8")
+    (project / "texture.png").write_bytes(b"not text context")
+    (project / "large.lua").write_text("x" * 17000, encoding="utf-8")
+
+    context, report = main.collect_project_context(project)
+
+    assert [item["path"] for item in context] == [
+        "Scenes/forest.scene",
+        "Assets/Scripts/player.lua",
+        "README.md",
+    ]
+    assert report["included_count"] == 3
+    assert report["included_bytes"] == sum(len(item["content"].encode("utf-8")) for item in context)
+    assert report["skipped"]["unsupported"] == 1
+    assert report["skipped"]["oversized"] == 1
+    assert report["limits"]["max_files"] == 30
+
+
+def test_generate_plan_attaches_context_report_to_task(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Scenes" / "main.scene").write_text("scene contents", encoding="utf-8")
+    (project / "Scripts").mkdir()
+    (project / "Scripts" / "main.lua").write_text("print('hello')", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: (
+        captured.update({"context": context}) or [
+            {"type": "create_scene", "name": "Generated"}
+        ]
+    ))
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a small game"
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert [item["path"] for item in captured["context"]] == [
+        "Scenes/main.scene", "Scripts/main.lua"
+    ]
+    assert payload["context_report"]["included_count"] == 2
+    assert payload["context_report"]["included_files"] == [
+        "Scenes/main.scene", "Scripts/main.lua"
+    ]
+    assert payload["status"] == "planned"
+
+
+
+def test_shared_action_validation_rejects_non_finite_and_windows_paths(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Check invalid transforms"
+    }).json()["task_id"]
+
+    # Send the non-standard JSON NaN token directly: TestClient's json=
+    # encoder rejects NaN before the request reaches our API.
+    non_finite = client.post(
+        f"/api/tasks/{task_id}/plan",
+        content='{"actions":[{"type":"set_transform","entity_id":"Player","position":[0,NaN,0]}]}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert non_finite.status_code == 422
+
+    windows_path = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_lua_script", "entity_id": "Player",
+        "script_path": r"Scripts\\..\\outside.lua",
+        "script_content": "function OnUpdate(dt) end"
+    }]})
+    assert windows_path.status_code == 422
+
+
+def test_generate_plan_uses_same_validation_for_model_output(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [{
+        "type": "set_transform", "entity_id": "Player",
+        "position": [0, float("nan"), 0]
+    }])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create player"
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert response.status_code == 502
+    assert "finite" in response.json()["detail"].lower()
+
+
+def test_context_redacts_common_credentials_before_provider_use(tmp_path):
+    project = tmp_path / "demo"
+    project.mkdir()
+    (project / "settings.json").write_text(
+        '{"api_key": "sk-example-secret", "name": "demo"}', encoding="utf-8"
+    )
+    (project / "notes.md").write_text(
+        'Authorization: Bearer abc.def.ghi\npassword = "hunter 2 secret"', encoding="utf-8"
+    )
+
+    context, report = main.collect_project_context(project)
+    combined = "\n".join(item["content"] for item in context)
+
+    assert "sk-example-secret" not in combined
+    assert "abc.def.ghi" not in combined
+    assert "hunter 2 secret" not in combined
+    assert "[REDACTED]" in combined
+    assert report["redacted_files"] == 2
+
+
+def test_policy_advertises_bounded_file_patches_and_approved_build_execution():
+    policy = client.get("/api/policy").json()
+
+    assert policy["shell_access"] == "disabled"
+    assert "propose_bounded_file_diff" in policy["allowed"]
+    assert "apply_file_patch" in policy["approval_required"]
+    assert "general_file_patches" not in policy["not_implemented"]
+    assert "preview_fixed_cmake_build_and_ctest" in policy["allowed"]
+    assert "run_fixed_cmake_build_and_ctest" in policy["approval_required"]
+    assert "build_and_test_execution" not in policy["not_implemented"]
+    assert "automatic_failure_repair" in policy["not_implemented"]
+
+
+def test_context_respects_file_count_and_total_byte_budgets(tmp_path, monkeypatch):
+    project = tmp_path / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Scripts").mkdir()
+    (project / "Scenes" / "world.scene").write_text("scene", encoding="utf-8")
+    (project / "Scripts" / "a.lua").write_text("a" * 8, encoding="utf-8")
+    (project / "Scripts" / "b.lua").write_text("b" * 8, encoding="utf-8")
+    monkeypatch.setattr(main, "CONTEXT_MAX_FILES", 2)
+    monkeypatch.setattr(main, "CONTEXT_MAX_TOTAL_BYTES", 13)
+
+    context, report = main.collect_project_context(project)
+
+    assert [item["path"] for item in context] == [
+        "Scenes/world.scene", "Scripts/a.lua"
+    ]
+    assert report["included_count"] == 2
+    assert report["included_bytes"] == len("scene") + len("a" * 8)
+    assert report["skipped"]["budget"] == 1
+
+
+
+def test_context_skips_file_and_directory_symlinks(tmp_path):
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+    secret = outside / "outside.lua"
+    secret.write_text("do_not_send_this", encoding="utf-8")
+    (project / "inside.lua").write_text("safe_context", encoding="utf-8")
+
+    try:
+        (project / "linked.lua").symlink_to(secret)
+        (project / "linked_dir").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    context, report = main.collect_project_context(project)
+    paths = [item["path"] for item in context]
+    combined = "\n".join(item["content"] for item in context)
+
+    assert paths == ["inside.lua"]
+    assert "do_not_send_this" not in combined
+    assert report["skipped"]["symlink"] == 2
+
+
+def test_context_redaction_preserves_non_secret_text():
+    source = 'name = "demo"\napi_key = "private-value"\nmode: production'
+    redacted, changed = main.redact_context_secrets(source)
+
+    assert changed is True
+    assert "private-value" not in redacted
+    assert 'name = "demo"' in redacted
+    assert "mode: production" in redacted
+
+
+
+def test_project_inventory_does_not_expose_symlink_targets(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    outside = tmp_path / "outside"
+    project.mkdir(parents=True)
+    outside.mkdir()
+    (project / "inside.lua").write_text("safe", encoding="utf-8")
+    external = outside / "external.lua"
+    external.write_text("private", encoding="utf-8")
+
+    try:
+        (project / "linked.lua").symlink_to(external)
+        (project / "linked_dir").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.get("/api/projects/demo/context")
+
+    assert response.status_code == 200
+    paths = [item["path"] for item in response.json()["files"]]
+    assert paths == ["inside.lua"]
+
+
+def _patch_test_setup(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "main.lua").write_text("print('old')\\n", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main.patches_router, "unused_test_marker", None, raising=False)
+    from app import patches
+    monkeypatch.setattr(patches, "WORKSPACE", workspace)
+    monkeypatch.setattr(patches, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(patches, "AUDIT", tmp_path / "audit.jsonl")
+    return project
+
+
+def test_patch_proposal_does_not_modify_source_until_approved(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    response = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua",
+        "content": "print('new')\\n",
+        "summary": "Update startup script",
+    })
+    assert response.status_code == 201
+    proposal = response.json()
+    assert proposal["status"] == "pending_approval"
+    assert "print('old')" in proposal["diff"]
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_requires_explicit_approval_and_keeps_backup(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    proposal_id = proposal["proposal_id"]
+    denied = client.post(f"/api/patch-proposals/{proposal_id}/approve", json={"confirm": False})
+    assert denied.status_code == 400
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+    applied = client.post(f"/api/patch-proposals/{proposal_id}/approve", json={"confirm": True})
+    assert applied.status_code == 200
+    assert applied.json()["status"] == "applied"
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('new')\\n"
+    backup = project / applied.json()["backup_path"]
+    assert backup.read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_rejects_traversal_and_stale_source(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    traversal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "../outside.lua", "content": "bad"
+    })
+    assert traversal.status_code == 422
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    (project / "main.lua").write_text("print('changed elsewhere')\\n", encoding="utf-8")
+    stale = client.post(f"/api/patch-proposals/{proposal['proposal_id']}/approve", json={"confirm": True})
+    assert stale.status_code == 409
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('changed elsewhere')\\n"
+
+
+def test_patch_failure_never_deletes_a_preexisting_backup(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    backup_dir = project / ".aige" / "ai" / "backups"
+    backup_dir.mkdir(parents=True)
+    backup = backup_dir / f"{proposal['proposal_id']}-main.lua.bak"
+    backup.write_text("pre-existing backup must survive", encoding="utf-8")
+
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 500
+    assert backup.read_text(encoding="utf-8") == "pre-existing backup must survive"
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+
+
+def test_patch_rejects_symlinked_backup_directory(tmp_path, monkeypatch):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (project / ".aige").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 422
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("symlink_component", ["ai", "backups"])
+def test_patch_rejects_symlink_in_nested_backup_path(tmp_path, monkeypatch, symlink_component):
+    project = _patch_test_setup(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    aige_dir = project / ".aige"
+    aige_dir.mkdir()
+    ai_dir = aige_dir / "ai"
+
+    try:
+        if symlink_component == "ai":
+            ai_dir.symlink_to(outside, target_is_directory=True)
+        else:
+            ai_dir.mkdir()
+            (ai_dir / "backups").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable in this environment")
+
+    proposal = client.post("/api/projects/demo/patch-proposals", json={
+        "path": "main.lua", "content": "print('new')\\n"
+    }).json()
+    applied = client.post(
+        f"/api/patch-proposals/{proposal['proposal_id']}/approve",
+        json={"confirm": True},
+    )
+
+    assert applied.status_code == 422
+    assert (project / "main.lua").read_text(encoding="utf-8") == "print('old')\\n"
+    assert list(outside.iterdir()) == []
+
+
+
+
+def test_structured_scene_inventory_extracts_entity_components(tmp_path):
+    scene = tmp_path / "demo"
+    scene.mkdir()
+    # Scene v9 entity row: identity, transform, mesh, then optional component records.
+    row = (
+        '1 "Player Hero" 1 2 3 0 0 0 1 1 1 "Models/player.obj" '
+        '1 0.8 0.7 0.6 0.4 0.1 "Textures/player.png" '
+        '1 0.5 1 0.5 2 0 0 0 0 1 0 0 0 1 '
+        '1 "Scripts/player.lua" 1 '
+        '1 65 0.1 800 1 '
+        '1 1 0.9 0.8 1.2'
+    )
+    source = "AIGE_SCENE 9\n2 1\n" + row + "\n"
+    context = [{"path": "Scenes/hero.scene", "content": source}]
+
+    inventory = main.summarize_scene_context(context)
+
+    assert inventory["scene_count"] == 1
+    entity = inventory["scenes"][0]["entities"][0]
+    assert entity["name"] == "Player Hero"
+    assert entity["position"] == [1.0, 2.0, 3.0]
+    assert entity["mesh"] == "Models/player.obj"
+    assert entity["components"] == {
+        "material": True,
+        "physics": True,
+        "lua_script": True,
+        "camera": True,
+        "directional_light": True,
+    }
+
+
+def test_scene_inventory_ignores_unsupported_or_malformed_scene_records(tmp_path):
+    context = [
+        {"path": "Scenes/old.scene", "content": "AIGE_SCENE 8\n1 0\n"},
+        {"path": "Scenes/broken.scene", "content": "AIGE_SCENE 9\n1 1\nnot a scene row\n"},
+    ]
+
+    inventory = main.summarize_scene_context(context)
+
+    assert inventory["scene_count"] == 1
+    assert inventory["scenes"][0]["malformed_records"] == 1
+    assert inventory["scenes"][0]["entities"] == []
+
+
+def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo" / "Scenes"
+    project.mkdir(parents=True)
+    row = '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0'
+    (project / "main.scene").write_text(
+        "AIGE_SCENE 9\n2 1\n" + row + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: (
+        captured.update({"context": context}) or [
+            {"type": "create_entity", "name": "Tree"}
+        ]
+    ))
+
+    live_scene = 'AIGE_SCENE 9\n2 1\n1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n'
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Add a tree beside the player",
+        "editor_scene": live_scene,
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    structured = next(item for item in captured["context"]
+                      if item["path"] == "[AIGE_STRUCTURED_SCENE_INVENTORY]")
+    assert '"name":"Player"' in structured["content"]
+    assert response.json()["context_report"]["scene_inventory"]["included"] is True
+    assert response.json()["context_report"]["scene_inventory"]["summarized_entities"] == 2
+    assert response.json()["context_report"]["live_editor_scene"]["included"] is True
+    live_entry = next(item for item in captured["context"]
+                      if item["path"] == "[AIGE_LIVE_EDITOR_SCENE].scene")
+    assert '"Player"' in live_entry["content"]
+
+
+
+def test_create_task_rejects_malformed_live_editor_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": "AIGE_SCENE 9\n1 1\nnot a valid entity\n",
+    })
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("scene_source", [
+    # Duplicate entity IDs must never be ambiguous in an AI scene snapshot.
+    'AIGE_SCENE 9\n3 2\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n'
+    '1 "Enemy" 2 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+    # The declared count must match rows when the scene is below the 200-entity cap.
+    'AIGE_SCENE 9\n3 2\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+    # next_entity_id must be greater than every live entity ID.
+    'AIGE_SCENE 9\n1 1\n'
+    '1 "Player" 0 1 0 0 0 0 1 1 1 "" 0 0 0 0 0\n',
+])
+def test_create_task_rejects_inconsistent_live_editor_scene_snapshot(tmp_path, monkeypatch, scene_source):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": scene_source,
+    })
+
+    assert response.status_code == 422
+
+
+def test_create_task_accepts_empty_live_editor_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Create a starting scene",
+        "editor_scene": "AIGE_SCENE 9\n1 0\n",
+    })
+
+    assert response.status_code == 202
+    assert response.json()["editor_scene_context"]["content"] == "AIGE_SCENE 9\n1 0\n"
+
+
+def test_create_task_accepts_bounded_200_entity_live_scene_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    rows = "\n".join(
+        f'{entity_id} "Entity {entity_id}" 0 0 0 0 0 0 1 1 1 "" 0 0 0 0 0'
+        for entity_id in range(1, 201)
+    )
+    snapshot = f"AIGE_SCENE 9\n202 201\n{rows}\n"
+
+    response = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Add a tree",
+        "editor_scene": snapshot,
+    })
+
+    assert response.status_code == 202
+    assert response.json()["editor_scene_context"]["content"] == snapshot
+    inventory = main.summarize_scene_context([{
+        "path": "[AIGE_LIVE_EDITOR_SCENE].scene",
+        "content": snapshot,
+    }])
+    assert inventory["scenes"][0]["summarized_entities"] == 200
+    assert inventory["scenes"][0]["truncated"] is True
