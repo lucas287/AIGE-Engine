@@ -1064,7 +1064,7 @@ def test_generate_plan_includes_structured_scene_inventory(tmp_path, monkeypatch
     (project / "main.scene").write_text(
         "AIGE_SCENE 9\n2 1\n" + row + "\n", encoding="utf-8"
     )
-    monkeypatch.setattr(main, "WORKSPACE", workspace.parent)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
     monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
     captured = {}
