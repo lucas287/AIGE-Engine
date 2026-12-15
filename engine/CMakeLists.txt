@@ -59,7 +59,7 @@ add_library(aige_lua STATIC
     "${LUA_INCLUDE_DIR}/lundump.c"
     "${LUA_INCLUDE_DIR}/lutf8lib.c"
     "${LUA_INCLUDE_DIR}/lvm.c"
-    "${LUA_INCLUDE_DIR}/lzio.c
+    "${LUA_INCLUDE_DIR}/lzio.c"
 )
 target_include_directories(aige_lua PUBLIC "${LUA_INCLUDE_DIR}")
 
