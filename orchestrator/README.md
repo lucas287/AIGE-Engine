@@ -1,53 +1,96 @@
 # AIGE Orchestrator
 
-The orchestrator is the local AI planning service for AIGE. It proposes bounded editor actions; a person must explicitly approve a plan before it is handed to the editor.
+O Orchestrator é o serviço local de IA da AIGE. Ele lê contexto limitado do projeto, transforma instruções em planos de ações para o editor e exige aprovação humana explícita antes de entregar qualquer alteração ao editor.
 
-## Requirements
+## Tecnologias
 
-- Python 3.10+
-- AIGE built and running on the same computer
-- An OpenAI API key only if you want AI-generated plans (the mock provider works without a key)
+- Engine: C++20, SDL3, OpenGL e Dear ImGui.
+- Scripting: Lua 5.4 compilado a partir dos fontes incluídos no projeto.
+- Orchestrator: Python 3.10+, FastAPI e Pydantic.
+- Provedores de planejamento: `mock` para testes locais e `openai` para planos gerados por IA.
 
-## Configure the workspace
+## Requisitos
 
-The service and editor must see the same project files on the same machine.
+- AIGE compilada e em execução no mesmo computador.
+- Python 3.10 ou superior.
+- Uma chave OpenAI somente se for usar o provedor `openai`; o provedor `mock` funciona sem chave.
 
-1. Copy `.env.example` to `.env`.
-2. Set `AIGE_WORKSPACE` to the **absolute path of the folder that contains your AIGE projects**. For example, if your project is `C:\\AIGEProjects\\MeuJogo`, set the workspace to `C:\\AIGEProjects`.
-3. If using OpenAI, set `OPENAI_API_KEY` in `.env`. Never commit this file or share the key.
-4. Open that same project folder in the AIGE editor.
+## Configurar o workspace
 
-## Start on Windows
+O serviço e o editor precisam acessar os mesmos arquivos de projeto na mesma máquina.
 
-From a terminal in the `orchestrator` folder:
+1. Copie `.env.example` para `.env`.
+2. Configure `AIGE_WORKSPACE` com o caminho absoluto da pasta que contém seus projetos AIGE. Exemplo: se o projeto estiver em `C:\\AIGEProjects\\MeuJogo`, configure `AIGE_WORKSPACE=C:\\AIGEProjects`.
+3. Se usar OpenAI, configure `OPENAI_API_KEY` no arquivo `.env`. Nunca envie esse arquivo ao GitHub nem compartilhe a chave.
+4. Abra no editor AIGE o mesmo projeto que está dentro do workspace.
+
+## Iniciar no Windows
+
+Dentro da pasta `orchestrator`, execute:
 
 ```powershell
 py -m venv .venv
 .venv\\Scripts\\Activate.ps1
 py -m pip install -r requirements.txt
 Copy-Item .env.example .env
-# Edit .env and set AIGE_WORKSPACE (and OPENAI_API_KEY if needed)
+# Edite .env e configure AIGE_WORKSPACE (e OPENAI_API_KEY, se necessário)
 py -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-The service listens only on localhost by default. Check `http://127.0.0.1:8765/health`.
+O serviço escuta somente em `127.0.0.1` por padrão. Verifique `http://127.0.0.1:8765/health`.
 
-## First safe test
+## Fluxo seguro de criação
 
-1. Create/open a project in AIGE and make sure the orchestrator workspace points to its parent folder.
-2. Create a task with `POST /api/tasks`, supplying the project folder name and a short instruction.
-3. Generate a proposal with `POST /api/tasks/{task_id}/generate-plan` and provider `mock` first.
-4. Inspect the returned plan. Approval is a separate, explicit request: `POST /api/tasks/{task_id}/approve` with `{"confirm": true}`.
-5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
-6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
+1. Crie ou abra um projeto no editor AIGE e configure o workspace para apontar para a pasta que contém esse projeto.
+2. Crie uma tarefa com `POST /api/tasks`, informando o nome da pasta do projeto e a instrução.
+3. Gere uma proposta com `POST /api/tasks/{task_id}/generate-plan`. Use o provedor `mock` para o primeiro teste.
+4. Revise as ações retornadas. A proposta ainda não altera a cena nem executa arquivos.
+5. Aprove explicitamente com `POST /api/tasks/{task_id}/approve` e o corpo `{"confirm": true}`.
+6. Mantenha o editor aberto com o projeto carregado e fora do Play Mode. O editor recebe o plano aprovado pelo arquivo local de integração.
+7. Consulte `GET /api/tasks/{task_id}`. Quando o editor grava um recibo correspondente, a tarefa passa de `approved` para `applied`.
 
-## Editor AI panel
+## Ações atualmente suportadas pelo bridge do editor
 
-The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0.1:8765`. It creates a task, requests a proposal, displays the returned plan, and waits for explicit approval. After approval, the editor applies the one-shot handoff when a project is open and play mode is stopped. The panel then polls the task endpoint until the editor writes a matching result receipt, and reports when the actions are applied. If the editor has not applied the plan within the polling window, use **Verificar aplicacao** to check again.
+- `create_entity`: cria uma entidade com nome definido.
+- `set_transform`: altera posição, rotação e escala de uma entidade existente.
+- `set_mesh`: associa um modelo OBJ existente em caminho relativo dentro do projeto.
+- `set_material`: configura cor base, rugosidade e metalicidade.
+- `set_physics`: configura dimensões da colisão, massa, restituição, gravidade e estado estático.
+- `set_camera`: configura campo de visão, planos de corte e câmera principal.
+- `set_directional_light`: configura cor e intensidade da luz direcional.
+- `attach_lua_script`: associa um script Lua existente em `Assets`.
+- `create_lua_script`: cria um novo script Lua em `Assets` somente após aprovação e depois o associa à entidade.
 
-## Current limitations
+O identificador de entidade usado nas ações é atualmente o nome exato da entidade, não um ID numérico. Os valores de rotação são em radianos. Os caminhos de modelos e scripts são relativos e validados; caminhos absolutos, travessia com `..` e links simbólicos que escapem do projeto são rejeitados.
 
-- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
-- The bridge is local and file-based; the editor and service must share the same project filesystem.
-- This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
-- No arbitrary shell or terminal execution is provided.
+`create_scene` ainda é metadado de planejamento: não cria uma cena nova no editor. O bridge aplica apenas as ações listadas acima.
+
+## Painel de IA e Desktop Shell
+
+O painel nativo `Criar com IA` do editor conversa com o Orchestrator, apresenta o plano e exige aprovação explícita antes da aplicação. Depois, acompanha o recibo escrito pelo editor para confirmar a conclusão.
+
+O Desktop Shell React/Electron é uma interface inicial separada: verifica a conexão com o serviço, lista projetos e registra tarefas. Ele ainda não substitui o editor nativo nem representa um editor 3D completo. A área de viewport demonstrativa não deve ser confundida com uma cena 3D efetivamente renderizada.
+
+## Contexto e segurança
+
+- O contexto enviado ao provedor é limitado a 30 arquivos, 16 KB por arquivo e 64 KB no total.
+- A coleta prioriza cenas, manifestos, scripts e arquivos de configuração.
+- Pastas de build, dependências, caches e ambientes virtuais são ignorados.
+- Credenciais comuns são removidas do texto antes do envio ao provedor.
+- Os planos passam por validação de tipos, limites numéricos e caminhos seguros.
+- As ações aprovadas são registradas em um log de auditoria.
+- Scripts gerados têm limite de 16 KB e não podem sobrescrever arquivos existentes.
+- Não existe execução arbitrária de shell ou terminal.
+- O serviço não deve ser exposto diretamente à internet.
+
+## O que ainda não está implementado
+
+- Edição geral de arquivos C++/Lua com diff e aprovação.
+- Execução automática de build e testes solicitada pela IA.
+- Leitura automática de logs de falha e diagnóstico de compilação.
+- Ciclo autônomo de correção, recompilação e validação.
+- Criação completa de cenas, terrenos, níveis e jogos inteiros por linguagem natural.
+- Editor Desktop totalmente integrado ao núcleo nativo.
+- Serviço online ou colaboração multiplayer.
+
+Esses recursos fazem parte da evolução planejada da AIGE, mas não devem ser considerados disponíveis até serem implementados e testados.
