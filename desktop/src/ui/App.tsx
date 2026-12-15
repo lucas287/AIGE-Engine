@@ -116,8 +116,8 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error((data as ApiError).detail || "Não foi possível preparar a compilação.");
       setBuildPreview((data.steps ?? []).map((step: { name: string; executable: string; arguments: string[]; timeout_seconds: number }) =>
-        `${step.name.toUpperCase()} · ${step.executable} ${step.arguments.join(" ")}\\nLimite: ${step.timeout_seconds}s`
-      ).join("\\n\\n"));
+        `${step.name.toUpperCase()} · ${step.executable} ${step.arguments.join(" ")}\nLimite: ${step.timeout_seconds}s`
+      ).join("\n\n"));
       setBuildReady(true);
       setBuildMessage("Prévia pronta. Nenhum processo foi iniciado.");
     } catch (error) {
@@ -128,7 +128,7 @@ export default function App() {
   async function runApprovedBuild() {
     if (!project || !buildReady || buildBusy) return;
     const accepted = window.confirm(
-      "APROVAR COMPILAÇÃO E TESTES?\\n\\nSerão executados somente os comandos CMake/CTest mostrados na prévia. O build pode executar regras já definidas no projeto. Continue apenas se confiar no código."
+      "APROVAR COMPILAÇÃO E TESTES?\n\nSerão executados somente os comandos CMake/CTest mostrados na prévia. O build pode executar regras já definidas no projeto. Continue apenas se confiar no código."
     );
     if (!accepted) return;
     setBuildBusy(true);
@@ -157,7 +157,7 @@ export default function App() {
       setBuildMessage(`Resultado: ${data.status}. ${diagnostics.length} diagnóstico(s) extraído(s). ${errors.length ? "Revise os erros abaixo." : "Nenhum erro estruturado encontrado."}`);
       setBuildPreview((data.steps ?? []).map((step: { name: string; status: string; exit_code?: number; duration_seconds?: number }) =>
         `${step.name.toUpperCase()}: ${step.status} · código ${step.exit_code ?? "—"} · ${step.duration_seconds ?? 0}s`
-      ).join("\\n"));
+      ).join("\n"));
     } catch (error) {
       setBuildMessage(error instanceof Error ? error.message : "Falha durante a compilação.");
     } finally { setBuildBusy(false); }
@@ -183,7 +183,7 @@ export default function App() {
         ...(result.likely_causes ?? []).map((item: string) => `• ${item}`),
         ...(result.recommended_checks ?? []).map((item: string) => `Verificar: ${item}`),
         `Confiança: ${result.confidence}`
-      ].join("\\n"));
+      ].join("\n"));
     } catch (error) {
       setDiagnosis(error instanceof Error ? error.message : "Falha na análise.");
     } finally { setDiagnosing(false); }
@@ -212,7 +212,7 @@ export default function App() {
   async function approveProposal() {
     if (!proposal || applying) return;
     const accepted = window.confirm(
-      `APROVAR ALTERAÇÃO?\\n\\nArquivo: ${proposal.path}\\n\\nIsso substituirá o arquivo original após criar um backup. A compilação não será executada automaticamente.`
+      `APROVAR ALTERAÇÃO?\n\nArquivo: ${proposal.path}\n\nIsso substituirá o arquivo original após criar um backup. A compilação não será executada automaticamente.`
     );
     if (!accepted) return;
     setApplying(true);
