@@ -6,12 +6,11 @@ on:
     paths:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "orchestrator/**"
-      - ".github/workflows/orchestrator-tests.yml"
   workflow_dispatch:
+
+concurrency:
+  group: orchestrator-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,11 +24,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Verify installed Python
+        shell: powershell
+        run: |
+          py -3.12 --version
+          if ($LASTEXITCODE -ne 0) { throw "Python 3.12 não está disponível pelo launcher py." }
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        shell: powershell
+        run: |
+          py -3.12 -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar dependências do orquestrador." }
       - name: Run API tests
-        run: python -m pytest -q
+        shell: powershell
+        run: |
+          py -3.12 -m pytest -q
+          if ($LASTEXITCODE -ne 0) { throw "Os testes do orquestrador falharam." }
