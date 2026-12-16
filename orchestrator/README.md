@@ -123,3 +123,10 @@ The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` 
 ## Repair attempt history
 
 Use `GET /api/repairs/history` to review recent AI repair attempts. The optional `limit` query parameter accepts values from 1 to 100 (default 20). The endpoint returns newest proposals first and includes only metadata: repair ID, status, test suite, short summary, timestamps, edit count, and the last test status/exit code. It deliberately omits source patches and captured test logs. Use `GET /api/repairs/{repair_id}` for the individual proposal metadata.
+
+
+## Read-only project diagnostics
+
+Use `GET /api/projects/{project}/diagnose` to run deterministic checks over the same bounded, read-only project manifest used by the inspector. It reports malformed native `.aige` scenes, scenes without a camera, and unresolved mesh, texture, or Lua-script references. Findings include severity, stable diagnostic code, scene path, entity identity when applicable, a short explanation, and a suggested next step.
+
+The response also reports severity totals, inspected file count, whether the inspection was truncated, and relationship-graph size. The endpoint does not execute game code, run shell commands, or modify project files. Every diagnosis is recorded in the audit log. These checks are structural hints, not proof that a scene will render or behave correctly at runtime.
