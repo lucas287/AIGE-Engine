@@ -531,30 +531,18 @@ def propose_plan(task_id: str, request: PlanRequest):
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
+    inspected = inspect_project_files(root)
     context = []
     total_bytes = 0
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
-        for name in sorted(names):
-            candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
-                continue
-            try:
-                resolved = candidate.resolve(strict=True)
-                if root not in resolved.parents or not resolved.is_file():
-                    continue
-                size = resolved.stat().st_size
-                if size > 16384 or total_bytes + size > 65536:
-                    continue
-                content = resolved.read_text(encoding="utf-8")
-            except (OSError, UnicodeError, ValueError):
-                continue
-            context.append({"path":candidate.relative_to(root).as_posix(),"content":content})
-            total_bytes += size
-            if len(context) >= 30:
-                break
-        if len(context) >= 30:
+    for item in inspected["files"]:
+        content = item.get("content")
+        if not isinstance(content, str):
+            continue
+        encoded_size = len(content.encode("utf-8"))
+        if len(context) >= 30 or total_bytes + encoded_size > 65536:
             break
+        context.append({"path": item["path"], "content": content})
+        total_bytes += encoded_size
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
