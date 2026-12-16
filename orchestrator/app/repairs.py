@@ -274,6 +274,8 @@ def list_repair_history(limit: int = 20):
     for path in TASKS.glob("repair-*.json"):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(record, dict):
+                continue
             repair_id = record.get("repair_id")
             if not isinstance(repair_id, str) or not re.fullmatch(r"repair-[a-f0-9]{32}", repair_id):
                 continue
