@@ -132,7 +132,7 @@ def test_ai_material_action_is_serialized_after_approval(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
-    assert lines[3] == "CREATE_ENTITY\tBall"
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
     assert lines[4] == "SET_MATERIAL\tPlayer\t0.1\t0.3\t0.9\t0.25\t0.0"
 
 
@@ -185,7 +185,7 @@ def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text().splitlines()
-    assert lines[3] == "CREATE_ENTITY\tBall"
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
     assert lines[4] == "SET_TRANSFORM\tPlayer\t1.0\t2.0\t3.0\t\t\t\t2.0\t2.0\t2.0"
     assert lines[5] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
@@ -362,7 +362,7 @@ def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
-    assert lines[3] == "CREATE_ENTITY\tBall"
+    assert lines[3] == "CREATE_ENTITY\tHouse"
     assert lines[4] == "SET_MESH\tHouse\tModels/house.obj"
 
 
@@ -455,7 +455,7 @@ def test_ai_camera_and_directional_light_actions_are_serialized_after_approval(t
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[3] == "CREATE_ENTITY\tBall"
+    assert lines[3] == "CREATE_ENTITY\tMain Camera"
     assert lines[4] == "SET_TRANSFORM\tMain Camera\t0.0\t2.0\t6.0\t-0.2\t0.0\t0.0\t\t\t"
     assert lines[5] == "SET_CAMERA\tMain Camera\t70.0\t0.1\t500.0\t1"
     assert lines[6] == "CREATE_ENTITY\tSun"
@@ -532,7 +532,7 @@ def test_ai_physics_actions_are_serialized_after_approval(tmp_path, monkeypatch)
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[3] == "CREATE_ENTITY\tBall"
+    assert lines[3] == "CREATE_ENTITY\tPlayer"
     assert lines[4] == "SET_PHYSICS\tPlayer\t1.0\t0.0\t1\t0\t0.5\t1.0\t0.5"
     assert lines[5] == "CREATE_ENTITY\tGround"
     assert lines[6] == "SET_PHYSICS\tGround\t1.0\t0.0\t0\t1\t10.0\t0.5\t10.0"
