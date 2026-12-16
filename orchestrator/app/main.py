@@ -182,7 +182,7 @@ def inspect_project_files(root: Path) -> dict:
             if candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES:
                 continue
             suffix = candidate.suffix.lower()
-            if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES:
+            if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES and suffix not in INSPECT_TEXT_SUFFIXES:
                 continue
             try:
                 resolved = candidate.resolve(strict=True)
