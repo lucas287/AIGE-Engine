@@ -1199,3 +1199,65 @@ def test_ai_project_diagnosis_requires_existing_project(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
     response = client.post("/api/projects/missing/diagnose/ai", json={"question": "Analise"})
     assert response.status_code == 404
+
+
+
+def test_project_check_combines_ai_diagnosis_and_passing_tests(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    project_diagnosis = {"project": "demo", "ai_diagnosis": {"summary": "Projeto analisado"}}
+    test_run = {
+        "suite": "physics", "status": "passed", "exit_code": 0,
+        "duration_seconds": 0.2, "stdout": "1/1 passed", "stderr": ""
+    }
+    monkeypatch.setattr(main, "diagnose_project_with_ai", lambda project, request: project_diagnosis)
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: test_run)
+
+    response = client.post("/api/projects/demo/check", json={"suite": "physics"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project_diagnosis"] == project_diagnosis
+    assert body["test_run"]["status"] == "passed"
+    assert body["test_diagnosis"] is None
+    assert body["repair_created"] is False
+    assert "project_checked" in (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+
+
+def test_project_check_diagnoses_failed_tests_without_applying_repairs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "diagnose_project_with_ai", lambda project, request: {"ai_diagnosis": {"summary": "Análise"}})
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "suite": "physics", "status": "failed", "exit_code": 1,
+        "duration_seconds": 0.3, "stdout": "assertion failed", "stderr": ""
+    })
+    expected = {
+        "summary": "Falha de colisão detectada.",
+        "likely_causes": ["A resposta de colisão está incorreta."],
+        "next_steps": ["Revisar o teste de colisão."],
+        "needs_human_review": True,
+    }
+    captured = {}
+
+    def fake_test_diagnosis(suite, exit_code, stdout, stderr):
+        captured.update({"suite": suite, "exit_code": exit_code, "stdout": stdout})
+        return expected
+
+    monkeypatch.setattr(main, "diagnose_test_result", fake_test_diagnosis)
+    response = client.post("/api/projects/demo/check", json={"suite": "physics"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["test_diagnosis"] == expected
+    assert captured == {"suite": "physics", "exit_code": 1, "stdout": "assertion failed"}
+    assert body["repair_created"] is False
+    assert "source changes were made" in body["next_step"]
+
+
+def test_project_check_requires_existing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.post("/api/projects/missing/check", json={"suite": "all"})
+    assert response.status_code == 404
