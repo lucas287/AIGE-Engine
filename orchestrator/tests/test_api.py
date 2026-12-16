@@ -1446,6 +1446,27 @@ def test_project_diagnostics_flags_engine_invalid_ramps_camera_far_and_lights():
     assert by_code["directional_light_values_out_of_range"]["severity"] == "error"
 
 
+def test_camera_far_plane_preview_does_not_suggest_value_below_near_plane():
+    files = [{
+        "path": "Scenes/extreme_camera.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [{
+                "id": 21, "name": "Extreme Camera",
+                "camera": {"vertical_fov_degrees": 60.0,
+                           "near_plane": 1500000.0, "far_plane": 2000000.0},
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    finding = next(item for item in result["findings"]
+                   if item["code"] == "camera_far_plane_too_large")
+    assert finding["repair_preview"]["suggested"] is None
+    assert "adjust both clipping planes manually" in finding["repair_preview"]["reason"]
+
+
 def test_project_diagnostics_flags_velocity_on_static_body():
     files = [{
         "path": "Scenes/level.aige",
