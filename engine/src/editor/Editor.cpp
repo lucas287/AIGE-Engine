@@ -1550,13 +1550,18 @@ void Editor::drawAiPanel() {
                 }
             } else if (aiJobKind_ == 5) {
                 aiRepairPreview_ = result;
-                const std::string repairStatus = readJsonString(result, "status");
-                if (repairStatus == "validated") {
+                if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
+                    aiRepairApproved_ = false;
+                    aiRepairStatus_ = result.substr(16);
+                } else if (result.rfind("RETEST_FAILED:", 0) == 0) {
                     aiRepairApproved_ = true;
-                    aiRepairStatus_ = "Correção aplicada e testes aprovados!";
+                    aiRepairStatus_ = "Correção aplicada, mas não foi possível concluir o reteste: " + result.substr(14);
                 } else {
+                    const std::string repairStatus = readJsonString(result, "status");
                     aiRepairApproved_ = true;
-                    aiRepairStatus_ = "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                    aiRepairStatus_ = repairStatus == "validated"
+                        ? "Correção aplicada e testes aprovados!"
+                        : "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
                 }
             }
             if (aiJobKind_ != 3 || !aiJob_.valid()) aiJobKind_ = 0;
@@ -1665,9 +1670,9 @@ void Editor::drawAiPanel() {
             aiJob_ = std::async(std::launch::async, [repairId]() {
                 std::string response, error;
                 const std::wstring base = L"/api/repairs/" + std::wstring(repairId.begin(), repairId.end());
-                if (!postOrchestrator(base + L"/approve", "{\\"confirm\\":true}", response, error)) return error;
+                if (!postOrchestrator(base + L"/approve", "{\\"confirm\\":true}", response, error)) return std::string("APPROVAL_FAILED:") + error;
                 response.clear();
-                if (!postOrchestrator(base + L"/retest", "", response, error)) return error;
+                if (!postOrchestrator(base + L"/retest", "", response, error)) return std::string("RETEST_FAILED:") + error;
                 return response;
             });
         }
