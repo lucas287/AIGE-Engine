@@ -1095,9 +1095,9 @@ def test_project_diagnose_finds_missing_mesh_and_camera(tmp_path, monkeypatch):
     scenes = project / "Scenes"
     scenes.mkdir(parents=True)
     scene = (
-        "AIGE_SCENE 3\\n"
-        "2 1\\n"
-        "1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/missing.obj\\n"
+        "AIGE_SCENE 3\n"
+        "2 1\n"
+        "1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/missing.obj\n"
     )
     (scenes / "level.aige").write_text(scene, encoding="utf-8")
     monkeypatch.setattr(main, "WORKSPACE", workspace)
@@ -1121,7 +1121,7 @@ def test_project_diagnose_does_not_flag_resolved_mesh(tmp_path, monkeypatch):
     (project / "Assets" / "Models").mkdir(parents=True)
     (project / "Assets" / "Models" / "player.obj").write_text("o Player", encoding="utf-8")
     (project / "Scenes" / "level.aige").write_text(
-        "AIGE_SCENE 3\\n2 1\\n1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/player.obj\\n",
+        "AIGE_SCENE 3\n2 1\n1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/player.obj\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(main, "WORKSPACE", workspace)
