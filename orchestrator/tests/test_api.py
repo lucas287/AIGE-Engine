@@ -977,7 +977,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
     (project / "Scenes").mkdir(parents=True)
     scene_text = (
         'AIGE_SCENE 9\n'
-        '8 1\n'
+        '9 1\n'
         '8 "Player" 0 1 2 0 0 0 1 1 1 "Models/player.obj" '
         '1 0.2 0.4 0.8 0.5 0.1 "Textures/player.png" '
         '1 0.5 1 0.5 3 0.2 1 2 3 1 0 0 0 1 '
