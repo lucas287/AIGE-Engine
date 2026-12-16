@@ -969,3 +969,78 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     assert "settings.json" not in paths
     assert ".env" not in paths
     assert all("must-not-reach-provider" not in item["content"] for item in received["context"])
+
+
+def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene_text = (
+        'AIGE_SCENE 9\n'
+        '8 1\n'
+        '8 "Player" 0 1 2 0 0 0 1 1 1 "Models/player.obj" '
+        '1 0.2 0.4 0.8 0.5 0.1 "Textures/player.png" '
+        '1 0.5 1 0.5 3 0.2 1 2 3 1 0 0 0 1 '
+        '1 "Scripts/player.lua" 1 '
+        '1 75 0.1 900 1 '
+        '1 1 0.9 0.7 2.0\n'
+    )
+    (project / "Scenes" / "level.aige").write_text(scene_text, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    inspected = client.get("/api/projects/demo/inspect")
+    assert inspected.status_code == 200
+    scene_file = next(item for item in inspected.json()["files"]
+                      if item["path"] == "Scenes/level.aige")
+    summary = scene_file["scene_summary"]
+    assert summary["valid"] is True
+    assert summary["version"] == 9
+    assert summary["entity_count"] == 1
+    entity = summary["entities"][0]
+    assert entity["id"] == 8 and entity["name"] == "Player"
+    assert entity["mesh"] == "Models/player.obj"
+    assert entity["script"] == {"path": "Scripts/player.lua", "enabled": True}
+    assert entity["physics"]["mass"] == 3.0
+    assert entity["camera"]["primary"] is True
+    assert entity["directional_light"]["intensity"] == 2.0
+    assert summary["component_counts"] == {
+        "Transform": 1, "Mesh": 1, "Material": 1, "Physics": 1,
+        "Script": 1, "Camera": 1, "DirectionalLight": 1,
+    }
+
+    received = {}
+    def capture_context(instruction, context, provider):
+        received["context"] = context
+        return [{"type": "create_entity", "name": "Enemy"}]
+    monkeypatch.setattr(main, "generate_actions", capture_context)
+    task = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Add an enemy near the player"
+    })
+    assert task.status_code == 202
+    task_id = task.json()["task_id"]
+    planned = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert planned.status_code == 200, planned.text
+    structured = next(item for item in received["context"]
+                      if item["path"] == "__aige_scene_structure__.json")
+    payload = json.loads(structured["content"])
+    assert payload[0]["scene"]["entities"][0]["name"] == "Player"
+
+
+def test_aige_scene_parser_rejects_malformed_records_and_legacy_scene_is_supported():
+    malformed = main.parse_aige_scene("AIGE_SCENE 9\n1 1\n1 Broken 0 0\n")
+    assert malformed["valid"] is False
+    assert malformed["errors"]
+
+    legacy = main.parse_aige_scene(
+        'AIGE_SCENE 1\n1\n"Legacy Hero" 0 0 0 0 0 0 1 1 1\n'
+    )
+    assert legacy["valid"] is True
+    assert legacy["version"] == 1
+    assert legacy["entities"][0]["name"] == "Legacy Hero"
+    assert legacy["component_counts"] == {"Transform": 1}
+
+
