@@ -39,3 +39,5 @@ The orchestrator persists queued tasks, exposes a bounded project file inventory
 - `POST /api/repairs/{repair_id}/retest`: rerun the same allowlisted CTest suite after application.
 
 Repair scope is existing C/C++ source under the configured engine source root; traversal, symbolic links, new/deleted files, build configuration, dependency changes and shell commands are excluded. Passing CTest is not proof of correct gameplay or rendering; those still require end-to-end validation.
+
+The native editor's ImGui AI panel provides a one-click `POST /api/repairs/check` flow. It runs the fixed CTest suite, proposes a bounded patch only on failure, displays the response, and waits for explicit user approval before applying and retesting. The panel does not silently apply AI output.
