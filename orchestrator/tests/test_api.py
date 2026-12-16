@@ -1398,6 +1398,17 @@ def test_project_diagnostics_flags_invalid_physics_and_camera_settings():
         "invalid_camera_clip_planes",
     }.issubset(codes)
     assert all(finding["entity_id"] == 7 for finding in result["findings"])
+    by_code = {finding["code"]: finding for finding in result["findings"]}
+    assert by_code["invalid_dynamic_body_mass"]["repair_preview"]["suggested"] == 1.0
+    assert by_code["physics_restitution_out_of_range"]["repair_preview"]["suggested"] == 1.0
+    assert by_code["camera_fov_out_of_range"]["repair_preview"]["suggested"] == 179.0
+    assert by_code["invalid_camera_clip_planes"]["repair_preview"]["suggested"] == {
+        "near_plane": 0.1, "far_plane": 0.101
+    }
+    assert all(item["repair_preview"]["automatic_application"] is False
+               and item["repair_preview"]["requires_user_approval"] is True
+               for item in by_code.values() if "repair_preview" in item)
+    assert by_code["invalid_physics_half_extents"]["repair_preview"]["suggested"] is None
 
 
 def test_project_diagnostics_flags_velocity_on_static_body():
