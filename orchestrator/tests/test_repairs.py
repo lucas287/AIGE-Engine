@@ -12,6 +12,7 @@ def test_repair_proposal_is_not_applied_until_approval(tmp_path, monkeypatch):
     target = source / "Physics.cpp"
     target.write_text("float gravity = 9.8f;\n", encoding="utf-8")
     monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
     monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
     monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
