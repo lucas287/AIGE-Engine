@@ -150,6 +150,8 @@ INSPECT_SECRET_NAMES = {
     "credentials.json", "secrets.json"
 }
 INSPECT_MAX_FILES = 150
+INSPECT_MAX_DIRECTORIES = 500
+INSPECT_MAX_SCANNED_FILES = 1000
 INSPECT_MAX_FILE_BYTES = 12000
 INSPECT_MAX_TOTAL_BYTES = 80000
 INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
@@ -163,8 +165,13 @@ def inspect_project_files(root: Path) -> dict:
     total_text_bytes = 0
     truncated = False
     scanned = 0
+    visited_directories = 0
 
     for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
+        visited_directories += 1
+        if visited_directories > INSPECT_MAX_DIRECTORIES:
+            truncated = True
+            break
         current_path = Path(current)
         safe_dirs = []
         for directory in sorted(dirs):
@@ -180,6 +187,10 @@ def inspect_project_files(root: Path) -> dict:
         dirs[:] = safe_dirs
 
         for name in sorted(names):
+            scanned += 1
+            if scanned > INSPECT_MAX_SCANNED_FILES:
+                truncated = True
+                break
             candidate = current_path / name
             if (candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES or
                     name.lower().startswith(".env") or candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore"}):
@@ -196,7 +207,6 @@ def inspect_project_files(root: Path) -> dict:
             except (OSError, ValueError):
                 continue
 
-            scanned += 1
             category = (
                 "script" if suffix == ".lua" else
                 "source" if suffix in {".cpp", ".cc", ".c", ".hpp", ".h"} else
@@ -534,13 +544,28 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     inspected = inspect_project_files(root)
     context = []
     total_bytes = 0
-    for item in inspected["files"]:
+    candidates = sorted(
+        inspected["files"],
+        key=lambda item: (
+            0 if isinstance(item.get("content"), str) and item.get("category") in {"script", "source", "scene", "configuration"} else
+            1 if isinstance(item.get("content"), str) else
+            2 if item.get("category") == "asset" and "content_omitted" not in item else
+            3,
+            item["path"].lower(),
+        ),
+    )
+    for item in candidates:
         content = item.get("content")
         if not isinstance(content, str):
-            continue
+            if item.get("category") != "asset" or "content_omitted" in item:
+                continue
+            content = (
+                "[Binary asset metadata only; file bytes are not included. "
+                f"Category: asset. Size: {item['size']} bytes.]"
+            )
         encoded_size = len(content.encode("utf-8"))
         if len(context) >= 30 or total_bytes + encoded_size > 65536:
-            break
+            continue
         context.append({"path": item["path"], "content": content})
         total_bytes += encoded_size
     try:
