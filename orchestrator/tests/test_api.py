@@ -1071,3 +1071,69 @@ def test_project_relationship_graph_connects_scene_mesh_texture_and_script_safel
     assert all(edge["entity_id"] == 12 and edge["entity_name"] == "Hero"
                for edge in scene_edges)
     assert graph["node_count"] == 4
+
+
+def test_project_diagnose_reports_missing_scene_and_is_read_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["diagnosis"]["findings"][0]["code"] == "project_has_no_native_scene"
+    assert body["diagnosis"]["counts_by_severity"]["warning"] == 1
+    assert list(project.iterdir()) == []
+    assert json.loads((tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()[-1])["event"] == "project_diagnosed"
+
+
+def test_project_diagnose_finds_missing_mesh_and_camera(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    scenes = project / "Scenes"
+    scenes.mkdir(parents=True)
+    scene = (
+        "AIGE_SCENE 3\\n"
+        "2 1\\n"
+        "1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/missing.obj\\n"
+    )
+    (scenes / "level.aige").write_text(scene, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    findings = response.json()["diagnosis"]["findings"]
+    codes = {item["code"] for item in findings}
+    assert "unresolved_mesh_reference" in codes
+    assert "scene_without_camera" in codes
+    mesh = next(item for item in findings if item["code"] == "unresolved_mesh_reference")
+    assert mesh["entity_name"] == "Player"
+    assert mesh["entity_id"] == 1
+
+
+def test_project_diagnose_does_not_flag_resolved_mesh(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Assets" / "Models").mkdir(parents=True)
+    (project / "Assets" / "Models" / "player.obj").write_text("o Player", encoding="utf-8")
+    (project / "Scenes" / "level.aige").write_text(
+        "AIGE_SCENE 3\\n2 1\\n1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/player.obj\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    codes = {item["code"] for item in response.json()["diagnosis"]["findings"]}
+    assert "unresolved_mesh_reference" not in codes
+
+
+def test_project_diagnose_rejects_missing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.get("/api/projects/missing/diagnose")
+    assert response.status_code == 404
