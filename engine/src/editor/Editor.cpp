@@ -1874,7 +1874,8 @@ void Editor::drawAiPanel() {
     if (!aiProjectCheckPreview_.empty()) {
         ImGui::Text("Resultado da analise combinada:");
         ImGui::BeginChild("AIProjectCheckPreview", ImVec2(0, 160), true);
-        const std::string readableProjectCheck = formatProjectCheck(aiProjectCheckPreview_);\n        ImGui::TextWrapped("%s", readableProjectCheck.c_str());
+        const std::string readableProjectCheck = formatProjectCheck(aiProjectCheckPreview_);
+        ImGui::TextWrapped("%s", readableProjectCheck.c_str());
         ImGui::EndChild();
     }
     ImGui::BeginDisabled(aiJob_.valid());
