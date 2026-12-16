@@ -211,6 +211,47 @@ def build_project_relationships(files: list[dict]) -> dict:
                 if len(edges) >= 500:
                     return {"node_count": len(known), "edge_count": len(edges),
                             "edges": edges, "truncated": True}
+
+    # Scene references are explicit serialized component fields, not code strings.
+    # Resolve only against files already present in the bounded inspection manifest.
+    for scene_file in files:
+        scene_path = scene_file.get("path")
+        summary = scene_file.get("scene_summary")
+        if not isinstance(scene_path, str) or not isinstance(summary, dict) or not summary.get("valid"):
+            continue
+        for entity in summary.get("entities", []):
+            if not isinstance(entity, dict):
+                continue
+            references = (
+                ("scene_mesh", entity.get("mesh")),
+                ("scene_texture", (entity.get("material") or {}).get("texture")
+                 if isinstance(entity.get("material"), dict) else None),
+                ("scene_script", (entity.get("script") or {}).get("path")
+                 if isinstance(entity.get("script"), dict) else None),
+            )
+            for kind, reference in references:
+                if not isinstance(reference, str) or not reference:
+                    continue
+                # Scene asset paths must remain relative and cannot traverse directories.
+                normalized = reference.replace(chr(92), "/")
+                parts = normalized.split("/")
+                if normalized.startswith("/") or any(part in ("", ".", "..") for part in parts):
+                    continue
+                target = resolve(normalized, "project_path")
+                if not target or target == scene_path:
+                    continue
+                edge = (scene_path, target, kind)
+                if edge in seen:
+                    continue
+                seen.add(edge)
+                edges.append({
+                    "from": scene_path, "to": target, "type": kind,
+                    "entity_id": entity.get("id"), "entity_name": entity.get("name"),
+                })
+                if len(edges) >= 500:
+                    return {"node_count": len(known), "edge_count": len(edges),
+                            "edges": edges, "truncated": True}
+
     nodes = [
         {"path": item["path"], "category": item.get("category", "unknown")}
         for item in files if isinstance(item.get("path"), str)
