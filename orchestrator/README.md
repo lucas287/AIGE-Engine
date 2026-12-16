@@ -50,6 +50,7 @@ Use `GET /api/projects/{project}/inspect` to give the AI a bounded read-only sna
 - Binary assets are listed as metadata only; their bytes are never returned.
 - Oversized or unreadable text is marked as omitted and sets `truncated`.
 - This endpoint only reads project files. It does not modify scenes, scripts, assets, or execute commands.
+- The AI `generate-plan` flow reuses this scanner: it prioritizes Lua/C++/scene/configuration text and gives the model metadata for binary assets without sending binary bytes. Files flagged as sensitive or oversized are not passed to the provider.
 
 Example:
 
