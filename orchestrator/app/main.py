@@ -1411,7 +1411,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             if (not isinstance(target, str) or not target or len(target) > 80 or
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
                 raise HTTPException(status_code=422, detail="Primitive target must be an entity name")
-            if primitive not in {"cube", "plane", "sphere"}:
+            if primitive not in {"cube", "plane", "sphere", "cylinder", "cone"}:
                 raise HTTPException(status_code=422, detail="Primitive must be cube, plane, or sphere")
             relative_path = f"AIGE_Generated/{task_id}_{primitive}_{len(editor_actions)}.obj"
             editor_actions.append(("CREATE_PRIMITIVE", target, primitive, relative_path))
