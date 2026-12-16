@@ -111,7 +111,8 @@ std::string formatRepairHistory(const std::string& json) {
             << " | ultimo teste: " << readJsonString(item, "last_test_status") << "\n";
         const size_t exitCode = item.find("\"last_test_exit_code\":");
         if (exitCode != std::string::npos) {
-            const size_t valueStart = item.find_first_not_of(" \t\r\n", exitCode + 23);
+            const std::string exitCodeMarker = "\"last_test_exit_code\":";
+            const size_t valueStart = item.find_first_not_of(" \t\r\n", exitCode + exitCodeMarker.size());
             if (valueStart != std::string::npos) {
                 size_t valueEnd = item.find_first_of(",}", valueStart);
                 out << "   Codigo do ultimo teste: "
