@@ -691,6 +691,59 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                     "recommendation": "Check that the texture file exists inside the project and that its relative path is correct.",
                 })
 
+    # Attach deterministic, non-applying repair previews to findings where a
+    # conservative value can be proposed without guessing object dimensions.
+    entities_by_key = {}
+    for scene in scenes:
+        summary = scene.get("scene_summary")
+        if not isinstance(summary, dict):
+            continue
+        for entity in summary.get("entities", []):
+            if isinstance(entity, dict):
+                entities_by_key[(scene.get("path"), entity.get("id"))] = entity
+
+    for finding in findings:
+        entity = entities_by_key.get((finding.get("path"), finding.get("entity_id")), {})
+        code = finding["code"]
+        proposal = None
+        physics = entity.get("physics", {}) if isinstance(entity, dict) else {}
+        camera = entity.get("camera", {}) if isinstance(entity, dict) else {}
+        if code == "invalid_dynamic_body_mass":
+            proposal = {"component": "Physics", "field": "mass", "current": physics.get("mass"),
+                        "suggested": 1.0, "reason": "Generic positive starting value; tune for the object's scale."}
+        elif code == "physics_restitution_out_of_range":
+            current = physics.get("restitution")
+            proposal = {"component": "Physics", "field": "restitution", "current": current,
+                        "suggested": min(1.0, max(0.0, current)),
+                        "reason": "Clamp to the supported 0–1 interval."}
+        elif code == "static_body_has_velocity":
+            proposal = {"component": "Physics", "field": "velocity",
+                        "current": physics.get("velocity"), "suggested": [0.0, 0.0, 0.0],
+                        "reason": "Static bodies should not retain movement velocity."}
+        elif code == "camera_fov_out_of_range":
+            current = camera.get("vertical_fov_degrees")
+            proposal = {"component": "Camera", "field": "vertical_fov_degrees",
+                        "current": current, "suggested": min(179.0, max(1.0, current)),
+                        "reason": "Clamp to the supported 1–179 degree interval."}
+        elif code == "invalid_camera_clip_planes":
+            near, far = camera.get("near_plane"), camera.get("far_plane")
+            suggested_near = max(0.001, near)
+            suggested_far = max(far, suggested_near + 0.001)
+            proposal = {"component": "Camera", "field": "near_plane/far_plane",
+                        "current": {"near_plane": near, "far_plane": far},
+                        "suggested": {"near_plane": suggested_near, "far_plane": suggested_far},
+                        "reason": "Keep near at least 0.001 and far strictly greater than near."}
+        elif code == "invalid_physics_half_extents":
+            proposal = {"component": "Physics", "field": "half_extents",
+                        "current": physics.get("half_extents"), "suggested": None,
+                        "reason": "Collider dimensions depend on the mesh; choose positive values matching its geometry."}
+        if proposal is not None:
+            finding["repair_preview"] = {
+                **proposal,
+                "automatic_application": False,
+                "requires_user_approval": True,
+            }
+
     counts = {
         severity: sum(1 for item in findings if item["severity"] == severity)
         for severity in ("error", "warning", "info")
