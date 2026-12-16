@@ -41,6 +41,22 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
+## Project inspector (first stage)
+
+Use `GET /api/projects/{project}/inspect` to give the AI a bounded read-only snapshot of a project. The response includes a file manifest, counts by category, and UTF-8 source/configuration text where safe. It recognizes Lua scripts, C/C++ source, AIGE scene/project files, text metadata, and common asset formats.
+
+- Maximum 150 indexed files, 12 KB per text file, and 80 KB of total included text.
+- Build output, dependency folders, Git internals, symlinks, environment files, and common credential/key files are excluded.
+- Binary assets are listed as metadata only; their bytes are never returned.
+- Oversized or unreadable text is marked as omitted and sets `truncated`.
+- This endpoint only reads project files. It does not modify scenes, scripts, assets, or execute commands.
+
+Example:
+
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:8765/api/projects/MeuJogo/inspect
+```
+
 ## Automated test runner (first stage)
 
 The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
