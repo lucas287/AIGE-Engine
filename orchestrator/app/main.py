@@ -762,9 +762,14 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                         "suggested": {"near_plane": suggested_near, "far_plane": suggested_far},
                         "reason": "Keep near at least 0.001 and far strictly greater than near."}
         elif code == "camera_far_plane_too_large":
+            near_plane = camera.get("near_plane")
+            can_suggest_limit = isinstance(near_plane, (int, float)) and near_plane < 1000000.0
             proposal = {"component": "Camera", "field": "far_plane",
-                        "current": camera.get("far_plane"), "suggested": 1000000.0,
-                        "reason": "The engine camera component caps far_plane at 1000000."}
+                        "current": camera.get("far_plane"),
+                        "suggested": 1000000.0 if can_suggest_limit else None,
+                        "reason": ("The engine camera component caps far_plane at 1000000."
+                                   if can_suggest_limit else
+                                   "The near_plane is already at or above the engine far-plane limit; adjust both clipping planes manually.")}
         elif code == "invalid_physics_half_extents":
             proposal = {"component": "Physics", "field": "half_extents",
                         "current": physics.get("half_extents"), "suggested": None,
