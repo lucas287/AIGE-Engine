@@ -1219,6 +1219,7 @@ def test_project_check_combines_ai_diagnosis_and_passing_tests(tmp_path, monkeyp
     assert response.status_code == 200
     body = response.json()
     assert body["project_diagnosis"] == project_diagnosis
+    assert body["test_status"] == "passed"
     assert body["test_run"]["status"] == "passed"
     assert body["test_diagnosis"] is None
     assert body["repair_created"] is False
@@ -1252,6 +1253,7 @@ def test_project_check_diagnoses_failed_tests_without_applying_repairs(tmp_path,
     assert response.status_code == 200
     body = response.json()
     assert body["test_diagnosis"] == expected
+    assert body["test_status"] == "failed"
     assert captured == {"suite": "physics", "exit_code": 1, "stdout": "assertion failed"}
     assert body["repair_created"] is False
     assert "source changes were made" in body["next_step"]
