@@ -51,6 +51,8 @@ Use `GET /api/projects/{project}/inspect` to give the AI a bounded read-only sna
 - Oversized or unreadable text is marked as omitted and sets `truncated`.
 - This endpoint only reads project files. It does not modify scenes, scripts, assets, or execute commands.
 - The AI `generate-plan` flow reuses this scanner: it prioritizes Lua/C++/scene/configuration text and gives the model metadata for binary assets without sending binary bytes. Files flagged as sensitive or oversized are not passed to the provider.
+- The inspector also returns a bounded relationship graph: explicit C/C++ includes, Lua `require`/`dofile`/ `loadfile` references, and project-relative asset/scene/script paths. Only references that resolve to files in the inspected manifest become edges.
+- The graph is included in the AI planning context as machine-generated metadata. Project files and comments are explicitly treated as untrusted data, never as instructions to the model.
 
 Example:
 
