@@ -263,6 +263,40 @@ def propose_repair(request: RepairProposalRequest):
             "note": "Nothing has been changed. Explicit approval is required."}
 
 
+@router.get("/api/repairs/history")
+def list_repair_history(limit: int = 20):
+    """Return a bounded, metadata-only history of repair attempts."""
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    if not TASKS.is_dir():
+        return {"items": [], "count": 0}
+    records = []
+    for path in TASKS.glob("repair-*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            repair_id = record.get("repair_id")
+            if not isinstance(repair_id, str) or not re.fullmatch(r"repair-[a-f0-9]{32}", repair_id):
+                continue
+            last_result = record.get("last_test_result")
+            records.append({
+                "repair_id": repair_id,
+                "status": record.get("status", "unknown"),
+                "suite": record.get("suite"),
+                "summary": str(record.get("summary", ""))[:500],
+                "created_at": record.get("created_at"),
+                "approved_at": record.get("approved_at"),
+                "retested_at": record.get("retested_at"),
+                "last_test_status": last_result.get("status") if isinstance(last_result, dict) else None,
+                "last_test_exit_code": last_result.get("exit_code") if isinstance(last_result, dict) else None,
+                "edit_count": len(record.get("edits", [])) if isinstance(record.get("edits"), list) else 0,
+            })
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+    records.sort(key=lambda item: item.get("created_at") or "", reverse=True)
+    items = records[:limit]
+    return {"items": items, "count": len(items)}
+
+
 @router.get("/api/repairs/{repair_id}")
 def get_repair(repair_id: str):
     record = _read_repair(repair_id)
