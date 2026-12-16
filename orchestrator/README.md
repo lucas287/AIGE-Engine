@@ -97,7 +97,8 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 ## Current limitations
 
 - `create_scene` is planning metadata only; it does not create or switch a scene file yet.
-- The approved editor bridge currently applies `create_entity`, `set_transform`, `set_mesh`, `set_material`, `set_physics`, `set_camera`, `set_directional_light`, and `attach_lua_script`. Meshes must already exist as OBJ files under `Assets`; the bridge does not generate model geometry.
+- The approved editor bridge currently applies `create_entity`, `set_transform`, `set_mesh`, `set_material`, `set_physics`, `set_camera`, `set_directional_light`, and `attach_lua_script`. Meshes must exist as OBJ files under `Assets` when the editor applies the plan.
+- The planner can request `create_primitive` for `cube`, `plane`, or `sphere`. After approval, the orchestrator generates a small deterministic OBJ under `Assets/AIGE_Generated` and converts the action into the existing `SET_MESH` editor command. This creates basic geometry, not detailed or sculpted 3D models.
 - The planner can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
 - Scene actions are applied to the currently open scene as one undoable transaction. If an action fails, the editor restores the pre-application scene snapshot.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
