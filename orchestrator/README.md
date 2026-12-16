@@ -163,3 +163,10 @@ The structural diagnostics also validate saved physics and camera settings: posi
 
 
 Scene diagnostics may include a repair_preview for conservative physics/camera adjustments. It reports the component, field, current value, suggested value and reason. Every preview is informational only (automatic_application=false) and requires explicit user approval in a future application flow. Collider half-extents deliberately have no suggested numeric value because the correct dimensions depend on the mesh. No scene file is modified by diagnosis.
+
+
+### Aprovação e restauração de correções de cenas
+
+Uma proposta numérica compatível pode ser aplicada por `POST /api/projects/{project}/scene-repairs/{proposal_id}/approve` com `{"confirm":true}`. A aplicação verifica o hash exato da cena, a versão do formato, o valor original do campo, valida a cena resultante e guarda uma cópia byte a byte antes de gravar. Os tipos atualmente aplicáveis são massa dinâmica, restituição, FOV e plano distante da câmera. Outros achados continuam apenas como prévias.
+
+Para desfazer uma aplicação, use `POST /api/projects/{project}/scene-repairs/{proposal_id}/restore` com `{"confirm":true}`. A restauração só ocorre se o backup corresponder ao hash original e a cena atual ainda corresponder ao hash produzido pela correção. Se alguém editar a cena depois da aplicação, a restauração retorna conflito e preserva essas edições. Propostas restauradas não podem ser reaplicadas nem restauradas novamente.
