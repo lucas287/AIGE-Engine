@@ -1409,6 +1409,80 @@ def test_scene_repair_proposal_is_snapshot_bound_and_preview_only(tmp_path, monk
     assert fetched.json()["snapshot_sha256"] == proposal["snapshot_sha256"]
 
 
+def test_scene_repair_requires_confirmation_and_applies_with_backup(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    original = _valid_scene_with_invalid_dynamic_mass().encode("utf-8")
+    scene.write_bytes(original)
+    tasks = tmp_path / "tasks"
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tasks)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert proposed.status_code == 200, proposed.text
+    proposal_id = proposed.json()["proposal_id"]
+
+    denied = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": False},
+    )
+    assert denied.status_code == 400
+    assert scene.read_bytes() == original
+
+    approved = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    record = approved.json()
+    assert record["status"] == "applied"
+    assert record["backup_id"] == proposal_id
+    assert (tasks / "scene_repairs" / "backups" / f"{proposal_id}.aige").read_bytes() == original
+    updated = scene.read_text(encoding="utf-8")
+    parsed = main.parse_aige_scene(updated)
+    assert parsed["valid"] is True
+    player = next(item for item in parsed["entities"] if item["id"] == 8)
+    assert player["physics"]["mass"] == 1.0
+    fetched = client.get(f"/api/projects/demo/scene-repairs/{proposal_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "applied"
+
+
+def test_scene_repair_approval_rejects_stale_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    scene.write_text(_valid_scene_with_invalid_dynamic_mass(), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert proposed.status_code == 200, proposed.text
+    proposal_id = proposed.json()["proposal_id"]
+    scene.write_text(scene.read_text(encoding="utf-8") + "\\n", encoding="utf-8")
+    changed = scene.read_bytes()
+
+    response = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert response.status_code == 409
+    assert scene.read_bytes() == changed
+
+
 def test_scene_repair_proposal_rejects_symlink(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
