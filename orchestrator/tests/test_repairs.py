@@ -74,3 +74,41 @@ def test_repair_approval_rejects_stale_source(tmp_path, monkeypatch):
 
 
 import pytest
+
+
+
+def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 1,
+        "stdout": "test failed", "stderr": ""
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Fix the failing assertion.",
+        "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "test fix"}]
+    })
+    response = client.post("/api/repairs/check", json={"suite": "physics"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["test_run"]["status"] == "failed"
+    assert body["proposal"]["status"] == "proposed"
+    assert target.read_text(encoding="utf-8") == "before"
+
+
+def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "passed", "suite": request.suite, "exit_code": 0,
+        "stdout": "all passed", "stderr": ""
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: pytest.fail("AI should not be called"))
+    response = client.post("/api/repairs/check", json={"suite": "all"})
+    assert response.status_code == 200, response.text
+    assert response.json()["test_run"]["status"] == "passed"
+    assert response.json()["proposal"] is None
