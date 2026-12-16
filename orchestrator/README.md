@@ -144,3 +144,5 @@ The AI response is validated against a strict schema, and every cited evidence p
 Use `POST /api/projects/{project}/check` with an optional body such as `{"suite":"physics","question":"Check the player movement and collision setup."}`. This runs the bounded read-only project inspection and AI diagnosis, then executes only the already-configured allowlisted CTest suite (`all` or `physics`). If the tests fail, their bounded output is sent to the test-diagnosis provider and returned alongside the project findings.
 
 The endpoint does **not** launch the game or execute project Lua/scripts. It does not create a repair proposal or change source files. To request a source repair, use the separate guarded repair flow, review its diff, and explicitly approve it before any edit is applied.
+
+The ImGui **Criar com IA** panel exposes this endpoint through **Analisar projeto + testar engine**. The result is displayed in the editor; the button is disabled while the game is running or another AI job is active.
