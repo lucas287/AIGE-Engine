@@ -63,6 +63,47 @@ std::string readJsonString(const std::string& json, const std::string& key) {
     }
     return out;
 }
+
+std::string formatRepairHistory(const std::string& json) {
+    const size_t arrayStart = json.find("\"items\":[");
+    if (arrayStart == std::string::npos) return "Resposta do historico invalida.";
+    std::ostringstream out;
+    size_t pos = arrayStart + 9;
+    int index = 0;
+    while ((pos = json.find('{', pos)) != std::string::npos) {
+        size_t end = pos;
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (; end < json.size(); ++end) {
+            const char ch = json[end];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch == '\\\\') escaped = true;
+                else if (ch == '"') inString = false;
+            } else {
+                if (ch == '"') inString = true;
+                else if (ch == '{') ++depth;
+                else if (ch == '}' && --depth == 0) { ++end; break; }
+            }
+        }
+        if (end > json.size()) break;
+        const std::string item = json.substr(pos, end - pos);
+        const std::string id = readJsonString(item, "repair_id");
+        if (id.empty()) break;
+        ++index;
+        out << index << ". " << readJsonString(item, "status")
+            << " | suite: " << readJsonString(item, "suite") << "\\n";
+        out << "   " << readJsonString(item, "summary") << "\\n";
+        out << "   Criado: " << readJsonString(item, "created_at")
+            << " | ultimo teste: " << readJsonString(item, "last_test_status") << "\\n";
+        pos = end;
+        const size_t next = json.find_first_not_of(" \\t\\r\\n,", pos);
+        if (next == std::string::npos || json[next] != '{') break;
+        pos = next;
+    }
+    if (index == 0) return "Nenhuma tentativa de correcao registrada.";
+    return out.str();
+}
 bool postOrchestrator(const std::wstring& path, const std::string& body,
                       std::string& response, std::string& error,
                       const wchar_t* method = L"POST") {
@@ -1674,8 +1715,9 @@ void Editor::drawAiPanel() {
     if (!aiRepairStatus_.empty()) ImGui::TextWrapped("%s", aiRepairStatus_.c_str());
     if (!aiRepairHistoryPreview_.empty()) {
         ImGui::Text("Historico recente (metadados):");
-        ImGui::BeginChild("AIRepairHistory", ImVec2(0, 110), true);
-        ImGui::TextWrapped("%s", aiRepairHistoryPreview_.c_str());
+        ImGui::BeginChild("AIRepairHistory", ImVec2(0, 180), true);
+        const std::string historyText = formatRepairHistory(aiRepairHistoryPreview_);
+        ImGui::TextWrapped("%s", historyText.c_str());
         ImGui::EndChild();
     }
     if (!aiRepairPreview_.empty()) {
