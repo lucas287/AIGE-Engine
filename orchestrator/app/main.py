@@ -152,7 +152,7 @@ INSPECT_SECRET_NAMES = {
 INSPECT_MAX_FILES = 150
 INSPECT_MAX_FILE_BYTES = 12000
 INSPECT_MAX_TOTAL_BYTES = 80000
-
+INSPECT_SENSITIVE_ASSIGNMENT = re.compile(\n    r"(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password)\\s*[\\\"']?\\s*[:=]"\n)\n
 
 def inspect_project_files(root: Path) -> dict:
     """Build a bounded, read-only project manifest and include safe text source."""
@@ -208,14 +208,23 @@ def inspect_project_files(root: Path) -> dict:
             if suffix in INSPECT_TEXT_SUFFIXES:
                 if size <= INSPECT_MAX_FILE_BYTES and total_text_bytes + size <= INSPECT_MAX_TOTAL_BYTES:
                     try:
-                        content = resolved.read_text(encoding="utf-8")
-                    except (OSError, UnicodeError):
-                        content = None
-                    if content is not None:
-                        item["content"] = content
-                        total_text_bytes += size
-                    else:
+                        with resolved.open("rb") as handle:
+                            raw = handle.read(INSPECT_MAX_FILE_BYTES + 1)
+                        if len(raw) > INSPECT_MAX_FILE_BYTES:
+                            item["content_omitted"] = "size_limit"
+                            truncated = True
+                        else:
+                            content = raw.decode("utf-8")
+                            if INSPECT_SENSITIVE_ASSIGNMENT.search(content):
+                                item["content_omitted"] = "sensitive_content"
+                            else:
+                                item["content"] = content
+                                total_text_bytes += len(raw)
+                    except UnicodeError:
                         item["content_omitted"] = "not_utf8_text"
+                        truncated = True
+                    except OSError:
+                        item["content_omitted"] = "unreadable"
                         truncated = True
                 else:
                     item["content_omitted"] = "size_limit"
