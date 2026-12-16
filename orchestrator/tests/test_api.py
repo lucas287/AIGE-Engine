@@ -1368,7 +1368,7 @@ def _valid_scene_with_invalid_dynamic_mass():
         "AIGE_SCENE 9\\n"
         "2 1\\n"
         '1 "Player" 0 0 0 0 0 0 1 1 1 "" 0 '
-        "1 0.5 0.5 0.5 0 0 0 0 0 0 0 0 0 0 0 0 "
+        "1 0.5 0.5 0.5 0 0 0 0 0 0 0 0 0 0 "
         "0 0\\n"
     )
 
