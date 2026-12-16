@@ -164,7 +164,7 @@ INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
 def build_project_relationships(files: list[dict]) -> dict:
     """Infer bounded, explicit file-to-file references from inspected project text."""
     known = {
-        item["path"].replace("\", "/").casefold(): item
+        item["path"].replace(chr(92), "/").casefold(): item
         for item in files
         if isinstance(item.get("path"), str)
     }
@@ -178,7 +178,7 @@ def build_project_relationships(files: list[dict]) -> dict:
     )
 
     def resolve(reference: str, kind: str):
-        normalized = reference.replace("\", "/").removeprefix("./").casefold()
+        normalized = reference.replace(chr(92), "/").removeprefix("./").casefold()
         candidates = [normalized]
         if kind == "lua_module":
             module = normalized.replace(".", "/") if "/" not in normalized else normalized
