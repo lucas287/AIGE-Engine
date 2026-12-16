@@ -1365,14 +1365,14 @@ def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_pa
 
 def _valid_scene_with_invalid_dynamic_mass():
     return (
-        'AIGE_SCENE 9\\n'
-        '9 1\\n'
+        'AIGE_SCENE 9\n'
+        '9 1\n'
         '8 "Player" 0 1 2 0 0 0 1 1 1 "Models/player.obj" '
         '1 0.2 0.4 0.8 0.5 0.1 "Textures/player.png" '
         '1 0.5 1 0.5 0 0.2 1 2 3 1 0 0 0 1 '
         '1 "Scripts/player.lua" 1 '
         '1 75 0.1 900 1 '
-        '1 1 0.9 0.7 2.0\\n'
+        '1 1 0.9 0.7 2.0\n'
     )
 
 
