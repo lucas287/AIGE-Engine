@@ -508,6 +508,123 @@ def inspect_project(project: str):
     return {"project": project, **result}
 
 
+
+
+def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
+    """Produce deterministic, read-only scene and resource diagnostics."""
+    findings = []
+    scenes = [item for item in files if item.get("category") == "scene"
+              and item.get("path", "").lower().endswith(".aige")]
+    edges = relationships.get("edges", []) if isinstance(relationships, dict) else []
+    linked = {
+        (edge.get("from"), edge.get("entity_id"), edge.get("type"))
+        for edge in edges if isinstance(edge, dict)
+    }
+
+    if not scenes:
+        findings.append({
+            "severity": "warning", "code": "project_has_no_native_scene",
+            "path": None, "entity_id": None, "entity_name": None,
+            "message": "No native .aige scene was found in the inspected project.",
+            "recommendation": "Create or add a scene in the project's Scenes folder.",
+        })
+
+    for scene in scenes:
+        path = scene.get("path")
+        summary = scene.get("scene_summary")
+        if not isinstance(summary, dict) or not summary.get("valid"):
+            errors = summary.get("errors", []) if isinstance(summary, dict) else []
+            findings.append({
+                "severity": "error", "code": "invalid_scene",
+                "path": path, "entity_id": None, "entity_name": None,
+                "message": "The scene could not be parsed: " + ", ".join(str(x) for x in errors[:3]),
+                "recommendation": "Review the scene format and repair the malformed or unsupported records.",
+            })
+            continue
+
+        counts = summary.get("component_counts", {})
+        if counts.get("Camera", 0) == 0:
+            findings.append({
+                "severity": "warning", "code": "scene_without_camera",
+                "path": path, "entity_id": None, "entity_name": None,
+                "message": "This scene has no camera component.",
+                "recommendation": "Add a camera and mark the intended game camera as primary.",
+            })
+
+        for entity in summary.get("entities", []):
+            if not isinstance(entity, dict):
+                continue
+            entity_id = entity.get("id")
+            entity_name = entity.get("name")
+            checks = (
+                ("mesh", "scene_mesh", "unresolved_mesh_reference", "Mesh"),
+                ("script", "scene_script", "unresolved_script_reference", "Script"),
+            )
+            for field, edge_type, code, label in checks:
+                reference = entity.get(field)
+                if field == "script" and isinstance(reference, dict):
+                    reference = reference.get("path")
+                if isinstance(reference, str) and reference and (path, entity_id, edge_type) not in linked:
+                    findings.append({
+                        "severity": "error", "code": code,
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' references a {label} resource that was not resolved in the inspected project: {reference}",
+                        "recommendation": f"Check that the {label.lower()} file exists inside the project and that its relative path is correct.",
+                    })
+
+            material = entity.get("material")
+            texture = material.get("texture") if isinstance(material, dict) else None
+            if isinstance(texture, str) and texture and (path, entity_id, "scene_texture") not in linked:
+                findings.append({
+                    "severity": "error", "code": "unresolved_texture_reference",
+                    "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                    "message": f"Entity '{entity_name}' references a texture that was not resolved in the inspected project: {texture}",
+                    "recommendation": "Check that the texture file exists inside the project and that its relative path is correct.",
+                })
+
+    counts = {
+        severity: sum(1 for item in findings if item["severity"] == severity)
+        for severity in ("error", "warning", "info")
+    }
+    return {
+        "finding_count": len(findings),
+        "counts_by_severity": counts,
+        "findings": findings,
+        "analysis_scope": "bounded_read_only_project_manifest",
+    }
+
+
+@app.get("/api/projects/{project}/diagnose")
+def diagnose_project(project: str):
+    """Find deterministic scene/resource problems without running or modifying the project."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
+    relationships = build_project_relationships(inspected["files"])
+    diagnosis = diagnose_project_structure(inspected["files"], relationships)
+    audit({
+        "event": "project_diagnosed",
+        "project": project,
+        "finding_count": diagnosis["finding_count"],
+        "error_count": diagnosis["counts_by_severity"]["error"],
+        "warning_count": diagnosis["counts_by_severity"]["warning"],
+        "truncated": inspected["truncated"],
+    })
+    return {
+        "project": project,
+        "diagnosis": diagnosis,
+        "inspected_file_count": inspected["file_count"],
+        "inspection_truncated": inspected["truncated"],
+        "relationships": {
+            "node_count": relationships["node_count"],
+            "edge_count": relationships["edge_count"],
+            "truncated": relationships["truncated"],
+        },
+    }
+
+
 @app.post("/api/tests/run")
 def run_allowlisted_tests(request: TestRunRequest):
     """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
