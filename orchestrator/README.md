@@ -152,3 +152,8 @@ The endpoint does **not** launch the game or execute project Lua/scripts. It doe
 The ImGui **Criar com IA** panel exposes this endpoint through **Analisar projeto + testar engine**. The result is displayed in the editor; the button is disabled while the game is running or another AI job is active.
 
 When the combined check reports failed tests, the editor offers **Preparar proposta de correcao com IA**. This calls the existing guarded repair-preview flow, which reruns the allowlisted tests and may return a bounded source diff for review. The preview does not modify files; the separate **Aprovar correcao e retestar** action is still required to apply it.
+
+
+### Construção de objetos compostos pela IA
+
+A IA pode montar props e estruturas simples combinando várias entidades independentes. Para cada peça, o plano cria a entidade, associa um primitivo OBJ (cube, plane ou sphere) e configura posição, rotação, escala e material. A aprovação gera um arquivo OBJ por peça e encaminha as ações pelo fluxo transacional existente do editor. Ainda não existe hierarquia pai/filho ou agrupamento de entidades; a composição é feita por transformações no espaço da cena.
