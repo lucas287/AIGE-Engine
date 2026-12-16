@@ -104,6 +104,7 @@ private:
     bool aiRepairApproved_{false};
     std::string aiRepairHistoryPreview_;
     std::string aiProjectCheckPreview_;
+    bool aiProjectCheckFailed_{false};
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
