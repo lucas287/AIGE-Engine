@@ -23,7 +23,7 @@ ACTION_SCHEMA = {
    "half_extents":{"type":["array","null"],"items":{"type":"number"}},
    "mass":{"type":["number","null"]},"restitution":{"type":["number","null"]},
    "use_gravity":{"type":["boolean","null"]},"is_static":{"type":["boolean","null"]}},
-  "required":["type","name","entity_id","position","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","fov_degrees","near_plane","far_plane","primary","light_color","intensity","half_extents","mass","restitution","use_gravity","is_static"]}}},
+  "required":["type","name","entity_id","position","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","half_extents","mass","restitution","use_gravity","is_static"]}}},
  "required":["actions"]}
 
 class ProviderError(RuntimeError):
