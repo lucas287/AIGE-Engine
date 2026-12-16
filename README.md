@@ -15,7 +15,7 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - Dockable editor with viewport, hierarchy, inspector, console, and asset browser.
 - Entity creation, selection, duplication, deletion, transforms, undo and redo.
 - Project and scene creation, save/load, and versioned scene serialization.
-- OBJ meshes, image textures, and editable material properties.
+- OBJ meshes, image textures, and editable material properties.\n- AI-generated procedural OBJ primitives: cube, plane, sphere, cylinder, and cone, usable as building blocks for composite props and environments.
 - Directional light and camera components.
 - Basic rigid-body physics, character movement, jumping, and static ramp support.
 - Sandboxed Lua gameplay scripts with input actions.

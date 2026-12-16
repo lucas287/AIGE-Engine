@@ -41,7 +41,7 @@ class PlannedAction(BaseModel):
     metallic: float | None = None
     script_path: str | None = Field(default=None, max_length=240)
     asset_path: str | None = Field(default=None, max_length=240)
-    primitive: Literal["cube", "plane", "sphere"] | None = None
+    primitive: Literal["cube", "plane", "sphere", "cylinder", "cone"] | None = None
     script_content: str | None = Field(default=None, max_length=16384)
     fov_degrees: float | None = None
     near_plane: float | None = None
@@ -87,6 +87,37 @@ def generate_primitive_obj(primitive: str) -> str:
                     triangles.append((a, d, b))
                 if lat < latitude_steps - 1:
                     triangles.append((b, d, c))
+    elif primitive in {"cylinder", "cone"}:
+        segments = 16
+        vertices = []
+        triangles = []
+        for index in range(segments):
+            angle = 2.0 * math.pi * index / segments
+            vertices.append((0.5 * math.cos(angle), -0.5, 0.5 * math.sin(angle)))
+        if primitive == "cylinder":
+            for index in range(segments):
+                angle = 2.0 * math.pi * index / segments
+                vertices.append((0.5 * math.cos(angle), 0.5, 0.5 * math.sin(angle)))
+            bottom_center = len(vertices) + 1
+            vertices.append((0.0, -0.5, 0.0))
+            top_center = len(vertices) + 1
+            vertices.append((0.0, 0.5, 0.0))
+            for index in range(segments):
+                nxt = (index + 1) % segments
+                bottom_a, bottom_b = index + 1, nxt + 1
+                top_a, top_b = segments + index + 1, segments + nxt + 1
+                triangles.extend([(bottom_a, top_a, top_b), (bottom_a, top_b, bottom_b),
+                                  (bottom_center, bottom_b, bottom_a),
+                                  (top_center, top_a, top_b)])
+        else:
+            apex = len(vertices) + 1
+            vertices.append((0.0, 0.5, 0.0))
+            center = len(vertices) + 1
+            vertices.append((0.0, -0.5, 0.0))
+            for index in range(segments):
+                nxt = (index + 1) % segments
+                a, b = index + 1, nxt + 1
+                triangles.extend([(a, apex, b), (center, b, a)])
     else:
         raise ValueError("Unsupported primitive")
     lines = [f"o AIGE_{primitive}"]
@@ -1123,7 +1154,7 @@ def propose_plan(task_id: str, request: PlanRequest):
         if action.type in {"create_scene", "create_entity"} and not action.name:
             raise HTTPException(status_code=422, detail=f"{action.type} requires name")
         if action.type == "create_primitive":
-            if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+            if not action.entity_id or action.primitive not in {"cube", "plane", "sphere", "cylinder", "cone"}:
                 raise HTTPException(status_code=422, detail="create_primitive requires entity_id and an allowlisted primitive")
         if action.type == "set_transform":
             if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
@@ -1257,7 +1288,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             if action.type in {"create_scene","create_entity"} and not action.name:
                 raise ValueError(f"{action.type} requires name")
             if action.type == "create_primitive":
-                if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+                if not action.entity_id or action.primitive not in {"cube", "plane", "sphere", "cylinder", "cone"}:
                     raise ValueError("create_primitive requires entity_id and an allowlisted primitive")
             if action.type == "set_transform":
                 if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
@@ -1380,7 +1411,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             if (not isinstance(target, str) or not target or len(target) > 80 or
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
                 raise HTTPException(status_code=422, detail="Primitive target must be an entity name")
-            if primitive not in {"cube", "plane", "sphere"}:
+            if primitive not in {"cube", "plane", "sphere", "cylinder", "cone"}:
                 raise HTTPException(status_code=422, detail="Primitive must be cube, plane, or sphere")
             relative_path = f"AIGE_Generated/{task_id}_{primitive}_{len(editor_actions)}.obj"
             editor_actions.append(("CREATE_PRIMITIVE", target, primitive, relative_path))
