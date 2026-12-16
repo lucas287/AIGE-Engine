@@ -1137,3 +1137,65 @@ def test_project_diagnose_rejects_missing_project(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
     response = client.get("/api/projects/missing/diagnose")
     assert response.status_code == 404
+
+
+def test_ai_project_diagnosis_uses_inspected_evidence_and_is_read_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scripts").mkdir(parents=True)
+    (project / "Scripts" / "player.lua").write_text(
+        "function OnUpdate(dt)\\n  entity.translate(0, 0, dt)\\nend\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    expected = {
+        "summary": "O script usa uma API documentada, mas precisa de teste em execução.",
+        "likely_causes": ["O movimento pode estar sendo aplicado no eixo incorreto."],
+        "evidence": [{"path": "Scripts/player.lua", "detail": "Chamada entity.translate."}],
+        "recommended_checks": ["Verificar a orientação da câmera e o eixo de movimento."],
+        "needs_runtime_test": True,
+    }
+    captured = {}
+
+    def fake_diagnosis(question, structural, files, relationships):
+        captured["question"] = question
+        captured["paths"] = [item["path"] for item in files]
+        captured["edges"] = relationships["edge_count"]
+        return expected
+
+    monkeypatch.setattr(main, "diagnose_project_context", fake_diagnosis)
+    response = client.post(
+        "/api/projects/demo/diagnose/ai",
+        json={"question": "Por que o personagem não anda para frente?"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ai_diagnosis"] == expected
+    assert captured["question"] == "Por que o personagem não anda para frente?"
+    assert "Scripts/player.lua" in captured["paths"]
+    assert list(project.rglob("*")) and len(list(project.rglob("*"))) == 2
+    audit = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "project_ai_diagnosed" in audit
+
+
+def test_ai_project_diagnosis_rejects_evidence_outside_inspected_manifest(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "diagnose_project_context", lambda *args: {
+        "summary": "Análise",
+        "likely_causes": [],
+        "evidence": [{"path": "../secret.txt", "detail": "untrusted"}],
+        "recommended_checks": [],
+        "needs_runtime_test": False,
+    })
+    response = client.post("/api/projects/demo/diagnose/ai", json={"question": "Analise"})
+    assert response.status_code == 502
+
+
+def test_ai_project_diagnosis_requires_existing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.post("/api/projects/missing/diagnose/ai", json={"question": "Analise"})
+    assert response.status_code == 404
