@@ -89,3 +89,8 @@ Repair scope is limited to existing `.cpp`, `.hpp`, `.h`, `.cc` and `.c` files u
 This is a guarded first version, not autonomous self-modification: every patch requires a human approval, and passing CTest does not replace visual/gameplay validation.
 
 The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` runs the fixed CTest suite and, only on failure, asks the configured model for a bounded patch proposal. The panel displays the returned test/proposal JSON and requires the user to click **Aprovar correcao e retestar** before the orchestrator applies the patch and reruns CTest. If tests pass, no proposal or file edit is created.
+
+
+## Repair attempt history
+
+Use `GET /api/repairs/history` to review recent AI repair attempts. The optional `limit` query parameter accepts values from 1 to 100 (default 20). The endpoint returns newest proposals first and includes only metadata: repair ID, status, test suite, short summary, timestamps, edit count, and the last test status/exit code. It deliberately omits source patches and captured test logs. Use `GET /api/repairs/{repair_id}` for the individual proposal metadata.
