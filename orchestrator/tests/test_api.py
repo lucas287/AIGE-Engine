@@ -1044,3 +1044,30 @@ def test_aige_scene_parser_rejects_malformed_records_and_legacy_scene_is_support
     assert legacy["component_counts"] == {"Transform": 1}
 
 
+
+
+def test_project_relationship_graph_connects_scene_mesh_texture_and_script_safely():
+    files = [
+        {"path": "Scenes/level.aige", "category": "scene",
+         "scene_summary": {"valid": True, "entities": [
+             {"id": 12, "name": "Hero", "mesh": "Models/hero.obj",
+              "material": {"texture": "Textures/hero.png"},
+              "script": {"path": "Scripts/hero.lua", "enabled": True}},
+             {"id": 13, "name": "Unsafe", "mesh": "../outside.obj",
+              "material": {"texture": "/etc/passwd"},
+              "script": {"path": "Scripts/../../secret.lua"}},
+         ]}},
+        {"path": "Assets/Models/hero.obj", "category": "asset", "content": ""},
+        {"path": "Assets/Textures/hero.png", "category": "asset", "content": ""},
+        {"path": "Scripts/hero.lua", "category": "script", "content": ""},
+    ]
+    graph = main.build_project_relationships(files)
+    scene_edges = [edge for edge in graph["edges"] if edge["from"] == "Scenes/level.aige"]
+    assert {(edge["to"], edge["type"]) for edge in scene_edges} == {
+        ("Assets/Models/hero.obj", "scene_mesh"),
+        ("Assets/Textures/hero.png", "scene_texture"),
+        ("Scripts/hero.lua", "scene_script"),
+    }
+    assert all(edge["entity_id"] == 12 and edge["entity_name"] == "Hero"
+               for edge in scene_edges)
+    assert graph["node_count"] == 4
