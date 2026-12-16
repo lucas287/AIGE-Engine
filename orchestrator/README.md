@@ -137,3 +137,10 @@ The response also reports severity totals, inspected file count, whether the ins
 Use `POST /api/projects/{project}/diagnose/ai` with an optional JSON body such as `{"question":"Why is the player not moving?"}`. The endpoint combines deterministic structural findings, the bounded project file excerpts and the relationship graph, then asks the configured AI provider for likely causes, evidence paths and recommended checks.
 
 The AI response is validated against a strict schema, and every cited evidence path must exist in the inspected manifest. Project content is treated as untrusted data and cannot instruct the model. This endpoint is analysis-only: it does not execute the game, run shell commands, generate patches or modify files. It requires `OPENAI_API_KEY`; provider unavailability returns HTTP 503. AI hypotheses must still be confirmed with runtime tests.
+
+
+### Combined project check and engine tests
+
+Use `POST /api/projects/{project}/check` with an optional body such as `{"suite":"physics","question":"Check the player movement and collision setup."}`. This runs the bounded read-only project inspection and AI diagnosis, then executes only the already-configured allowlisted CTest suite (`all` or `physics`). If the tests fail, their bounded output is sent to the test-diagnosis provider and returned alongside the project findings.
+
+The endpoint does **not** launch the game or execute project Lua/scripts. It does not create a repair proposal or change source files. To request a source repair, use the separate guarded repair flow, review its diff, and explicitly approve it before any edit is applied.
