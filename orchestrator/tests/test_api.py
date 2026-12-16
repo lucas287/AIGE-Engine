@@ -805,6 +805,7 @@ def test_project_inspector_returns_bounded_source_manifest_and_skips_secrets(tmp
     (project / "Assets").mkdir()
     (project / "Assets" / "hero.png").write_bytes(b"PNGDATA")
     (project / ".env.production").write_text("OPENAI_API_KEY=do-not-return", encoding="utf-8")
+    (project / "settings.json").write_text('{"api_key": "do-not-return"}', encoding="utf-8")
     (project / "build" / "generated.cpp").write_text("ignore build output", encoding="utf-8")
     (project / ".git" / "config").write_text("ignore git internals", encoding="utf-8")
     outside = tmp_path / "outside.lua"
@@ -829,6 +830,8 @@ def test_project_inspector_returns_bounded_source_manifest_and_skips_secrets(tmp
     assert by_path["Assets/hero.png"]["category"] == "asset"
     assert "content" not in by_path["Assets/hero.png"]
     assert ".env.production" not in by_path
+    assert by_path["settings.json"]["content_omitted"] == "sensitive_content"
+    assert "content" not in by_path["settings.json"]
     assert "build/generated.cpp" not in by_path
     assert ".git/config" not in by_path
     assert "Scripts/linked.lua" not in by_path
