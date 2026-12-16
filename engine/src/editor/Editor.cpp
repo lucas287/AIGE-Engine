@@ -1670,7 +1670,7 @@ void Editor::drawAiPanel() {
             aiJob_ = std::async(std::launch::async, [repairId]() {
                 std::string response, error;
                 const std::wstring base = L"/api/repairs/" + std::wstring(repairId.begin(), repairId.end());
-                if (!postOrchestrator(base + L"/approve", "{\\"confirm\\":true}", response, error)) return std::string("APPROVAL_FAILED:") + error;
+                if (!postOrchestrator(base + L"/approve", "{\"confirm\":true}", response, error)) return std::string("APPROVAL_FAILED:") + error;
                 response.clear();
                 if (!postOrchestrator(base + L"/retest", "", response, error)) return std::string("RETEST_FAILED:") + error;
                 return response;
