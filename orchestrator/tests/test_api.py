@@ -1144,7 +1144,7 @@ def test_ai_project_diagnosis_uses_inspected_evidence_and_is_read_only(tmp_path,
     project = workspace / "demo"
     (project / "Scripts").mkdir(parents=True)
     (project / "Scripts" / "player.lua").write_text(
-        "function OnUpdate(dt)\\n  entity.translate(0, 0, dt)\\nend\\n",
+        "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(main, "WORKSPACE", workspace)
