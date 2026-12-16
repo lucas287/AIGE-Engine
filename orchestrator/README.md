@@ -130,3 +130,10 @@ Use `GET /api/repairs/history` to review recent AI repair attempts. The optional
 Use `GET /api/projects/{project}/diagnose` to run deterministic checks over the same bounded, read-only project manifest used by the inspector. It reports malformed native `.aige` scenes, scenes without a camera, and unresolved mesh, texture, or Lua-script references. Findings include severity, stable diagnostic code, scene path, entity identity when applicable, a short explanation, and a suggested next step.
 
 The response also reports severity totals, inspected file count, whether the inspection was truncated, and relationship-graph size. The endpoint does not execute game code, run shell commands, or modify project files. Every diagnosis is recorded in the audit log. These checks are structural hints, not proof that a scene will render or behave correctly at runtime.
+
+
+## AI-assisted project diagnosis
+
+Use `POST /api/projects/{project}/diagnose/ai` with an optional JSON body such as `{"question":"Why is the player not moving?"}`. The endpoint combines deterministic structural findings, the bounded project file excerpts and the relationship graph, then asks the configured AI provider for likely causes, evidence paths and recommended checks.
+
+The AI response is validated against a strict schema, and every cited evidence path must exist in the inspected manifest. Project content is treated as untrusted data and cannot instruct the model. This endpoint is analysis-only: it does not execute the game, run shell commands, generate patches or modify files. It requires `OPENAI_API_KEY`; provider unavailability returns HTTP 503. AI hypotheses must still be confirmed with runtime tests.
