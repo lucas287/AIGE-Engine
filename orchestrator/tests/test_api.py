@@ -1389,7 +1389,7 @@ def test_scene_repair_proposal_is_snapshot_bound_and_preview_only(tmp_path, monk
     response = client.post("/api/projects/demo/scene-repairs/propose", json={
         "scene_path": "Scenes/level.aige",
         "finding_code": "invalid_dynamic_body_mass",
-        "entity_id": 1,
+        "entity_id": 8,
     })
     assert response.status_code == 200, response.text
     proposal = response.json()
