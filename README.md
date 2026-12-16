@@ -55,6 +55,12 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8765
 
 API keys belong in the local `.env` file and must never be committed. The orchestrator can use a mock provider for local flow testing or an OpenAI provider when configured with `OPENAI_API_KEY`.
 
+## AI project diagnostics
+
+The read-only project diagnosis checks native scene structure, unresolved mesh/script/texture references, physics collider and body settings, camera clipping/FOV values, and directional-light limits. It also identifies ramp components configured on dynamic bodies, which the engine rejects. Conservative repair suggestions are previews only; scene files are never changed by diagnosis and every future repair must be explicitly reviewed and approved.
+
+The preview-only scene repair API is available at `POST /api/projects/{project}/scene-repairs/propose` with `scene_path`, `finding_code`, and `entity_id`. It re-reads and parses the exact native scene, verifies that the requested deterministic finding still exists, and stores a SHA-256 snapshot hash plus the current and suggested values. Retrieve the record with `GET /api/projects/{project}/scene-repairs/{proposal_id}`. The endpoint rejects unsafe paths, symlinks, incomplete/invalid scenes, ambiguous entities, and findings without a concrete safe suggestion. It does not modify the scene. Apply a supported scalar proposal with `POST /api/projects/{project}/scene-repairs/{proposal_id}/approve` and `{ "confirm": true }`. Application is limited to dynamic-body mass, restitution, camera vertical FOV, and camera far plane. The endpoint rechecks the exact SHA-256 snapshot, verifies the selected field still has its proposed original value, validates the edited scene, creates an original-scene backup outside the project, and only then atomically replaces the scene. Stale proposals are rejected; unsupported repair types remain preview-only. No edit occurs without explicit confirmation.
+
 ## Safety model
 AI autonomy is bounded:
 - Project context and generated files are restricted to the project workspace.

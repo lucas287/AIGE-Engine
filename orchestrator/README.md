@@ -96,7 +96,11 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 
 ## Current limitations
 
-- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
+- `create_scene` is planning metadata only; it does not create or switch a scene file yet.
+- The approved editor bridge currently applies `create_entity`, `set_transform`, `set_mesh`, `set_material`, `set_physics`, `set_camera`, `set_directional_light`, and `attach_lua_script`. Meshes must exist as OBJ files under `Assets` when the editor applies the plan.
+- The planner can request `create_primitive` for `cube`, `plane`, or `sphere`. After approval, the orchestrator generates a small deterministic OBJ under `Assets/AIGE_Generated` and converts the action into the existing `SET_MESH` editor command. This creates basic geometry, not detailed or sculpted 3D models.
+- The planner can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
+- Scene actions are applied to the currently open scene as one undoable transaction. If an action fails, the editor restores the pre-application scene snapshot.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.
@@ -123,3 +127,46 @@ The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` 
 ## Repair attempt history
 
 Use `GET /api/repairs/history` to review recent AI repair attempts. The optional `limit` query parameter accepts values from 1 to 100 (default 20). The endpoint returns newest proposals first and includes only metadata: repair ID, status, test suite, short summary, timestamps, edit count, and the last test status/exit code. It deliberately omits source patches and captured test logs. Use `GET /api/repairs/{repair_id}` for the individual proposal metadata.
+
+
+## Read-only project diagnostics
+
+Use `GET /api/projects/{project}/diagnose` to run deterministic checks over the same bounded, read-only project manifest used by the inspector. It reports malformed native `.aige` scenes, scenes without a camera, and unresolved mesh, texture, or Lua-script references. Findings include severity, stable diagnostic code, scene path, entity identity when applicable, a short explanation, and a suggested next step.
+
+The response also reports severity totals, inspected file count, whether the inspection was truncated, and relationship-graph size. The endpoint does not execute game code, run shell commands, or modify project files. Every diagnosis is recorded in the audit log. These checks are structural hints, not proof that a scene will render or behave correctly at runtime.
+
+
+## AI-assisted project diagnosis
+
+Use `POST /api/projects/{project}/diagnose/ai` with an optional JSON body such as `{"question":"Why is the player not moving?"}`. The endpoint combines deterministic structural findings, the bounded project file excerpts and the relationship graph, then asks the configured AI provider for likely causes, evidence paths and recommended checks.
+
+The AI response is validated against a strict schema, and every cited evidence path must exist in the inspected manifest. Project content is treated as untrusted data and cannot instruct the model. This endpoint is analysis-only: it does not execute the game, run shell commands, generate patches or modify files. It requires `OPENAI_API_KEY`; provider unavailability returns HTTP 503. AI hypotheses must still be confirmed with runtime tests.
+
+
+### Combined project check and engine tests
+
+Use `POST /api/projects/{project}/check` with an optional body such as `{"suite":"physics","question":"Check the player movement and collision setup."}`. This runs the bounded read-only project inspection and AI diagnosis, then executes only the already-configured allowlisted CTest suite (`all` or `physics`). If the tests fail, their bounded output is sent to the test-diagnosis provider and returned alongside the project findings.
+
+The endpoint does **not** launch the game or execute project Lua/scripts. It does not create a repair proposal or change source files. To request a source repair, use the separate guarded repair flow, review its diff, and explicitly approve it before any edit is applied.
+
+The ImGui **Criar com IA** panel exposes this endpoint through **Analisar projeto + testar engine**. The result is displayed in the editor; the button is disabled while the game is running or another AI job is active.
+
+When the combined check reports failed tests, the editor offers **Preparar proposta de correcao com IA**. This calls the existing guarded repair-preview flow, which reruns the allowlisted tests and may return a bounded source diff for review. The preview does not modify files; the separate **Aprovar correcao e retestar** action is still required to apply it.
+
+
+### Construção de objetos compostos pela IA
+
+A IA pode montar props e estruturas simples combinando várias entidades independentes. Para cada peça, o plano cria a entidade, associa um primitivo OBJ (cube, plane ou sphere) e configura posição, rotação, escala e material. A aprovação gera um arquivo OBJ por peça e encaminha as ações pelo fluxo transacional existente do editor. Ainda não existe hierarquia pai/filho ou agrupamento de entidades; a composição é feita por transformações no espaço da cena.
+
+
+The structural diagnostics also validate saved physics and camera settings: positive collider half-extents, positive mass for dynamic bodies, restitution in the 0–1 range, zero velocity on static bodies, camera field of view in the 1–179 degree range, and valid near/far clipping planes. These checks identify suspicious scene data; they do not replace runtime collision or rendering tests.
+
+
+Scene diagnostics may include a repair_preview for conservative physics/camera adjustments. It reports the component, field, current value, suggested value and reason. Every preview is informational only (automatic_application=false). The scalar fields mass, restitution, camera FOV and camera far plane have an explicit approval-and-backup application flow; other findings remain preview-only. Collider half-extents deliberately have no suggested numeric value because the correct dimensions depend on the mesh. No scene file is modified by diagnosis.
+
+
+### Aprovação e restauração de correções de cenas
+
+Uma proposta numérica compatível pode ser aplicada por `POST /api/projects/{project}/scene-repairs/{proposal_id}/approve` com `{"confirm":true}`. A aplicação verifica o hash exato da cena, a versão do formato, o valor original do campo, valida a cena resultante e guarda uma cópia byte a byte antes de gravar. Os tipos atualmente aplicáveis são massa dinâmica, restituição, FOV e plano distante da câmera. Outros achados continuam apenas como prévias.
+
+Para desfazer uma aplicação, use `POST /api/projects/{project}/scene-repairs/{proposal_id}/restore` com `{"confirm":true}`. A restauração só ocorre se o backup corresponder ao hash original e a cena atual ainda corresponder ao hash produzido pela correção. Se alguém editar a cena depois da aplicação, a restauração retorna conflito e preserva essas edições. Propostas restauradas não podem ser reaplicadas nem restauradas novamente.

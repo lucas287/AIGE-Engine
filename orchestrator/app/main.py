@@ -12,8 +12,9 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .providers import ProviderError, diagnose_test_result, generate_actions
+from .providers import ProviderError, diagnose_project_context, diagnose_test_result, generate_actions
 from .repairs import router as repairs_router
+from .scene_repairs import router as scene_repairs_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -29,7 +30,7 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".obj", ".mtl", ".png", ".jpg", ".jpeg", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
@@ -40,6 +41,7 @@ class PlannedAction(BaseModel):
     metallic: float | None = None
     script_path: str | None = Field(default=None, max_length=240)
     asset_path: str | None = Field(default=None, max_length=240)
+    primitive: Literal["cube", "plane", "sphere"] | None = None
     script_content: str | None = Field(default=None, max_length=16384)
     fov_degrees: float | None = None
     near_plane: float | None = None
@@ -53,6 +55,45 @@ class PlannedAction(BaseModel):
     use_gravity: bool | None = None
     is_static: bool | None = None
     model_config = {"extra": "forbid"}
+
+def generate_primitive_obj(primitive: str) -> str:
+    """Return a small deterministic OBJ mesh for an allowlisted primitive."""
+    if primitive == "cube":
+        vertices = [(-0.5,-0.5,-0.5),(0.5,-0.5,-0.5),(0.5,0.5,-0.5),(-0.5,0.5,-0.5),
+                    (-0.5,-0.5,0.5),(0.5,-0.5,0.5),(0.5,0.5,0.5),(-0.5,0.5,0.5)]
+        triangles = [(1,3,2),(1,4,3),(5,6,7),(5,7,8),(1,5,8),(1,8,4),
+                     (2,3,7),(2,7,6),(1,2,6),(1,6,5),(4,8,7),(4,7,3)]
+    elif primitive == "plane":
+        vertices = [(-0.5,0.0,-0.5),(0.5,0.0,-0.5),(0.5,0.0,0.5),(-0.5,0.0,0.5)]
+        triangles = [(1,3,2),(1,4,3)]
+    elif primitive == "sphere":
+        vertices = []
+        triangles = []
+        latitude_steps, longitude_steps = 8, 12
+        for lat in range(latitude_steps + 1):
+            theta = math.pi * lat / latitude_steps
+            for lon in range(longitude_steps):
+                phi = 2.0 * math.pi * lon / longitude_steps
+                vertices.append((0.5 * math.sin(theta) * math.cos(phi),
+                                 0.5 * math.cos(theta),
+                                 0.5 * math.sin(theta) * math.sin(phi)))
+        for lat in range(latitude_steps):
+            for lon in range(longitude_steps):
+                a = lat * longitude_steps + lon + 1
+                b = lat * longitude_steps + ((lon + 1) % longitude_steps) + 1
+                c = (lat + 1) * longitude_steps + ((lon + 1) % longitude_steps) + 1
+                d = (lat + 1) * longitude_steps + lon + 1
+                if lat > 0:
+                    triangles.append((a, d, b))
+                if lat < latitude_steps - 1:
+                    triangles.append((b, d, c))
+    else:
+        raise ValueError("Unsupported primitive")
+    lines = [f"o AIGE_{primitive}"]
+    lines.extend(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vertices)
+    lines.extend(f"f {a} {b} {c}" for a, b, c in triangles)
+    return "\n".join(lines) + "\n"
+
 
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
@@ -69,8 +110,17 @@ class TaskRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=8000)
 
 
+class ProjectDiagnosisRequest(BaseModel):
+    question: str = Field(default="Analise os problemas e riscos deste projeto.", min_length=1, max_length=2000)
+
+
 class TestRunRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
+
+
+class ProjectCheckRequest(BaseModel):
+    suite: Literal["all", "physics"] = "all"
+    question: str = Field(default="Analise o projeto e verifique os testes automatizados da engine.", min_length=1, max_length=2000)
 
 
 class TestDiagnosisRequest(BaseModel):
@@ -508,6 +558,380 @@ def inspect_project(project: str):
     return {"project": project, **result}
 
 
+
+
+def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
+    """Produce deterministic, read-only scene and resource diagnostics."""
+    findings = []
+    scenes = [item for item in files if item.get("category") == "scene"
+              and item.get("path", "").lower().endswith(".aige")]
+    edges = relationships.get("edges", []) if isinstance(relationships, dict) else []
+    linked = {
+        (edge.get("from"), edge.get("entity_id"), edge.get("type"))
+        for edge in edges if isinstance(edge, dict)
+    }
+
+    if not scenes:
+        findings.append({
+            "severity": "warning", "code": "project_has_no_native_scene",
+            "path": None, "entity_id": None, "entity_name": None,
+            "message": "No native .aige scene was found in the inspected project.",
+            "recommendation": "Create or add a scene in the project's Scenes folder.",
+        })
+
+    for scene in scenes:
+        path = scene.get("path")
+        summary = scene.get("scene_summary")
+        if not isinstance(summary, dict) or not summary.get("valid"):
+            errors = summary.get("errors", []) if isinstance(summary, dict) else []
+            findings.append({
+                "severity": "error", "code": "invalid_scene",
+                "path": path, "entity_id": None, "entity_name": None,
+                "message": "The scene could not be parsed: " + ", ".join(str(x) for x in errors[:3]),
+                "recommendation": "Review the scene format and repair the malformed or unsupported records.",
+            })
+            continue
+
+        counts = summary.get("component_counts", {})
+        if counts.get("Camera", 0) == 0:
+            findings.append({
+                "severity": "warning", "code": "scene_without_camera",
+                "path": path, "entity_id": None, "entity_name": None,
+                "message": "This scene has no camera component.",
+                "recommendation": "Add a camera and mark the intended game camera as primary.",
+            })
+
+        for entity in summary.get("entities", []):
+            if not isinstance(entity, dict):
+                continue
+            entity_id = entity.get("id")
+            entity_name = entity.get("name")
+            checks = (
+                ("mesh", "scene_mesh", "unresolved_mesh_reference", "Mesh"),
+                ("script", "scene_script", "unresolved_script_reference", "Script"),
+            )
+            for field, edge_type, code, label in checks:
+                reference = entity.get(field)
+                if field == "script" and isinstance(reference, dict):
+                    reference = reference.get("path")
+                if isinstance(reference, str) and reference and (path, entity_id, edge_type) not in linked:
+                    findings.append({
+                        "severity": "error", "code": code,
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' references a {label} resource that was not resolved in the inspected project: {reference}",
+                        "recommendation": f"Check that the {label.lower()} file exists inside the project and that its relative path is correct.",
+                    })
+
+            physics = entity.get("physics")
+            if isinstance(physics, dict):
+                extents = physics.get("half_extents", [])
+                if isinstance(extents, list) and len(extents) == 3 and any(
+                    not isinstance(value, (int, float)) or value <= 0 for value in extents
+                ):
+                    findings.append({
+                        "severity": "error", "code": "invalid_physics_half_extents",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' has a physics collider with a non-positive half extent.",
+                        "recommendation": "Set all three collider half extents to positive values that match the object dimensions.",
+                    })
+                mass = physics.get("mass")
+                if not physics.get("static") and isinstance(mass, (int, float)) and mass <= 0:
+                    findings.append({
+                        "severity": "error", "code": "invalid_dynamic_body_mass",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Dynamic entity '{entity_name}' has a non-positive mass.",
+                        "recommendation": "Give dynamic bodies a positive mass; use a static body for immovable geometry.",
+                    })
+                restitution = physics.get("restitution")
+                if isinstance(restitution, (int, float)) and not 0 <= restitution <= 1:
+                    findings.append({
+                        "severity": "warning", "code": "physics_restitution_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' has restitution outside the supported 0 to 1 range.",
+                        "recommendation": "Clamp restitution to a value between 0 (no bounce) and 1 (fully elastic).",
+                    })
+                velocity = physics.get("velocity", [])
+                if physics.get("static") and isinstance(velocity, list) and any(
+                    isinstance(value, (int, float)) and abs(value) > 1e-6 for value in velocity
+                ):
+                    findings.append({
+                        "severity": "warning", "code": "static_body_has_velocity",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Static entity '{entity_name}' stores a non-zero velocity.",
+                        "recommendation": "Clear the velocity or make the body dynamic if it should move.",
+                    })
+                if physics.get("is_ramp") and not physics.get("static"):
+                    findings.append({
+                        "severity": "error", "code": "physics_ramp_must_be_static",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Ramp entity '{entity_name}' is configured as a dynamic body.",
+                        "recommendation": "Mark ramp geometry as static; the engine rejects dynamic ramp components.",
+                    })
+
+            camera = entity.get("camera")
+            if isinstance(camera, dict):
+                fov = camera.get("vertical_fov_degrees")
+                near = camera.get("near_plane")
+                far = camera.get("far_plane")
+                if isinstance(fov, (int, float)) and not 1 <= fov <= 179:
+                    findings.append({
+                        "severity": "error", "code": "camera_fov_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has a field of view outside 1 to 179 degrees.",
+                        "recommendation": "Set the vertical field of view to a value between 1 and 179 degrees.",
+                    })
+                if (isinstance(near, (int, float)) and isinstance(far, (int, float))
+                        and (near < 0.001 or far <= near)):
+                    findings.append({
+                        "severity": "error", "code": "invalid_camera_clip_planes",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has invalid near/far clipping planes.",
+                        "recommendation": "Use near >= 0.001 and far greater than near.",
+                    })
+                if isinstance(far, (int, float)) and far > 1000000.0:
+                    findings.append({
+                        "severity": "error", "code": "camera_far_plane_too_large",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has a far clipping plane above the engine limit.",
+                        "recommendation": "Reduce far_plane to at most 1000000 while keeping it greater than near_plane.",
+                    })
+
+            light = entity.get("directional_light")
+            if isinstance(light, dict):
+                color = light.get("color", [])
+                intensity = light.get("intensity")
+                if (isinstance(color, list) and len(color) == 3 and any(
+                    not isinstance(value, (int, float)) or value < 0.0 or value > 1.0 for value in color
+                )) or (isinstance(intensity, (int, float)) and not 0.0 <= intensity <= 100.0):
+                    findings.append({
+                        "severity": "error", "code": "directional_light_values_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Directional light '{entity_name}' has color or intensity outside engine limits.",
+                        "recommendation": "Keep each color channel between 0 and 1 and intensity between 0 and 100.",
+                    })
+
+            material = entity.get("material")
+            texture = material.get("texture") if isinstance(material, dict) else None
+            if isinstance(texture, str) and texture and (path, entity_id, "scene_texture") not in linked:
+                findings.append({
+                    "severity": "error", "code": "unresolved_texture_reference",
+                    "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                    "message": f"Entity '{entity_name}' references a texture that was not resolved in the inspected project: {texture}",
+                    "recommendation": "Check that the texture file exists inside the project and that its relative path is correct.",
+                })
+
+    # Attach deterministic, non-applying repair previews to findings where a
+    # conservative value can be proposed without guessing object dimensions.
+    entities_by_key = {}
+    for scene in scenes:
+        summary = scene.get("scene_summary")
+        if not isinstance(summary, dict):
+            continue
+        for entity in summary.get("entities", []):
+            if isinstance(entity, dict):
+                entities_by_key[(scene.get("path"), entity.get("id"))] = entity
+
+    for finding in findings:
+        entity = entities_by_key.get((finding.get("path"), finding.get("entity_id")), {})
+        code = finding["code"]
+        proposal = None
+        physics = entity.get("physics", {}) if isinstance(entity, dict) else {}
+        camera = entity.get("camera", {}) if isinstance(entity, dict) else {}
+        if code == "invalid_dynamic_body_mass":
+            proposal = {"component": "Physics", "field": "mass", "current": physics.get("mass"),
+                        "suggested": 1.0, "reason": "Generic positive starting value; tune for the object's scale."}
+        elif code == "physics_restitution_out_of_range":
+            current = physics.get("restitution")
+            proposal = {"component": "Physics", "field": "restitution", "current": current,
+                        "suggested": min(1.0, max(0.0, current)),
+                        "reason": "Clamp to the supported 0–1 interval."}
+        elif code == "static_body_has_velocity":
+            proposal = {"component": "Physics", "field": "velocity",
+                        "current": physics.get("velocity"), "suggested": [0.0, 0.0, 0.0],
+                        "reason": "Static bodies should not retain movement velocity."}
+        elif code == "camera_fov_out_of_range":
+            current = camera.get("vertical_fov_degrees")
+            proposal = {"component": "Camera", "field": "vertical_fov_degrees",
+                        "current": current, "suggested": min(179.0, max(1.0, current)),
+                        "reason": "Clamp to the supported 1–179 degree interval."}
+        elif code == "invalid_camera_clip_planes":
+            near, far = camera.get("near_plane"), camera.get("far_plane")
+            suggested_near = max(0.001, near)
+            suggested_far = max(far, suggested_near + 0.001)
+            proposal = {"component": "Camera", "field": "near_plane/far_plane",
+                        "current": {"near_plane": near, "far_plane": far},
+                        "suggested": {"near_plane": suggested_near, "far_plane": suggested_far},
+                        "reason": "Keep near at least 0.001 and far strictly greater than near."}
+        elif code == "camera_far_plane_too_large":
+            near_plane = camera.get("near_plane")
+            can_suggest_limit = isinstance(near_plane, (int, float)) and near_plane < 1000000.0
+            proposal = {"component": "Camera", "field": "far_plane",
+                        "current": camera.get("far_plane"),
+                        "suggested": 1000000.0 if can_suggest_limit else None,
+                        "reason": ("The engine camera component caps far_plane at 1000000."
+                                   if can_suggest_limit else
+                                   "The near_plane is already at or above the engine far-plane limit; adjust both clipping planes manually.")}
+        elif code == "invalid_physics_half_extents":
+            proposal = {"component": "Physics", "field": "half_extents",
+                        "current": physics.get("half_extents"), "suggested": None,
+                        "reason": "Collider dimensions depend on the mesh; choose positive values matching its geometry."}
+        if proposal is not None:
+            finding["repair_preview"] = {
+                **proposal,
+                "automatic_application": False,
+                "requires_user_approval": True,
+            }
+
+    counts = {
+        severity: sum(1 for item in findings if item["severity"] == severity)
+        for severity in ("error", "warning", "info")
+    }
+    return {
+        "finding_count": len(findings),
+        "counts_by_severity": counts,
+        "findings": findings,
+        "analysis_scope": "bounded_read_only_project_manifest",
+    }
+
+
+@app.get("/api/projects/{project}/diagnose")
+def diagnose_project(project: str):
+    """Find deterministic scene/resource problems without running or modifying the project."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
+    relationships = build_project_relationships(inspected["files"])
+    diagnosis = diagnose_project_structure(inspected["files"], relationships)
+    audit({
+        "event": "project_diagnosed",
+        "project": project,
+        "finding_count": diagnosis["finding_count"],
+        "error_count": diagnosis["counts_by_severity"]["error"],
+        "warning_count": diagnosis["counts_by_severity"]["warning"],
+        "truncated": inspected["truncated"],
+    })
+    return {
+        "project": project,
+        "diagnosis": diagnosis,
+        "inspected_file_count": inspected["file_count"],
+        "inspection_truncated": inspected["truncated"],
+        "relationships": {
+            "node_count": relationships["node_count"],
+            "edge_count": relationships["edge_count"],
+            "truncated": relationships["truncated"],
+        },
+    }
+
+
+
+
+@app.post("/api/projects/{project}/diagnose/ai")
+def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
+    """Ask the configured model to explain bounded project evidence; read-only."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
+    relationships = build_project_relationships(inspected["files"])
+    structural = diagnose_project_structure(inspected["files"], relationships)
+    try:
+        diagnosis = diagnose_project_context(
+            request.question, structural, inspected["files"], relationships
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    required = {"summary", "likely_causes", "evidence", "recommended_checks", "needs_runtime_test"}
+    if (
+        not isinstance(diagnosis, dict)
+        or set(diagnosis) != required
+        or not isinstance(diagnosis["summary"], str)
+        or not isinstance(diagnosis["likely_causes"], list)
+        or not all(isinstance(item, str) for item in diagnosis["likely_causes"])
+        or not isinstance(diagnosis["evidence"], list)
+        or not all(
+            isinstance(item, dict)
+            and set(item) == {"path", "detail"}
+            and isinstance(item["path"], str)
+            and isinstance(item["detail"], str)
+            for item in diagnosis["evidence"]
+        )
+        or not isinstance(diagnosis["recommended_checks"], list)
+        or not all(isinstance(item, str) for item in diagnosis["recommended_checks"])
+        or not isinstance(diagnosis["needs_runtime_test"], bool)
+    ):
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid project diagnosis")
+
+    known_paths = {item.get("path") for item in inspected["files"]}
+    if any(item["path"] not in known_paths for item in diagnosis["evidence"]):
+        raise HTTPException(status_code=502, detail="AI provider cited a file outside the inspected project")
+
+    audit({
+        "event": "project_ai_diagnosed",
+        "project": project,
+        "finding_count": structural["finding_count"],
+        "evidence_count": len(diagnosis["evidence"]),
+        "inspection_truncated": inspected["truncated"],
+    })
+    return {
+        "project": project,
+        "structural_diagnosis": structural,
+        "ai_diagnosis": diagnosis,
+        "inspected_file_count": inspected["file_count"],
+        "inspection_truncated": inspected["truncated"],
+    }
+
+
+@app.post("/api/projects/{project}/check")
+def check_project_and_engine(project: str, request: ProjectCheckRequest):
+    """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
+    # Reuse the validated project diagnosis path; it never executes project code.
+    project_result = diagnose_project_with_ai(
+        project, ProjectDiagnosisRequest(question=request.question)
+    )
+
+    # Only the preconfigured CTest suite can run. The project itself is never launched.
+    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    test_diagnosis = None
+    if test_result["status"] != "passed":
+        try:
+            test_diagnosis = diagnose_test_result(
+                test_result["suite"], test_result["exit_code"],
+                test_result["stdout"], test_result["stderr"]
+            )
+        except ProviderError as exc:
+            test_diagnosis = {
+                "status": "unavailable",
+                "message": str(exc),
+                "needs_human_review": True,
+            }
+
+    audit({
+        "event": "project_checked",
+        "project": project,
+        "suite": request.suite,
+        "test_status": test_result["status"],
+        "test_exit_code": test_result["exit_code"],
+        "ai_test_diagnosis_available": test_diagnosis is not None
+            and test_diagnosis.get("status") != "unavailable",
+    })
+    return {
+        "project": project,
+        "project_diagnosis": project_result,
+        "test_status": test_result["status"],
+        "test_run": test_result,
+        "test_diagnosis": test_diagnosis,
+        "repair_created": False,
+        "next_step": (
+            "Review the diagnosis. If tests failed, use the guarded repair proposal flow; "
+            "no source changes were made."
+        ) if test_result["status"] != "passed" else "Project analysis and automated tests completed; no source changes were made.",
+    }
+
+
 @app.post("/api/tests/run")
 def run_allowlisted_tests(request: TestRunRequest):
     """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
@@ -698,6 +1122,9 @@ def propose_plan(task_id: str, request: PlanRequest):
         item = action.model_dump(exclude_none=True)
         if action.type in {"create_scene", "create_entity"} and not action.name:
             raise HTTPException(status_code=422, detail=f"{action.type} requires name")
+        if action.type == "create_primitive":
+            if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+                raise HTTPException(status_code=422, detail="create_primitive requires entity_id and an allowlisted primitive")
         if action.type == "set_transform":
             if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
                 raise HTTPException(status_code=422, detail="set_transform requires entity_id and a transform")
@@ -829,6 +1256,9 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             action = PlannedAction.model_validate(item)
             if action.type in {"create_scene","create_entity"} and not action.name:
                 raise ValueError(f"{action.type} requires name")
+            if action.type == "create_primitive":
+                if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+                    raise ValueError("create_primitive requires entity_id and an allowlisted primitive")
             if action.type == "set_transform":
                 if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
                     raise ValueError("set_transform requires entity_id and a transform")
@@ -944,6 +1374,16 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
                 raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
             editor_actions.append(("CREATE_ENTITY", name))
+        elif action_type == "create_primitive":
+            target = action.get("entity_id", "")
+            primitive = action.get("primitive")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Primitive target must be an entity name")
+            if primitive not in {"cube", "plane", "sphere"}:
+                raise HTTPException(status_code=422, detail="Primitive must be cube, plane, or sphere")
+            relative_path = f"AIGE_Generated/{task_id}_{primitive}_{len(editor_actions)}.obj"
+            editor_actions.append(("CREATE_PRIMITIVE", target, primitive, relative_path))
         elif action_type == "set_mesh":
             target = action.get("entity_id", "")
             mesh_path = action.get("asset_path", "")
@@ -1080,24 +1520,31 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
     generated_files = []
     for action in editor_actions:
-        if action[0] != "CREATE_LUA_SCRIPT":
+        if action[0] == "CREATE_LUA_SCRIPT":
+            _, _target, asset_path, content = action
+        elif action[0] == "CREATE_PRIMITIVE":
+            _, _target, primitive, asset_path = action
+            content = generate_primitive_obj(primitive)
+        else:
             continue
-        _, _target, script_path, content = action
         assets_root = (root / "Assets").resolve()
         if root not in assets_root.parents:
             raise HTTPException(status_code=400, detail="Assets directory escapes the project")
-        target_path = assets_root.joinpath(*Path(script_path).parts)
+        target_path = assets_root.joinpath(*Path(asset_path).parts)
         resolved_parent = target_path.parent.resolve()
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
-            raise HTTPException(status_code=422, detail="Generated script path escapes Assets")
+            raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
         if final_path.exists():
-            raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing script: {script_path}")
+            raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
 
     lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
     for action in editor_actions:
-        if action[0] == "CREATE_LUA_SCRIPT":
+        if action[0] == "CREATE_PRIMITIVE":
+            _, target, _primitive, mesh_path = action
+            lines.append("\t".join(("SET_MESH", target, mesh_path)))
+        elif action[0] == "CREATE_LUA_SCRIPT":
             _, target, script_path, _content = action
             lines.append("\t".join(("ATTACH_LUA_SCRIPT", target, script_path)))
         else:
@@ -1134,3 +1581,4 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
 
 app.include_router(repairs_router)
+app.include_router(scene_repairs_router)

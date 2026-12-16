@@ -64,6 +64,125 @@ std::string readJsonString(const std::string& json, const std::string& key) {
     return out;
 }
 
+std::string readJsonValue(const std::string& json, const std::string& key) {
+    const std::string marker = "\"" + key + "\":";
+    size_t p = json.find(marker);
+    if (p == std::string::npos) return {};
+    p = json.find_first_not_of(" \t\r\n", p + marker.size());
+    if (p == std::string::npos) return {};
+    const size_t valueStart = p;
+    if (json[p] == '[' || json[p] == '{') {
+        const char close = json[p] == '[' ? ']' : '}';
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (; p < json.size(); ++p) {
+            const char ch = json[p];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+            } else {
+                if (ch == '"') inString = true;
+                else if (ch == json[valueStart]) ++depth;
+                else if (ch == close && --depth == 0) return json.substr(valueStart, p - valueStart + 1);
+            }
+        }
+        return {};
+    }
+    if (json[p] == '"') {
+        bool escaped = false;
+        for (++p; p < json.size(); ++p) {
+            if (escaped) escaped = false;
+            else if (json[p] == '\\') escaped = true;
+            else if (json[p] == '"') return json.substr(valueStart, p - valueStart + 1);
+        }
+        return {};
+    }
+    while (p < json.size() && json[p] != ',' && json[p] != '}' && json[p] != ']') ++p;
+    return json.substr(valueStart, p - valueStart);
+}
+
+std::string formatProjectCheck(const std::string& json) {
+    if (json.rfind("Orquestrador HTTP", 0) == 0) return json;
+    std::ostringstream out;
+    const std::string testStatus = readJsonString(json, "test_status");
+    out << "TESTES DA ENGINE: "
+        << (testStatus == "passed" ? "APROVADOS" : testStatus == "failed" ? "FALHARAM" : "STATUS INDISPONIVEL")
+        << "\n";
+
+    const size_t findingsKey = json.find("\"findings\"");
+    if (findingsKey == std::string::npos) {
+        out << "\nA resposta nao trouxe a lista de problemas estruturais.";
+        return out.str();
+    }
+    const size_t arrayStart = json.find('[', findingsKey);
+    if (arrayStart == std::string::npos) {
+        out << "\nLista de problemas em formato invalido.";
+        return out.str();
+    }
+
+    int count = 0;
+    size_t pos = arrayStart + 1;
+    while (pos < json.size()) {
+        pos = json.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || json[pos] == ']') break;
+        if (json[pos] != '{') break;
+        const size_t objectStart = pos;
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (; pos < json.size(); ++pos) {
+            const char ch = json[pos];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+            } else {
+                if (ch == '"') inString = true;
+                else if (ch == '{') ++depth;
+                else if (ch == '}') {
+                    --depth;
+                    if (depth == 0) { ++pos; break; }
+                }
+            }
+        }
+        if (depth != 0) break;
+        const std::string item = json.substr(objectStart, pos - objectStart);
+        ++count;
+        const std::string severity = readJsonString(item, "severity");
+        const std::string code = readJsonString(item, "code");
+        const std::string name = readJsonString(item, "entity_name");
+        const std::string path = readJsonString(item, "path");
+        const std::string message = readJsonString(item, "message");
+        const std::string recommendation = readJsonString(item, "recommendation");
+        out << "\n[" << (severity.empty() ? "info" : severity) << "] " << (code.empty() ? "diagnostico" : code);
+        if (!name.empty()) out << " — " << name;
+        if (!path.empty()) out << "\nCena: " << path;
+        if (!message.empty()) out << "\n" << message;
+        if (!recommendation.empty()) out << "\nProximo passo: " << recommendation;
+        const std::string preview = readJsonValue(item, "repair_preview");
+        if (!preview.empty() && preview != "null") {
+            const std::string component = readJsonString(preview, "component");
+            const std::string field = readJsonString(preview, "field");
+            const std::string current = readJsonValue(preview, "current");
+            const std::string suggested = readJsonValue(preview, "suggested");
+            const std::string reason = readJsonString(preview, "reason");
+            out << "\nProposta (nao aplicada): ";
+            if (!component.empty()) out << component << ".";
+            out << (field.empty() ? "revisao sugerida" : field);
+            if (!current.empty()) out << "\nValor atual: " << current;
+            if (!suggested.empty() && suggested != "null") out << "\nValor sugerido: " << suggested;
+            else if (suggested == "null") out << "\nValor sugerido: precisa ser definido conforme o objeto.";
+            if (!reason.empty()) out << "\nMotivo: " << reason;
+            out << "\nExige aprovacao manual.";
+        }
+        pos = json.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || json[pos] == ']') break;
+    }
+    if (count == 0) out << "\nNenhum problema estrutural foi encontrado.";
+    out << "\n\nNenhuma alteracao foi aplicada ao projeto por esta analise.";
+    return out.str();
+}
+
 std::string formatRepairHistory(const std::string& json) {
     const size_t itemsKey = json.find("\"items\"");
     if (itemsKey == std::string::npos) return "Resposta do historico invalida.";
@@ -1616,6 +1735,14 @@ void Editor::drawAiPanel() {
                 aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
                     ? "Nao foi possivel carregar o historico: " + result
                     : "Historico de correcoes atualizado.";
+            } else if (aiJobKind_ == 7) {
+                aiProjectCheckPreview_ = result;
+                aiProjectCheckFailed_ = readJsonString(result, "test_status") == "failed";
+                aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
+                    ? "Falha ao analisar projeto e executar testes: " + result
+                    : (aiProjectCheckFailed_
+                        ? "Os testes falharam. Voce pode solicitar uma proposta de correcao para revisar."
+                        : "Analise do projeto e testes concluida. Consulte o resultado abaixo.");
             } else if (aiJobKind_ == 5) {
                 aiRepairPreview_ = result;
                 if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
@@ -1721,7 +1848,44 @@ void Editor::drawAiPanel() {
             return response;
         });
     }
+    if (ImGui::Button("Analisar projeto + testar engine", ImVec2(-1.0f, 0.0f))) {
+        const std::string project = currentProject_.rootPath().filename().string();
+        aiProjectCheckPreview_.clear();
+        aiRepairStatus_ = "Analisando os arquivos do projeto e executando os testes da engine...";
+        aiJobKind_ = 7;
+        aiJob_ = std::async(std::launch::async, [project]() {
+            std::string response, error;
+            const std::wstring endpoint = L"/api/projects/" +
+                std::wstring(project.begin(), project.end()) + L"/check";
+            const std::string body = "{\"suite\":\"all\",\"question\":\"Analise o projeto e verifique os testes automatizados da engine.\"}";
+            if (!postOrchestrator(endpoint, body, response, error)) return error;
+            return response;
+        });
+    }
     ImGui::EndDisabled();
+    if (aiProjectCheckFailed_) {
+        ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+        if (ImGui::Button("Preparar proposta de correcao com IA", ImVec2(-1.0f, 0.0f))) {
+            aiRepairId_.clear();
+            aiRepairPreview_.clear();
+            aiRepairApproved_ = false;
+            aiRepairStatus_ = "Preparando proposta limitada; nenhum arquivo sera alterado ainda...";
+            aiJobKind_ = 4;
+            aiJob_ = std::async(std::launch::async, []() {
+                std::string response, error;
+                if (!postOrchestrator(L"/api/repairs/check", "{\"suite\":\"all\"}", response, error)) return error;
+                return response;
+            });
+        }
+        ImGui::EndDisabled();
+    }
+    if (!aiProjectCheckPreview_.empty()) {
+        ImGui::Text("Resultado da analise combinada:");
+        ImGui::BeginChild("AIProjectCheckPreview", ImVec2(0, 160), true);
+        const std::string readableProjectCheck = formatProjectCheck(aiProjectCheckPreview_);
+        ImGui::TextWrapped("%s", readableProjectCheck.c_str());
+        ImGui::EndChild();
+    }
     ImGui::BeginDisabled(aiJob_.valid());
     if (ImGui::Button("Atualizar historico de correcoes", ImVec2(-1.0f, 0.0f))) {
         aiRepairHistoryPreview_.clear();

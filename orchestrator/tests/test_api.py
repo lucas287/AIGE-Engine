@@ -1071,3 +1071,663 @@ def test_project_relationship_graph_connects_scene_mesh_texture_and_script_safel
     assert all(edge["entity_id"] == 12 and edge["entity_name"] == "Hero"
                for edge in scene_edges)
     assert graph["node_count"] == 4
+
+
+def test_project_diagnose_reports_missing_scene_and_is_read_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["diagnosis"]["findings"][0]["code"] == "project_has_no_native_scene"
+    assert body["diagnosis"]["counts_by_severity"]["warning"] == 1
+    assert list(project.iterdir()) == []
+    assert json.loads((tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()[-1])["event"] == "project_diagnosed"
+
+
+def test_project_diagnose_finds_missing_mesh_and_camera(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    scenes = project / "Scenes"
+    scenes.mkdir(parents=True)
+    scene = (
+        "AIGE_SCENE 3\n"
+        "2 1\n"
+        "1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/missing.obj\n"
+    )
+    (scenes / "level.aige").write_text(scene, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    findings = response.json()["diagnosis"]["findings"]
+    codes = {item["code"] for item in findings}
+    assert "unresolved_mesh_reference" in codes
+    assert "scene_without_camera" in codes
+    mesh = next(item for item in findings if item["code"] == "unresolved_mesh_reference")
+    assert mesh["entity_name"] == "Player"
+    assert mesh["entity_id"] == 1
+
+
+def test_project_diagnose_does_not_flag_resolved_mesh(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Assets" / "Models").mkdir(parents=True)
+    (project / "Assets" / "Models" / "player.obj").write_text("o Player", encoding="utf-8")
+    (project / "Scenes" / "level.aige").write_text(
+        "AIGE_SCENE 3\n2 1\n1 Player 0 0 0 0 0 0 1 1 1 Assets/Models/player.obj\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/diagnose")
+    assert response.status_code == 200
+    codes = {item["code"] for item in response.json()["diagnosis"]["findings"]}
+    assert "unresolved_mesh_reference" not in codes
+
+
+def test_project_diagnose_rejects_missing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.get("/api/projects/missing/diagnose")
+    assert response.status_code == 404
+
+
+def test_ai_project_diagnosis_uses_inspected_evidence_and_is_read_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scripts").mkdir(parents=True)
+    (project / "Scripts" / "player.lua").write_text(
+        "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    expected = {
+        "summary": "O script usa uma API documentada, mas precisa de teste em execução.",
+        "likely_causes": ["O movimento pode estar sendo aplicado no eixo incorreto."],
+        "evidence": [{"path": "Scripts/player.lua", "detail": "Chamada entity.translate."}],
+        "recommended_checks": ["Verificar a orientação da câmera e o eixo de movimento."],
+        "needs_runtime_test": True,
+    }
+    captured = {}
+
+    def fake_diagnosis(question, structural, files, relationships):
+        captured["question"] = question
+        captured["paths"] = [item["path"] for item in files]
+        captured["edges"] = relationships["edge_count"]
+        return expected
+
+    monkeypatch.setattr(main, "diagnose_project_context", fake_diagnosis)
+    response = client.post(
+        "/api/projects/demo/diagnose/ai",
+        json={"question": "Por que o personagem não anda para frente?"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ai_diagnosis"] == expected
+    assert captured["question"] == "Por que o personagem não anda para frente?"
+    assert "Scripts/player.lua" in captured["paths"]
+    assert list(project.rglob("*")) and len(list(project.rglob("*"))) == 2
+    audit = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "project_ai_diagnosed" in audit
+
+
+def test_ai_project_diagnosis_rejects_evidence_outside_inspected_manifest(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "diagnose_project_context", lambda *args: {
+        "summary": "Análise",
+        "likely_causes": [],
+        "evidence": [{"path": "../secret.txt", "detail": "untrusted"}],
+        "recommended_checks": [],
+        "needs_runtime_test": False,
+    })
+    response = client.post("/api/projects/demo/diagnose/ai", json={"question": "Analise"})
+    assert response.status_code == 502
+
+
+def test_ai_project_diagnosis_requires_existing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.post("/api/projects/missing/diagnose/ai", json={"question": "Analise"})
+    assert response.status_code == 404
+
+
+
+def test_project_check_combines_ai_diagnosis_and_passing_tests(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    project_diagnosis = {"project": "demo", "ai_diagnosis": {"summary": "Projeto analisado"}}
+    test_run = {
+        "suite": "physics", "status": "passed", "exit_code": 0,
+        "duration_seconds": 0.2, "stdout": "1/1 passed", "stderr": ""
+    }
+    monkeypatch.setattr(main, "diagnose_project_with_ai", lambda project, request: project_diagnosis)
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: test_run)
+
+    response = client.post("/api/projects/demo/check", json={"suite": "physics"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project_diagnosis"] == project_diagnosis
+    assert body["test_status"] == "passed"
+    assert body["test_run"]["status"] == "passed"
+    assert body["test_diagnosis"] is None
+    assert body["repair_created"] is False
+    assert "project_checked" in (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+
+
+def test_project_check_diagnoses_failed_tests_without_applying_repairs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "diagnose_project_with_ai", lambda project, request: {"ai_diagnosis": {"summary": "Análise"}})
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "suite": "physics", "status": "failed", "exit_code": 1,
+        "duration_seconds": 0.3, "stdout": "assertion failed", "stderr": ""
+    })
+    expected = {
+        "summary": "Falha de colisão detectada.",
+        "likely_causes": ["A resposta de colisão está incorreta."],
+        "next_steps": ["Revisar o teste de colisão."],
+        "needs_human_review": True,
+    }
+    captured = {}
+
+    def fake_test_diagnosis(suite, exit_code, stdout, stderr):
+        captured.update({"suite": suite, "exit_code": exit_code, "stdout": stdout})
+        return expected
+
+    monkeypatch.setattr(main, "diagnose_test_result", fake_test_diagnosis)
+    response = client.post("/api/projects/demo/check", json={"suite": "physics"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["test_diagnosis"] == expected
+    assert body["test_status"] == "failed"
+    assert captured == {"suite": "physics", "exit_code": 1, "stdout": "assertion failed"}
+    assert body["repair_created"] is False
+    assert "source changes were made" in body["next_step"]
+
+
+def test_project_check_requires_existing_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    response = client.post("/api/projects/missing/check", json={"suite": "all"})
+    assert response.status_code == 404
+
+
+def test_approved_primitive_creates_bounded_obj_and_editor_mesh_action(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "Assets").mkdir()
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma esfera para o jogador"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Ball"},
+        {"type": "create_primitive", "entity_id": "Ball", "primitive": "sphere"}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == "2"
+    assert lines[3] == "CREATE_ENTITY\tBall"
+    mesh_action = lines[4].split("\t")
+    assert mesh_action[:2] == ["SET_MESH", "Ball"]
+    assert mesh_action[2].startswith("AIGE_Generated/") and mesh_action[2].endswith("_sphere_1.obj")
+    mesh_file = project / "Assets" / mesh_action[2]
+    mesh_text = mesh_file.read_text(encoding="utf-8")
+    assert mesh_text.startswith("o AIGE_sphere\n")
+    assert mesh_text.count("\nv ") == 108
+    assert mesh_text.count("\nf ") > 100
+
+
+def test_primitive_plan_rejects_unknown_primitive(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um objeto"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Bad"},
+        {"type": "create_primitive", "entity_id": "Bad", "primitive": "torus"}
+    ]})
+    assert response.status_code == 422
+
+
+
+def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Monte uma casa simples com piso, paredes e telhado"
+    }).json()["task_id"]
+    actions = [
+        {"type": "create_entity", "name": "Casa_Piso"},
+        {"type": "create_primitive", "entity_id": "Casa_Piso", "primitive": "plane"},
+        {"type": "set_transform", "entity_id": "Casa_Piso", "position": [0, 0, 0], "scale": [8, 1, 8]},
+        {"type": "set_material", "entity_id": "Casa_Piso", "base_color": [0.25, 0.55, 0.2], "roughness": 0.9},
+        {"type": "create_entity", "name": "Casa_Paredes"},
+        {"type": "create_primitive", "entity_id": "Casa_Paredes", "primitive": "cube"},
+        {"type": "set_transform", "entity_id": "Casa_Paredes", "position": [0, 1, 0], "scale": [4, 2, 4]},
+        {"type": "set_material", "entity_id": "Casa_Paredes", "base_color": [0.72, 0.48, 0.28], "roughness": 0.85},
+        {"type": "create_entity", "name": "Casa_Telhado"},
+        {"type": "create_primitive", "entity_id": "Casa_Telhado", "primitive": "cube"},
+        {"type": "set_transform", "entity_id": "Casa_Telhado", "position": [0, 2.2, 0], "rotation": [0, 0, 0.785], "scale": [4.5, 0.25, 4.5]},
+        {"type": "set_material", "entity_id": "Casa_Telhado", "base_color": [0.55, 0.08, 0.06], "roughness": 0.65}
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == "12"
+    assert [line for line in lines if line.startswith("CREATE_ENTITY")] == [
+        "CREATE_ENTITY\tCasa_Piso", "CREATE_ENTITY\tCasa_Paredes", "CREATE_ENTITY\tCasa_Telhado"
+    ]
+    mesh_lines = [line for line in lines if line.startswith("SET_MESH")]
+    assert len(mesh_lines) == 3
+    assert {line.split("\t")[1] for line in mesh_lines} == {
+        "Casa_Piso", "Casa_Paredes", "Casa_Telhado"
+    }
+    generated = list((project / "Assets" / "AIGE_Generated").glob("*.obj"))
+    assert len(generated) == 3
+    assert all(path.read_text(encoding="utf-8").startswith("o AIGE_") for path in generated)
+    assert sum(line.startswith("SET_TRANSFORM") for line in lines) == 3
+    assert sum(line.startswith("SET_MATERIAL") for line in lines) == 3
+
+
+
+def _valid_scene_with_invalid_dynamic_mass():
+    return (
+        'AIGE_SCENE 9\n'
+        '9 1\n'
+        '8 "Player" 0 1 2 0 0 0 1 1 1 "Models/player.obj" '
+        '1 0.2 0.4 0.8 0.5 0.1 "Textures/player.png" '
+        '1 0.5 1 0.5 0 0.2 1 2 3 1 0 0 0 1 '
+        '1 "Scripts/player.lua" 1 '
+        '1 75 0.1 900 1 '
+        '1 1 0.9 0.7 2.0\n'
+    )
+
+
+def test_scene_repair_proposal_is_snapshot_bound_and_preview_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    scene.write_text(_valid_scene_with_invalid_dynamic_mass(), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert response.status_code == 200, response.text
+    proposal = response.json()
+    assert proposal["status"] == "proposed"
+    assert proposal["snapshot_sha256"]
+    assert proposal["scene_version"] == 9
+    assert proposal["current"] == 0.0
+    assert proposal["suggested"] == 1.0
+    assert proposal["automatic_application"] is False
+    assert proposal["requires_user_approval"] is True
+    assert scene.read_text(encoding="utf-8") == _valid_scene_with_invalid_dynamic_mass()
+
+    fetched = client.get(
+        f"/api/projects/demo/scene-repairs/{proposal['proposal_id']}"
+    )
+    assert fetched.status_code == 200
+    assert fetched.json()["snapshot_sha256"] == proposal["snapshot_sha256"]
+
+
+def test_scene_repair_requires_confirmation_and_applies_with_backup(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    original = _valid_scene_with_invalid_dynamic_mass().encode("utf-8")
+    scene.write_bytes(original)
+    tasks = tmp_path / "tasks"
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tasks)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert proposed.status_code == 200, proposed.text
+    proposal_id = proposed.json()["proposal_id"]
+
+    denied = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": False},
+    )
+    assert denied.status_code == 400
+    assert scene.read_bytes() == original
+
+    approved = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    record = approved.json()
+    assert record["status"] == "applied"
+    assert record["backup_id"] == proposal_id
+    assert (tasks / "scene_repairs" / "backups" / f"{proposal_id}.aige").read_bytes() == original
+    updated = scene.read_text(encoding="utf-8")
+    parsed = main.parse_aige_scene(updated)
+    assert parsed["valid"] is True
+    player = next(item for item in parsed["entities"] if item["id"] == 8)
+    assert player["physics"]["mass"] == 1.0
+    fetched = client.get(f"/api/projects/demo/scene-repairs/{proposal_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "applied"
+
+
+def test_scene_repair_approval_rejects_stale_snapshot(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    scene.write_text(_valid_scene_with_invalid_dynamic_mass(), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert proposed.status_code == 200, proposed.text
+    proposal_id = proposed.json()["proposal_id"]
+    scene.write_text(scene.read_text(encoding="utf-8") + "\\n", encoding="utf-8")
+    changed = scene.read_bytes()
+
+    response = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert response.status_code == 409
+    assert scene.read_bytes() == changed
+
+
+def test_scene_repair_proposal_rejects_symlink(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    outside = tmp_path / "outside.aige"
+    outside.write_text("not a scene", encoding="utf-8")
+    (project / "Scenes" / "linked.aige").symlink_to(outside)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/linked.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 1,
+    })
+    assert response.status_code == 422
+
+
+def test_scene_repair_proposal_rejects_traversal(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "../outside.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 1,
+    })
+    assert response.status_code == 422
+
+
+def test_project_diagnostics_flags_invalid_physics_and_camera_settings():
+    files = [{
+        "path": "Scenes/level.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {"Camera": 1},
+            "entities": [{
+                "id": 7,
+                "name": "Player",
+                "physics": {
+                    "half_extents": [0.5, 0.0, 0.5],
+                    "mass": 0.0,
+                    "restitution": 1.5,
+                    "velocity": [0.0, 0.0, 0.0],
+                    "static": False,
+                },
+                "camera": {
+                    "vertical_fov_degrees": 190.0,
+                    "near_plane": 0.1,
+                    "far_plane": 0.05,
+                },
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    codes = {finding["code"] for finding in result["findings"]}
+    assert {
+        "invalid_physics_half_extents",
+        "invalid_dynamic_body_mass",
+        "physics_restitution_out_of_range",
+        "camera_fov_out_of_range",
+        "invalid_camera_clip_planes",
+    }.issubset(codes)
+    assert all(finding["entity_id"] == 7 for finding in result["findings"])
+    by_code = {finding["code"]: finding for finding in result["findings"]}
+    assert by_code["invalid_dynamic_body_mass"]["repair_preview"]["suggested"] == 1.0
+    assert by_code["physics_restitution_out_of_range"]["repair_preview"]["suggested"] == 1.0
+    assert by_code["camera_fov_out_of_range"]["repair_preview"]["suggested"] == 179.0
+    assert by_code["invalid_camera_clip_planes"]["repair_preview"]["suggested"] == {
+        "near_plane": 0.1, "far_plane": 0.101
+    }
+    assert all(item["repair_preview"]["automatic_application"] is False
+               and item["repair_preview"]["requires_user_approval"] is True
+               for item in by_code.values() if "repair_preview" in item)
+    assert by_code["invalid_physics_half_extents"]["repair_preview"]["suggested"] is None
+
+
+def test_project_diagnostics_flags_engine_invalid_ramps_camera_far_and_lights():
+    files = [{
+        "path": "Scenes/invalid.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [
+                {
+                    "id": 11, "name": "Moving Ramp",
+                    "physics": {"is_ramp": True, "static": False, "mass": 1.0,
+                                "half_extents": [1.0, 1.0, 1.0],
+                                "restitution": 0.0, "velocity": [0.0, 0.0, 0.0]},
+                },
+                {
+                    "id": 12, "name": "Far Camera",
+                    "camera": {"vertical_fov_degrees": 60.0,
+                               "near_plane": 0.1, "far_plane": 2000000.0},
+                },
+                {
+                    "id": 13, "name": "Bright Light",
+                    "directional_light": {"color": [1.2, 0.5, 0.5], "intensity": 120.0},
+                },
+            ],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    by_code = {finding["code"]: finding for finding in result["findings"]}
+    assert by_code["physics_ramp_must_be_static"]["entity_id"] == 11
+    assert by_code["camera_far_plane_too_large"]["entity_id"] == 12
+    assert by_code["camera_far_plane_too_large"]["repair_preview"]["suggested"] == 1000000.0
+    assert by_code["directional_light_values_out_of_range"]["entity_id"] == 13
+    assert by_code["directional_light_values_out_of_range"]["severity"] == "error"
+
+
+def test_camera_far_plane_preview_does_not_suggest_value_below_near_plane():
+    files = [{
+        "path": "Scenes/extreme_camera.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [{
+                "id": 21, "name": "Extreme Camera",
+                "camera": {"vertical_fov_degrees": 60.0,
+                           "near_plane": 1500000.0, "far_plane": 2000000.0},
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    finding = next(item for item in result["findings"]
+                   if item["code"] == "camera_far_plane_too_large")
+    assert finding["repair_preview"]["suggested"] is None
+    assert "adjust both clipping planes manually" in finding["repair_preview"]["reason"]
+
+
+def test_project_diagnostics_flags_velocity_on_static_body():
+    files = [{
+        "path": "Scenes/level.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [{
+                "id": 3,
+                "name": "Floor",
+                "physics": {
+                    "half_extents": [5.0, 0.5, 5.0],
+                    "mass": 1.0,
+                    "restitution": 0.0,
+                    "velocity": [0.0, 2.0, 0.0],
+                    "static": True,
+                },
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    assert any(finding["code"] == "static_body_has_velocity"
+               for finding in result["findings"])
+
+
+
+def test_scene_repair_restore_requires_confirmation_and_preserves_newer_edits(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    original = _valid_scene_with_invalid_dynamic_mass().encode("utf-8")
+    scene.write_bytes(original)
+    tasks = tmp_path / "tasks"
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tasks)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    assert proposed.status_code == 200, proposed.text
+    proposal_id = proposed.json()["proposal_id"]
+    applied = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert applied.status_code == 200, applied.text
+    repaired = scene.read_bytes()
+    assert repaired != original
+
+    denied = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
+        json={"confirm": False},
+    )
+    assert denied.status_code == 400
+    assert scene.read_bytes() == repaired
+
+    scene.write_bytes(repaired + b"\\n# user edit")
+    newer = scene.read_bytes()
+    conflict = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
+        json={"confirm": True},
+    )
+    assert conflict.status_code == 409
+    assert scene.read_bytes() == newer
+
+    scene.write_bytes(repaired)
+    restored = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
+        json={"confirm": True},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["status"] == "restored"
+    assert scene.read_bytes() == original
+    fetched = client.get(f"/api/projects/demo/scene-repairs/{proposal_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "restored"
+    audit = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "scene_repair_restored" in audit
+
+
+def test_scene_repair_restore_rejects_second_restore(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    scene.write_text(_valid_scene_with_invalid_dynamic_mass(), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    proposed = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 8,
+    })
+    proposal_id = proposed.json()["proposal_id"]
+    applied = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/approve",
+        json={"confirm": True},
+    )
+    assert applied.status_code == 200, applied.text
+    restored = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
+        json={"confirm": True},
+    )
+    assert restored.status_code == 200, restored.text
+    second = client.post(
+        f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
+        json={"confirm": True},
+    )
+    assert second.status_code == 409
