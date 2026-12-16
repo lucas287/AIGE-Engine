@@ -68,23 +68,23 @@ std::string readJsonValue(const std::string& json, const std::string& key) {
     const std::string marker = "\"" + key + "\":";
     size_t p = json.find(marker);
     if (p == std::string::npos) return {};
-    p = json.find_first_not_of(" \\t\\r\\n", p + marker.size());
+    p = json.find_first_not_of(" \t\r\n", p + marker.size());
     if (p == std::string::npos) return {};
-    const size_t start = p;
+    const size_t valueStart = p;
     if (json[p] == '[' || json[p] == '{') {
-        const char open = json[p], close = open == '[' ? ']' : '}';
+        const char close = json[p] == '[' ? ']' : '}';
         int depth = 0;
         bool inString = false, escaped = false;
         for (; p < json.size(); ++p) {
             const char ch = json[p];
             if (inString) {
                 if (escaped) escaped = false;
-                else if (ch == '\\\\') escaped = true;
+                else if (ch == '\\') escaped = true;
                 else if (ch == '"') inString = false;
             } else {
                 if (ch == '"') inString = true;
-                else if (ch == open) ++depth;
-                else if (ch == close && --depth == 0) return json.substr(start, p - start + 1);
+                else if (ch == json[valueStart]) ++depth;
+                else if (ch == close && --depth == 0) return json.substr(valueStart, p - valueStart + 1);
             }
         }
         return {};
@@ -93,13 +93,13 @@ std::string readJsonValue(const std::string& json, const std::string& key) {
         bool escaped = false;
         for (++p; p < json.size(); ++p) {
             if (escaped) escaped = false;
-            else if (json[p] == '\\\\') escaped = true;
-            else if (json[p] == '"') return json.substr(start, p - start + 1);
+            else if (json[p] == '\\') escaped = true;
+            else if (json[p] == '"') return json.substr(valueStart, p - valueStart + 1);
         }
         return {};
     }
     while (p < json.size() && json[p] != ',' && json[p] != '}' && json[p] != ']') ++p;
-    return json.substr(start, p - start);
+    return json.substr(valueStart, p - valueStart);
 }
 
 std::string formatProjectCheck(const std::string& json) {
@@ -108,41 +108,45 @@ std::string formatProjectCheck(const std::string& json) {
     const std::string testStatus = readJsonString(json, "test_status");
     out << "TESTES DA ENGINE: "
         << (testStatus == "passed" ? "APROVADOS" : testStatus == "failed" ? "FALHARAM" : "STATUS INDISPONIVEL")
-        << "\\n";
+        << "\n";
 
-    const size_t findingsKey = json.find("\\"findings\\"");
+    const size_t findingsKey = json.find("\"findings\"");
     if (findingsKey == std::string::npos) {
-        out << "\\nA resposta nao trouxe a lista de problemas estruturais.";
+        out << "\nA resposta nao trouxe a lista de problemas estruturais.";
         return out.str();
     }
     const size_t arrayStart = json.find('[', findingsKey);
     if (arrayStart == std::string::npos) {
-        out << "\\nLista de problemas em formato invalido.";
+        out << "\nLista de problemas em formato invalido.";
         return out.str();
     }
 
     int count = 0;
     size_t pos = arrayStart + 1;
     while (pos < json.size()) {
-        pos = json.find_first_not_of(" \\t\\r\\n,", pos);
+        pos = json.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || json[pos] == ']') break;
         if (json[pos] != '{') break;
-        const size_t start = pos;
+        const size_t objectStart = pos;
         int depth = 0;
         bool inString = false, escaped = false;
         for (; pos < json.size(); ++pos) {
             const char ch = json[pos];
             if (inString) {
                 if (escaped) escaped = false;
-                else if (ch == '\\\\') escaped = true;
+                else if (ch == '\\') escaped = true;
                 else if (ch == '"') inString = false;
             } else {
                 if (ch == '"') inString = true;
                 else if (ch == '{') ++depth;
-                else if (ch == '}' && --depth == 0) { ++pos; break; }
+                else if (ch == '}') {
+                    --depth;
+                    if (depth == 0) { ++pos; break; }
+                }
             }
         }
-        const std::string item = json.substr(start, pos - start);
+        if (depth != 0) break;
+        const std::string item = json.substr(objectStart, pos - objectStart);
         ++count;
         const std::string severity = readJsonString(item, "severity");
         const std::string code = readJsonString(item, "code");
@@ -150,24 +154,24 @@ std::string formatProjectCheck(const std::string& json) {
         const std::string path = readJsonString(item, "path");
         const std::string message = readJsonString(item, "message");
         const std::string recommendation = readJsonString(item, "recommendation");
-        out << "\\n[" << (severity.empty() ? "info" : severity) << "] " << (code.empty() ? "diagnostico" : code);
+        out << "\n[" << (severity.empty() ? "info" : severity) << "] " << (code.empty() ? "diagnostico" : code);
         if (!name.empty()) out << " — " << name;
-        if (!path.empty()) out << "\\nCena: " << path;
-        if (!message.empty()) out << "\\n" << message;
-        if (!recommendation.empty()) out << "\\nProximo passo: " << recommendation;
+        if (!path.empty()) out << "\nCena: " << path;
+        if (!message.empty()) out << "\n" << message;
+        if (!recommendation.empty()) out << "\nProximo passo: " << recommendation;
         const std::string preview = readJsonValue(item, "repair_preview");
         if (!preview.empty() && preview != "null") {
             const std::string field = readJsonString(preview, "field");
             const std::string reason = readJsonString(preview, "reason");
-            out << "\\nProposta (nao aplicada): " << (field.empty() ? "revisao sugerida" : field);
+            out << "\nProposta (nao aplicada): " << (field.empty() ? "revisao sugerida" : field);
             if (!reason.empty()) out << " — " << reason;
-            out << "\\nExige aprovacao manual.";
+            out << "\nExige aprovacao manual.";
         }
-        pos = json.find_first_not_of(" \\t\\r\\n,", pos);
+        pos = json.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || json[pos] == ']') break;
     }
-    if (count == 0) out << "\\nNenhum problema estrutural foi encontrado.";
-    out << "\\n\\nNenhuma alteracao foi aplicada ao projeto por esta analise.";
+    if (count == 0) out << "\nNenhum problema estrutural foi encontrado.";
+    out << "\n\nNenhuma alteracao foi aplicada ao projeto por esta analise.";
     return out.str();
 }
 
