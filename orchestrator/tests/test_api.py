@@ -785,3 +785,83 @@ def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
     response = client.post("/api/tests/check", json={"suite": "all"})
     assert response.status_code == 200
     assert response.json()["diagnosis"] is None
+
+
+
+def test_project_inspector_returns_bounded_source_manifest_and_skips_secrets(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scripts").mkdir(parents=True)
+    (project / "Source").mkdir()
+    (project / "build").mkdir()
+    (project / ".git").mkdir()
+    (project / "Scripts" / "player.lua").write_text(
+        'function OnStart() print("hello") end', encoding="utf-8"
+    )
+    (project / "Source" / "player.cpp").write_text(
+        "class PlayerController {};\n", encoding="utf-8"
+    )
+    (project / "level.scene").write_text("scene metadata", encoding="utf-8")
+    (project / "Assets").mkdir()
+    (project / "Assets" / "hero.png").write_bytes(b"PNGDATA")
+    (project / ".env.production").write_text("OPENAI_API_KEY=do-not-return", encoding="utf-8")
+    (project / "build" / "generated.cpp").write_text("ignore build output", encoding="utf-8")
+    (project / ".git" / "config").write_text("ignore git internals", encoding="utf-8")
+    outside = tmp_path / "outside.lua"
+    outside.write_text("print('outside')", encoding="utf-8")
+    try:
+        (project / "Scripts" / "linked.lua").symlink_to(outside)
+    except OSError:
+        pass
+
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/inspect")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    by_path = {item["path"]: item for item in body["files"]}
+    assert "Scripts/player.lua" in by_path
+    assert "function OnStart()" in by_path["Scripts/player.lua"]["content"]
+    assert "Source/player.cpp" in by_path
+    assert "class PlayerController" in by_path["Source/player.cpp"]["content"]
+    assert by_path["Assets/hero.png"]["category"] == "asset"
+    assert "content" not in by_path["Assets/hero.png"]
+    assert ".env.production" not in by_path
+    assert "build/generated.cpp" not in by_path
+    assert ".git/config" not in by_path
+    assert "Scripts/linked.lua" not in by_path
+    assert body["counts_by_category"]["script"] == 1
+    assert body["counts_by_category"]["source"] == 1
+    assert body["counts_by_category"]["scene"] == 1
+    assert body["text_bytes_included"] <= main.INSPECT_MAX_TOTAL_BYTES
+
+
+def test_project_inspector_omits_oversized_text_and_reports_truncation(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "huge.lua").write_text("x" * (main.INSPECT_MAX_FILE_BYTES + 1), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.get("/api/projects/demo/inspect")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    item = body["files"][0]
+    assert item["path"] == "huge.lua"
+    assert item["content_omitted"] == "size_limit"
+    assert "content" not in item
+    assert body["truncated"] is True
+
+
+def test_project_inspector_rejects_missing_project(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+
+    response = client.get("/api/projects/missing/inspect")
+
+    assert response.status_code == 404
