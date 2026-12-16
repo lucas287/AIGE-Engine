@@ -55,6 +55,10 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8765
 
 API keys belong in the local `.env` file and must never be committed. The orchestrator can use a mock provider for local flow testing or an OpenAI provider when configured with `OPENAI_API_KEY`.
 
+## AI project diagnostics
+
+The read-only project diagnosis checks native scene structure, unresolved mesh/script/texture references, physics collider and body settings, camera clipping/FOV values, and directional-light limits. It also identifies ramp components configured on dynamic bodies, which the engine rejects. Conservative repair suggestions are previews only; scene files are never changed by diagnosis and every future repair must be explicitly reviewed and approved.
+
 ## Safety model
 AI autonomy is bounded:
 - Project context and generated files are restricted to the project workspace.
