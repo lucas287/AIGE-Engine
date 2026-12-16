@@ -28,6 +28,10 @@ MAX_EDITS = 5
 MAX_PATCH_BYTES = 30000
 
 
+class RepairCheckRequest(BaseModel):
+    suite: Literal["all", "physics"] = "all"
+
+
 class RepairProposalRequest(BaseModel):
     suite: Literal["all", "physics"]
     exit_code: int = Field(ge=1, le=255)
@@ -185,6 +189,44 @@ def _validate_edits(edits: object) -> list[dict]:
             "before_sha256": hashlib.sha256(current.encode("utf-8")).hexdigest()
         })
     return validated
+
+
+@router.post("/api/repairs/check")
+def check_and_propose_repair(request: "RepairCheckRequest"):
+    """Run a fixed CTest suite and, only on failure, prepare a human-reviewed patch."""
+    from .main import TestRunRequest, run_allowlisted_tests
+    result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    if result["status"] == "passed":
+        return {"test_run": result, "proposal": None}
+    sources = _source_context()
+    if not sources:
+        return {"test_run": result, "proposal": {"status": "unavailable", "message": "No engine source files found."}}
+    proposal = _generate_edits(request.suite, result["exit_code"], result["stdout"], result["stderr"], sources)
+    if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
+        raise HTTPException(status_code=502, detail="AI returned an invalid repair proposal")
+    edits = _validate_edits(proposal["edits"])
+    if not edits:
+        return {"test_run": result, "proposal": {"status": "no_safe_patch", "summary": proposal["summary"], "edits": []}}
+    repair_id = f"repair-{uuid4().hex}"
+    previews = [{
+        "path": edit["path"], "reason": edit["reason"],
+        "diff": "".join(difflib.unified_diff(
+            edit["old_text"].splitlines(keepends=True), edit["new_text"].splitlines(keepends=True),
+            fromfile=f"a/{edit['path']}", tofile=f"b/{edit['path']}"
+        ))
+    } for edit in edits]
+    record = {
+        "repair_id": repair_id, "status": "proposed", "suite": request.suite,
+        "summary": proposal["summary"], "edits": edits, "preview": previews,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    TASKS.mkdir(parents=True, exist_ok=True)
+    _repair_path(repair_id).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    _audit({"event": "repair_proposed", "repair_id": repair_id, "files": [e["path"] for e in edits]})
+    return {"test_run": result, "proposal": {
+        "repair_id": repair_id, "status": "proposed", "summary": record["summary"],
+        "preview": previews, "note": "Nothing has been changed. Explicit approval is required."
+    }}
 
 
 @router.post("/api/repairs/propose")
