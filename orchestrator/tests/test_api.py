@@ -1277,7 +1277,7 @@ def test_cylinder_and_cone_primitives_generate_bounded_obj_meshes():
         faces = [line for line in lines if line.startswith("f ")]
         assert lines[0] == f"o AIGE_{primitive}"
         assert len(vertices) == (34 if primitive == "cylinder" else 18)
-        assert len(faces) == 64 if primitive == "cylinder" else 32
+        assert len(faces) == (64 if primitive == "cylinder" else 32)
         assert all(len(line.split()) == 4 for line in faces)
         assert all(int(index) <= len(vertices) for line in faces for index in line.split()[1:])
 
