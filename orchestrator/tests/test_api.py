@@ -995,7 +995,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
     scene_file = next(item for item in inspected.json()["files"]
                       if item["path"] == "Scenes/level.aige")
     summary = scene_file["scene_summary"]
-    assert summary["valid"] is True
+    assert summary["valid"] is True, summary["errors"]
     assert summary["version"] == 9
     assert summary["entity_count"] == 1
     entity = summary["entities"][0]
