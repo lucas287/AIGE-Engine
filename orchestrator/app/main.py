@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import math
 import os
 import re
 import shutil
@@ -130,6 +131,381 @@ def project_context(project: str):
             if len(files) >= 500:
                 return {"project": project, "files": files, "truncated": True}
     return {"project": project, "files": files, "truncated": False}
+
+
+INSPECT_TEXT_SUFFIXES = {
+    ".aige", ".scene", ".lua", ".obj", ".mtl", ".cpp", ".cc", ".c",
+    ".hpp", ".h", ".json", ".md", ".txt", ".toml", ".ini", ".yaml",
+    ".yml", ".xml", ".glsl", ".vert", ".frag"
+}
+INSPECT_ASSET_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".obj", ".mtl",
+    ".fbx", ".gltf", ".glb", ".wav", ".ogg", ".mp3", ".ttf", ".otf"
+}
+INSPECT_IGNORED_DIRS = IGNORED_DIRS | {
+    ".git", ".idea", ".vscode", "dist", "out", "target", "deps",
+    "external", "third_party", "repair_backups"
+}
+INSPECT_SECRET_NAMES = {
+    ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
+    "credentials.json", "secrets.json"
+}
+INSPECT_SENSITIVE_NAME = re.compile(
+    r"(?i)(?:^|[._-])(?:credentials?|secrets?|tokens?|private[_-]?keys?)(?:[._-]|$)"
+)
+INSPECT_MAX_FILES = 150
+INSPECT_MAX_DIRECTORIES = 500
+INSPECT_MAX_SCANNED_FILES = 1000
+INSPECT_MAX_FILE_BYTES = 12000
+INSPECT_MAX_TOTAL_BYTES = 80000
+INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
+    r"""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|authorization|password)\s*["']?\s*[:=]"""
+)
+
+def build_project_relationships(files: list[dict]) -> dict:
+    """Infer bounded, explicit file-to-file references from inspected project text."""
+    known = {
+        item["path"].replace(chr(92), "/").casefold(): item
+        for item in files
+        if isinstance(item.get("path"), str)
+    }
+    paths = list(known)
+    edges = []
+    seen = set()
+    patterns = (
+        ("cpp_include", re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.MULTILINE)),
+        ("lua_module", re.compile(r'''\b(?:require|dofile|loadfile)\s*\(\s*["']([^"']+)["']\s*\)''')),
+        ("project_path", re.compile(r'''["']((?:Assets|Scenes|Scripts)/[^"'\s]+)["']''', re.IGNORECASE)),
+    )
+
+    def resolve(reference: str, kind: str):
+        normalized = reference.replace(chr(92), "/").removeprefix("./").casefold()
+        candidates = [normalized]
+        if kind == "lua_module":
+            module = normalized.replace(".", "/") if "/" not in normalized else normalized
+            candidates = [module if module.endswith(".lua") else module + ".lua",
+                          module + "/init.lua"]
+        for candidate in candidates:
+            if candidate in known:
+                return known[candidate]["path"]
+            matches = [path for path in paths if path.endswith("/" + candidate)]
+            if len(matches) == 1:
+                return known[matches[0]]["path"]
+        return None
+
+    for source in files:
+        source_path = source.get("path")
+        content = source.get("content")
+        if not isinstance(source_path, str) or not isinstance(content, str):
+            continue
+        for kind, pattern in patterns:
+            for match in pattern.finditer(content):
+                target = resolve(match.group(1), kind)
+                if not target or target == source_path:
+                    continue
+                edge = (source_path, target, kind)
+                if edge in seen:
+                    continue
+                seen.add(edge)
+                edges.append({"from": source_path, "to": target, "type": kind})
+                if len(edges) >= 500:
+                    return {"node_count": len(known), "edge_count": len(edges),
+                            "edges": edges, "truncated": True}
+
+    # Scene references are explicit serialized component fields, not code strings.
+    # Resolve only against files already present in the bounded inspection manifest.
+    for scene_file in files:
+        scene_path = scene_file.get("path")
+        summary = scene_file.get("scene_summary")
+        if not isinstance(scene_path, str) or not isinstance(summary, dict) or not summary.get("valid"):
+            continue
+        for entity in summary.get("entities", []):
+            if not isinstance(entity, dict):
+                continue
+            references = (
+                ("scene_mesh", entity.get("mesh")),
+                ("scene_texture", (entity.get("material") or {}).get("texture")
+                 if isinstance(entity.get("material"), dict) else None),
+                ("scene_script", (entity.get("script") or {}).get("path")
+                 if isinstance(entity.get("script"), dict) else None),
+            )
+            for kind, reference in references:
+                if not isinstance(reference, str) or not reference:
+                    continue
+                # Scene asset paths must remain relative and cannot traverse directories.
+                normalized = reference.replace(chr(92), "/")
+                parts = normalized.split("/")
+                if normalized.startswith("/") or any(part in ("", ".", "..") for part in parts):
+                    continue
+                target = resolve(normalized, "project_path")
+                if not target or target == scene_path:
+                    continue
+                edge = (scene_path, target, kind)
+                if edge in seen:
+                    continue
+                seen.add(edge)
+                edges.append({
+                    "from": scene_path, "to": target, "type": kind,
+                    "entity_id": entity.get("id"), "entity_name": entity.get("name"),
+                })
+                if len(edges) >= 500:
+                    return {"node_count": len(known), "edge_count": len(edges),
+                            "edges": edges, "truncated": True}
+
+    nodes = [
+        {"path": item["path"], "category": item.get("category", "unknown")}
+        for item in files if isinstance(item.get("path"), str)
+    ]
+    return {
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+        "nodes": nodes,
+        "edges": edges,
+        "truncated": False,
+    }
+
+
+
+def parse_aige_scene(content: str) -> dict:
+    """Read the versioned AIGE_SCENE format without executing or loading it."""
+    import shlex
+    result = {"format": "AIGE_SCENE", "valid": False, "version": None,
+              "entity_count": 0, "entities": [], "entities_truncated": False, "component_counts": {}, "errors": []}
+    if not isinstance(content, str) or len(content.encode("utf-8")) > INSPECT_MAX_FILE_BYTES:
+        result["errors"] = ["scene_content_unavailable_or_too_large"]
+        return result
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if len(lines) < 2:
+        result["errors"] = ["missing_scene_header_or_metadata"]
+        return result
+    try:
+        header, metadata = shlex.split(lines[0]), shlex.split(lines[1])
+        if len(header) != 2 or header[0] != "AIGE_SCENE":
+            raise ValueError("invalid_header")
+        version = int(header[1])
+        if version not in range(1, 10):
+            raise ValueError("unsupported_version")
+        if version == 1:
+            if len(metadata) != 1: raise ValueError("invalid_metadata")
+            count, next_id = int(metadata[0]), int(metadata[0]) + 1
+        else:
+            if len(metadata) != 2: raise ValueError("invalid_metadata")
+            next_id, count = map(int, metadata)
+        if count < 0 or count > 100000 or next_id < 1:
+            raise ValueError("invalid_entity_count_or_next_id")
+        if len(lines) != count + 2:
+            raise ValueError("entity_line_count_mismatch")
+        entities, totals, seen_ids = [], {}, set()
+        for index, line in enumerate(lines[2:]):
+            tokens, cursor = shlex.split(line), 0
+            def take():
+                nonlocal cursor
+                if cursor >= len(tokens): raise ValueError("truncated_entity_record")
+                value = tokens[cursor]; cursor += 1
+                return value
+            def number():
+                value = float(take())
+                if not math.isfinite(value): raise ValueError("non_finite_number")
+                return value
+            def flag():
+                value = int(take())
+                if value not in (0, 1): raise ValueError("invalid_boolean_flag")
+                return bool(value)
+            entity_id = index + 1 if version == 1 else int(take())
+            name = take()
+            if not name or len(name) > 127: raise ValueError("invalid_entity_name")
+            position, rotation, scale = ([number() for _ in range(3)],
+                                         [number() for _ in range(3)],
+                                         [number() for _ in range(3)])
+            if any(value <= 0 for value in scale): raise ValueError("invalid_entity_scale")
+            if entity_id < 1 or entity_id in seen_ids: raise ValueError("invalid_or_duplicate_entity_id")
+            seen_ids.add(entity_id)
+            entity = {"id": entity_id, "name": name,
+                      "transform": {"position": position, "rotation": rotation, "scale": scale},
+                      "components": ["Transform"]}
+            if version >= 3:
+                mesh_path = take()
+                if mesh_path:
+                    entity["mesh"] = mesh_path; entity["components"].append("Mesh")
+            if version >= 4 and flag():
+                material = {"base_color": [number() for _ in range(3)],
+                            "roughness": number(), "metallic": number()}
+                if version >= 5: material["texture"] = take()
+                entity["material"] = material; entity["components"].append("Material")
+            if version >= 6 and flag():
+                physics = {"half_extents": [number() for _ in range(3)],
+                           "mass": number(), "restitution": number(),
+                           "velocity": [number() for _ in range(3)],
+                           "use_gravity": flag(), "static": flag()}
+                if version >= 8:
+                    physics["is_ramp"] = flag()
+                    axis = int(take())
+                    if axis not in (0, 1): raise ValueError("invalid_ramp_axis")
+                    physics["ramp_axis"] = "X" if axis == 0 else "Z"
+                    physics["ramp_rises_positive"] = flag()
+                entity["physics"] = physics; entity["components"].append("Physics")
+            if version >= 7 and flag():
+                entity["script"] = {"path": take(), "enabled": flag()}
+                entity["components"].append("Script")
+            if version >= 9:
+                if flag():
+                    entity["camera"] = {"vertical_fov_degrees": number(),
+                                        "near_plane": number(), "far_plane": number(),
+                                        "primary": flag()}
+                    entity["components"].append("Camera")
+                if flag():
+                    entity["directional_light"] = {"color": [number() for _ in range(3)],
+                                                   "intensity": number()}
+                    entity["components"].append("DirectionalLight")
+            if cursor != len(tokens): raise ValueError("unexpected_entity_record_data")
+            for component in entity["components"]:
+                totals[component] = totals.get(component, 0) + 1
+            if len(entities) < 100:
+                entities.append(entity)
+        if version >= 2 and seen_ids and max(seen_ids) >= next_id:
+            raise ValueError("next_entity_id_not_after_existing_ids")
+        result.update({"valid": True, "version": version, "next_entity_id": next_id,
+                       "entity_count": count, "entities": entities,
+                       "entities_truncated": count > len(entities), "component_counts": totals, "errors": []})
+    except (ValueError, TypeError, IndexError) as error:
+        result["errors"] = [str(error)[:120]]
+    return result
+
+
+def add_structured_scene_summaries(files: list[dict]) -> list[dict]:
+    """Attach parsed metadata for readable native AIGE scene files."""
+    for item in files:
+        if item.get("category") == "scene" and item.get("path", "").lower().endswith(".aige"):
+            content = item.get("content")
+            if isinstance(content, str):
+                item["scene_summary"] = parse_aige_scene(content)
+            else:
+                item["scene_summary"] = {
+                    "format": "AIGE_SCENE", "valid": False, "entity_count": 0,
+                    "entities": [], "entities_truncated": False, "component_counts": {},
+                    "errors": [item.get("content_omitted", "scene_content_unavailable")],
+                }
+    return files
+
+
+
+def inspect_project_files(root: Path) -> dict:
+    """Build a bounded, read-only project manifest and include safe text source."""
+    files = []
+    counts = {}
+    total_text_bytes = 0
+    truncated = False
+    scanned = 0
+    visited_directories = 0
+
+    for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
+        visited_directories += 1
+        if visited_directories > INSPECT_MAX_DIRECTORIES:
+            truncated = True
+            break
+        current_path = Path(current)
+        safe_dirs = []
+        for directory in sorted(dirs):
+            candidate_dir = current_path / directory
+            if directory in INSPECT_IGNORED_DIRS or candidate_dir.is_symlink():
+                continue
+            try:
+                resolved_dir = candidate_dir.resolve(strict=True)
+                if resolved_dir == root or root in resolved_dir.parents:
+                    safe_dirs.append(directory)
+            except (OSError, ValueError):
+                continue
+        dirs[:] = safe_dirs
+
+        for name in sorted(names):
+            scanned += 1
+            if scanned > INSPECT_MAX_SCANNED_FILES:
+                truncated = True
+                break
+            candidate = current_path / name
+            if (candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES or
+                    name.lower().startswith(".env") or INSPECT_SENSITIVE_NAME.search(name) or
+                    candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore", ".key", ".asc"}):
+                continue
+            suffix = candidate.suffix.lower()
+            if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES and suffix not in INSPECT_TEXT_SUFFIXES:
+                continue
+            try:
+                resolved = candidate.resolve(strict=True)
+                if root not in resolved.parents or not resolved.is_file():
+                    continue
+                size = resolved.stat().st_size
+                relative = resolved.relative_to(root).as_posix()
+            except (OSError, ValueError):
+                continue
+
+            category = (
+                "script" if suffix == ".lua" else
+                "source" if suffix in {".cpp", ".cc", ".c", ".hpp", ".h"} else
+                "scene" if suffix in {".scene", ".aige"} else
+                "asset" if suffix in INSPECT_ASSET_SUFFIXES else
+                "documentation" if suffix in {".md", ".txt"} else
+                "configuration"
+            )
+            counts[category] = counts.get(category, 0) + 1
+            item = {"path": relative, "size": size, "category": category}
+            if suffix in INSPECT_TEXT_SUFFIXES:
+                if size <= INSPECT_MAX_FILE_BYTES and total_text_bytes + size <= INSPECT_MAX_TOTAL_BYTES:
+                    try:
+                        with resolved.open("rb") as handle:
+                            raw = handle.read(INSPECT_MAX_FILE_BYTES + 1)
+                        if len(raw) > INSPECT_MAX_FILE_BYTES:
+                            item["content_omitted"] = "size_limit"
+                            truncated = True
+                        else:
+                            content = raw.decode("utf-8")
+                            if INSPECT_SENSITIVE_ASSIGNMENT.search(content):
+                                item["content_omitted"] = "sensitive_content"
+                            else:
+                                item["content"] = content
+                                total_text_bytes += len(raw)
+                    except UnicodeError:
+                        item["content_omitted"] = "not_utf8_text"
+                        truncated = True
+                    except OSError:
+                        item["content_omitted"] = "unreadable"
+                        truncated = True
+                else:
+                    item["content_omitted"] = "size_limit"
+                    truncated = True
+            files.append(item)
+            if len(files) >= INSPECT_MAX_FILES:
+                truncated = True
+                break
+        if len(files) >= INSPECT_MAX_FILES:
+            break
+
+    return {
+        "file_count": len(files),
+        "text_bytes_included": total_text_bytes,
+        "counts_by_category": counts,
+        "files": files,
+        "truncated": truncated,
+    }
+
+
+@app.get("/api/projects/{project}/inspect")
+def inspect_project(project: str):
+    """Return a bounded, read-only manifest and source snapshot for AI project understanding."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    result = inspect_project_files(root)
+    add_structured_scene_summaries(result["files"])
+    result["relationships"] = build_project_relationships(result["files"])
+    audit({
+        "event": "project_inspected",
+        "project": project,
+        "file_count": result["file_count"],
+        "text_bytes_included": result["text_bytes_included"],
+        "truncated": result["truncated"],
+    })
+    return {"project": project, **result}
 
 
 @app.post("/api/tests/run")
@@ -399,30 +775,51 @@ def propose_plan(task_id: str, request: PlanRequest):
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
+    inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
     context = []
     total_bytes = 0
-    for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
-        for name in sorted(names):
-            candidate = Path(current) / name
-            if candidate.suffix.lower() not in ALLOWED_CONTEXT_SUFFIXES:
+    candidates = sorted(
+        inspected["files"],
+        key=lambda item: (
+            0 if isinstance(item.get("content"), str) and item.get("category") in {"script", "source", "scene", "configuration"} else
+            1 if isinstance(item.get("content"), str) else
+            2 if item.get("category") == "asset" and "content_omitted" not in item else
+            3,
+            item["path"].lower(),
+        ),
+    )
+    for item in candidates:
+        content = item.get("content")
+        if not isinstance(content, str):
+            if item.get("category") != "asset" or "content_omitted" in item:
                 continue
-            try:
-                resolved = candidate.resolve(strict=True)
-                if root not in resolved.parents or not resolved.is_file():
-                    continue
-                size = resolved.stat().st_size
-                if size > 16384 or total_bytes + size > 65536:
-                    continue
-                content = resolved.read_text(encoding="utf-8")
-            except (OSError, UnicodeError, ValueError):
-                continue
-            context.append({"path":candidate.relative_to(root).as_posix(),"content":content})
-            total_bytes += size
-            if len(context) >= 30:
-                break
-        if len(context) >= 30:
-            break
+            content = (
+                "[Binary asset metadata only; file bytes are not included. "
+                f"Category: asset. Size: {item['size']} bytes.]"
+            )
+        encoded_size = len(content.encode("utf-8"))
+        if len(context) >= 30 or total_bytes + encoded_size > 65536:
+            continue
+        context.append({"path": item["path"], "content": content})
+        total_bytes += encoded_size
+    relationships = build_project_relationships(inspected["files"])
+    relationship_context = {
+        "path": "__aige_project_relationships__.json",
+        "content": json.dumps(relationships, ensure_ascii=False),
+    }
+    if len(context) < 30 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= 65536:
+        context.append(relationship_context)
+        total_bytes += len(relationship_context["content"].encode("utf-8"))
+    scene_summaries = [
+        {"path": item["path"], "scene": item["scene_summary"]}
+        for item in inspected["files"] if isinstance(item.get("scene_summary"), dict)
+    ]
+    if scene_summaries and len(context) < 30:
+        scene_context = {"path": "__aige_scene_structure__.json",
+                         "content": json.dumps(scene_summaries, ensure_ascii=False)}
+        if total_bytes + len(scene_context["content"].encode("utf-8")) <= 65536:
+            context.append(scene_context)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]

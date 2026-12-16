@@ -41,6 +41,35 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
+## Project inspector (first stage)
+
+Use `GET /api/projects/{project}/inspect` to give the AI a bounded read-only snapshot of a project. The response includes a file manifest, counts by category, and UTF-8 source/configuration text where safe. It recognizes Lua scripts, C/C++ source, AIGE scene/project files, text metadata, and common asset formats.
+
+- Maximum 150 indexed files, 12 KB per text file, and 80 KB of total included text.
+- Build output, dependency folders, Git internals, symlinks, environment files, and common credential/key files are excluded.
+- Binary assets are listed as metadata only; their bytes are never returned.
+- Oversized or unreadable text is marked as omitted and sets `truncated`.
+- This endpoint only reads project files. It does not modify scenes, scripts, assets, or execute commands.
+- The AI `generate-plan` flow reuses this scanner: it prioritizes Lua/C++/scene/configuration text and gives the model metadata for binary assets without sending binary bytes. Files flagged as sensitive or oversized are not passed to the provider.
+- The inspector also returns a bounded relationship graph: explicit C/C++ includes, Lua `require`/`dofile`/ `loadfile` references, and project-relative asset/scene/script paths. Only references that resolve to files in the inspected manifest become edges.
+- The graph is included in the AI planning context as machine-generated metadata. Project files and comments are explicitly treated as untrusted data, never as instructions to the model.
+
+Example:
+
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:8765/api/projects/MeuJogo/inspect
+```
+
+
+
+Scene-aware project relationships extend the file graph with explicit edges from each valid `.aige` scene to referenced mesh assets, material textures, and Lua scripts (`scene_mesh`, `scene_texture`, and `scene_script`). Edges include the owning entity ID and name. References are resolved only against files already present in the bounded inspection manifest; absolute paths and traversal segments are ignored. Missing or ambiguous assets do not create edges. This graph is included in the planner context so the AI can trace which scene entity depends on which project resource.
+
+### Structured AIGE scene understanding
+
+For native `.aige` files, the inspector also parses the versioned `AIGE_SCENE` serialization (versions 1–9) without loading the scene in the engine or executing project code. It reports entity IDs/names, transforms, mesh references, material values/textures, physics body/collider settings, Lua script references and enabled state, camera settings, and directional-light settings. Per-scene entity details are capped at 100 entries; total entity/component counts are retained, and `entities_truncated` indicates when the detail list was capped. Invalid or unsupported records are reported as parse errors rather than partially treated as valid scenes.
+
+The `generate-plan` provider context receives these summaries as `__aige_scene_structure__.json`, alongside the source snapshot and file relationship graph. This helps the planner reason about existing entities and components before proposing changes. Scene names, paths, script text and all parsed project data remain untrusted input; this feature is read-only and does not modify the scene.
+
 ## Automated test runner (first stage)
 
 The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
