@@ -162,7 +162,7 @@ A IA pode montar props e estruturas simples combinando várias entidades indepen
 The structural diagnostics also validate saved physics and camera settings: positive collider half-extents, positive mass for dynamic bodies, restitution in the 0–1 range, zero velocity on static bodies, camera field of view in the 1–179 degree range, and valid near/far clipping planes. These checks identify suspicious scene data; they do not replace runtime collision or rendering tests.
 
 
-Scene diagnostics may include a repair_preview for conservative physics/camera adjustments. It reports the component, field, current value, suggested value and reason. Every preview is informational only (automatic_application=false) and requires explicit user approval in a future application flow. Collider half-extents deliberately have no suggested numeric value because the correct dimensions depend on the mesh. No scene file is modified by diagnosis.
+Scene diagnostics may include a repair_preview for conservative physics/camera adjustments. It reports the component, field, current value, suggested value and reason. Every preview is informational only (automatic_application=false). The scalar fields mass, restitution, camera FOV and camera far plane have an explicit approval-and-backup application flow; other findings remain preview-only. Collider half-extents deliberately have no suggested numeric value because the correct dimensions depend on the mesh. No scene file is modified by diagnosis.
 
 
 ### Aprovação e restauração de correções de cenas
