@@ -164,7 +164,7 @@ INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
 def build_project_relationships(files: list[dict]) -> dict:
     """Infer bounded, explicit file-to-file references from inspected project text."""
     known = {
-        item["path"].replace("\\", "/").casefold(): item
+        item["path"].replace("\", "/").casefold(): item
         for item in files
         if isinstance(item.get("path"), str)
     }
@@ -172,13 +172,13 @@ def build_project_relationships(files: list[dict]) -> dict:
     edges = []
     seen = set()
     patterns = (
-        ("cpp_include", re.compile(r'^\\s*#\\s*include\\s*["<]([^">]+)[">]', re.MULTILINE)),
-        ("lua_module", re.compile(r'''\\b(?:require|dofile|loadfile)\\s*\\(\\s*["']([^"']+)["']\\s*\\)''')),
-        ("project_path", re.compile(r'''["']((?:Assets|Scenes|Scripts)/[^"'\\s]+)["']''', re.IGNORECASE)),
+        ("cpp_include", re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.MULTILINE)),
+        ("lua_module", re.compile(r'''\b(?:require|dofile|loadfile)\s*\(\s*["']([^"']+)["']\s*\)''')),
+        ("project_path", re.compile(r'''["']((?:Assets|Scenes|Scripts)/[^"'\s]+)["']''', re.IGNORECASE)),
     )
 
     def resolve(reference: str, kind: str):
-        normalized = reference.replace("\\", "/").removeprefix("./").casefold()
+        normalized = reference.replace("\", "/").removeprefix("./").casefold()
         candidates = [normalized]
         if kind == "lua_module":
             module = normalized.replace(".", "/") if "/" not in normalized else normalized
