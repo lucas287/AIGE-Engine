@@ -161,10 +161,18 @@ std::string formatProjectCheck(const std::string& json) {
         if (!recommendation.empty()) out << "\nProximo passo: " << recommendation;
         const std::string preview = readJsonValue(item, "repair_preview");
         if (!preview.empty() && preview != "null") {
+            const std::string component = readJsonString(preview, "component");
             const std::string field = readJsonString(preview, "field");
+            const std::string current = readJsonValue(preview, "current");
+            const std::string suggested = readJsonValue(preview, "suggested");
             const std::string reason = readJsonString(preview, "reason");
-            out << "\nProposta (nao aplicada): " << (field.empty() ? "revisao sugerida" : field);
-            if (!reason.empty()) out << " — " << reason;
+            out << "\nProposta (nao aplicada): ";
+            if (!component.empty()) out << component << ".";
+            out << (field.empty() ? "revisao sugerida" : field);
+            if (!current.empty()) out << "\nValor atual: " << current;
+            if (!suggested.empty() && suggested != "null") out << "\nValor sugerido: " << suggested;
+            else if (suggested == "null") out << "\nValor sugerido: precisa ser definido conforme o objeto.";
+            if (!reason.empty()) out << "\nMotivo: " << reason;
             out << "\nExige aprovacao manual.";
         }
         pos = json.find_first_not_of(" \t\r\n,", pos);
