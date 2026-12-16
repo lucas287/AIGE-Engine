@@ -1363,6 +1363,62 @@ def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_pa
 
 
 
+def _valid_scene_with_invalid_dynamic_mass():
+    return (
+        "AIGE_SCENE 9\\n"
+        "2 1\\n"
+        '1 "Player" 0 0 0 0 0 0 1 1 1 "" 0 '
+        "1 0.5 0.5 0.5 0 0 0 0 0 0 0 0 0 0 0 0 "
+        "0 0\\n"
+    )
+
+
+def test_scene_repair_proposal_is_snapshot_bound_and_preview_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    scene = project / "Scenes" / "level.aige"
+    scene.write_text(_valid_scene_with_invalid_dynamic_mass(), encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/level.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 1,
+    })
+    assert response.status_code == 200, response.text
+    proposal = response.json()
+    assert proposal["status"] == "proposed"
+    assert proposal["snapshot_sha256"]
+    assert proposal["scene_version"] == 9
+    assert proposal["current"] == 0.0
+    assert proposal["suggested"] == 1.0
+    assert proposal["automatic_application"] is False
+    assert proposal["requires_user_approval"] is True
+    assert scene.read_text(encoding="utf-8") == _valid_scene_with_invalid_dynamic_mass()
+
+    fetched = client.get(
+        f"/api/projects/demo/scene-repairs/{proposal['proposal_id']}"
+    )
+    assert fetched.status_code == 200
+    assert fetched.json()["snapshot_sha256"] == proposal["snapshot_sha256"]
+
+
+def test_scene_repair_proposal_rejects_traversal(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "../outside.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 1,
+    })
+    assert response.status_code == 422
+
+
 def test_project_diagnostics_flags_invalid_physics_and_camera_settings():
     files = [{
         "path": "Scenes/level.aige",
