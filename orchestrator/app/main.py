@@ -179,7 +179,8 @@ def inspect_project_files(root: Path) -> dict:
 
         for name in sorted(names):
             candidate = current_path / name
-            if (candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES or\n                    name.lower().startswith(".env") or candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore"}):
+            if (candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES or
+                    name.lower().startswith(".env") or candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore"}):
                 continue
             suffix = candidate.suffix.lower()
             if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES and suffix not in INSPECT_TEXT_SUFFIXES:
