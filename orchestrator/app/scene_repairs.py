@@ -21,9 +21,10 @@ class SceneRepairProposalRequest(BaseModel):
 
 def _safe_scene_file(root: Path, relative: str) -> Path:
     rel = PurePosixPath(relative)
-    if (not relative or "\\" in relative or rel.is_absolute()
-            or any(part in ("", ".", "..") for part in rel.parts)
-            or rel.suffix.lower() != ".aige"):
+    raw_parts = relative.split("/")
+    if (not relative or "\\" in relative or "\x00" in relative or ":" in relative
+            or relative.startswith("/") or any(part in ("", ".", "..") for part in raw_parts)
+            or rel.is_absolute() or rel.suffix.lower() != ".aige"):
         raise HTTPException(status_code=422, detail="Only safe project-relative .aige paths are allowed")
     candidate = root
     for part in rel.parts:
@@ -55,12 +56,16 @@ def propose_scene_repair(project: str, request: SceneRepairProposalRequest):
         raise HTTPException(status_code=404, detail="Project not found")
     scene_file = _safe_scene_file(root, request.scene_path)
     try:
+        if scene_file.stat().st_size > main.INSPECT_MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail="Scene exceeds the safe repair proposal size limit")
         raw = scene_file.read_bytes()
+        if len(raw) > main.INSPECT_MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail="Scene exceeds the safe repair proposal size limit")
         content = raw.decode("utf-8")
+    except HTTPException:
+        raise
     except (OSError, UnicodeError) as exc:
         raise HTTPException(status_code=422, detail="Scene must be readable UTF-8 text") from exc
-    if len(raw) > main.INSPECT_MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail="Scene exceeds the safe repair proposal size limit")
 
     summary = main.parse_aige_scene(content)
     if not summary.get("valid") or summary.get("entities_truncated"):
