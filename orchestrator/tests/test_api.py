@@ -1268,7 +1268,7 @@ def test_project_check_requires_existing_project(tmp_path, monkeypatch):
 
 
 def test_cylinder_and_cone_primitives_generate_bounded_obj_meshes():
-    from orchestrator.app.main import generate_primitive_obj
+    generate_primitive_obj = main.generate_primitive_obj
 
     for primitive in ("cylinder", "cone"):
         mesh = generate_primitive_obj(primitive)
