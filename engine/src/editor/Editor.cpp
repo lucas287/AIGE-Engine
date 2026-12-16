@@ -1543,7 +1543,7 @@ void Editor::drawAiPanel() {
                 if (!aiRepairId_.empty()) {
                     aiRepairStatus_ = "Falha encontrada. A IA preparou uma proposta; revise antes de aprovar.";
                 } else if (result.find("\"status\": \"passed\"") != std::string::npos ||
-                } else if (result.find("\"status\": \"passed\"") != std::string::npos ||
+                           result.find("\"status\":\"passed\"") != std::string::npos) {
                     aiRepairStatus_ = "Testes aprovados. Nenhuma correção necessária.";
                 } else {
                     aiRepairStatus_ = "Resultado dos testes recebido. Consulte os detalhes abaixo.";
