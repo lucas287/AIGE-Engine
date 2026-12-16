@@ -50,8 +50,8 @@ std::string readJsonString(const std::string& json, const std::string& key) {
     const std::string marker = "\"" + key + "\":";
     size_t p = json.find(marker);
     if (p == std::string::npos) return {};
-    p = json.find('"', p + marker.size());
-    if (p == std::string::npos) return {};
+    p = json.find_first_not_of(" \\t\\r\\n", p + marker.size());
+    if (p == std::string::npos || json[p] != '"') return {};
     std::string out;
     bool escaped = false;
     for (++p; p < json.size(); ++p) {
@@ -62,6 +62,68 @@ std::string readJsonString(const std::string& json, const std::string& key) {
         else out += ch;
     }
     return out;
+}
+
+std::string formatRepairHistory(const std::string& json) {
+    const size_t itemsKey = json.find("\"items\"");
+    if (itemsKey == std::string::npos) return "Resposta do historico invalida.";
+    const size_t arrayStart = json.find('[', itemsKey);
+    if (arrayStart == std::string::npos) return "Resposta do historico invalida.";
+
+    std::ostringstream out;
+    size_t pos = arrayStart + 1;
+    int index = 0;
+    while (pos < json.size()) {
+        pos = json.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || json[pos] == ']') break;
+        if (json[pos] != '{') return "Formato de historico invalido.";
+
+        const size_t objectStart = pos;
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+        size_t end = pos;
+        for (; end < json.size(); ++end) {
+            const char ch = json[end];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+            } else {
+                if (ch == '"') inString = true;
+                else if (ch == '{') ++depth;
+                else if (ch == '}') {
+                    --depth;
+                    if (depth == 0) { ++end; break; }
+                }
+            }
+        }
+        if (depth != 0 || end > json.size()) return "Historico incompleto ou invalido.";
+
+        const std::string item = json.substr(objectStart, end - objectStart);
+        const std::string id = readJsonString(item, "repair_id");
+        if (id.empty()) return "Registro de historico sem identificador.";
+        ++index;
+        out << index << ". " << readJsonString(item, "status")
+            << " | suite: " << readJsonString(item, "suite") << "\n";
+        out << "   " << readJsonString(item, "summary") << "\n";
+        out << "   Criado: " << readJsonString(item, "created_at")
+            << " | ultimo teste: " << readJsonString(item, "last_test_status") << "\n";
+        const size_t exitCode = item.find("\"last_test_exit_code\":");
+        if (exitCode != std::string::npos) {
+            const std::string exitCodeMarker = "\"last_test_exit_code\":";
+            const size_t valueStart = item.find_first_not_of(" \t\r\n", exitCode + exitCodeMarker.size());
+            if (valueStart != std::string::npos) {
+                size_t valueEnd = item.find_first_of(",}", valueStart);
+                out << "   Codigo do ultimo teste: "
+                    << item.substr(valueStart, valueEnd == std::string::npos ? std::string::npos : valueEnd - valueStart)
+                    << "\n";
+            }
+        }
+        pos = end;
+    }
+    if (index == 0) return "Nenhuma tentativa de correcao registrada.";
+    return out.str();
 }
 bool postOrchestrator(const std::wstring& path, const std::string& body,
                       std::string& response, std::string& error,
@@ -1536,6 +1598,38 @@ void Editor::drawAiPanel() {
                 } else {
                     aiJobStatus_ = result;
                 }
+            } else if (aiJobKind_ == 4) {
+                aiRepairId_ = readJsonString(result, "repair_id");
+                aiRepairPreview_ = result;
+                aiRepairApproved_ = false;
+                if (!aiRepairId_.empty()) {
+                    aiRepairStatus_ = "Falha encontrada. A IA preparou uma proposta; revise antes de aprovar.";
+                } else if (result.find("\"status\": \"passed\"") != std::string::npos ||
+                           result.find("\"status\":\"passed\"") != std::string::npos) {
+                    aiRepairStatus_ = "Testes aprovados. Nenhuma correção necessária.";
+                } else {
+                    aiRepairStatus_ = "Resultado dos testes recebido. Consulte os detalhes abaixo.";
+                }
+            } else if (aiJobKind_ == 6) {
+                aiRepairHistoryPreview_ = result;
+                aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
+                    ? "Nao foi possivel carregar o historico: " + result
+                    : "Historico de correcoes atualizado.";
+            } else if (aiJobKind_ == 5) {
+                aiRepairPreview_ = result;
+                if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
+                    aiRepairApproved_ = false;
+                    aiRepairStatus_ = result.substr(16);
+                } else if (result.rfind("RETEST_FAILED:", 0) == 0) {
+                    aiRepairApproved_ = true;
+                    aiRepairStatus_ = "Correção aplicada, mas não foi possível concluir o reteste: " + result.substr(14);
+                } else {
+                    const std::string repairStatus = readJsonString(result, "status");
+                    aiRepairApproved_ = true;
+                    aiRepairStatus_ = repairStatus == "validated"
+                        ? "Correção aplicada e testes aprovados!"
+                        : "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                }
             }
             if (aiJobKind_ != 3 || !aiJob_.valid()) aiJobKind_ = 0;
         }
@@ -1610,6 +1704,67 @@ void Editor::drawAiPanel() {
         }
         if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de gerar ou aprovar.");
     }
+    ImGui::Separator();
+    ImGui::Text("TESTES E CORRECOES DE CODIGO");
+    ImGui::TextWrapped("Execute os testes da engine. Se houver falha, a IA pode propor uma alteracao limitada em C/C++.");
+    ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+    if (ImGui::Button("Executar testes e analisar falhas", ImVec2(-1.0f, 0.0f))) {
+        aiRepairId_.clear();
+        aiRepairPreview_.clear();
+        aiRepairApproved_ = false;
+        aiRepairStatus_ = "Executando testes e analisando o resultado...";
+        aiJobKind_ = 4;
+        aiJob_ = std::async(std::launch::async, []() {
+            std::string response, error;
+            if (!postOrchestrator(L"/api/repairs/check", "{\"suite\":\"all\"}", response, error)) return error;
+            return response;
+        });
+    }
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(aiJob_.valid());
+    if (ImGui::Button("Atualizar historico de correcoes", ImVec2(-1.0f, 0.0f))) {
+        aiRepairHistoryPreview_.clear();
+        aiRepairStatus_ = "Carregando historico de correcoes...";
+        aiJobKind_ = 6;
+        aiJob_ = std::async(std::launch::async, []() {
+            std::string response, error;
+            if (!postOrchestrator(L"/api/repairs/history?limit=20", "", response, error, L"GET")) return error;
+            return response;
+        });
+    }
+    ImGui::EndDisabled();
+    if (!aiRepairStatus_.empty()) ImGui::TextWrapped("%s", aiRepairStatus_.c_str());
+    if (!aiRepairHistoryPreview_.empty()) {
+        ImGui::Text("Historico recente (metadados):");
+        ImGui::BeginChild("AIRepairHistory", ImVec2(0, 180), true);
+        const std::string historyText = formatRepairHistory(aiRepairHistoryPreview_);
+        ImGui::TextWrapped("%s", historyText.c_str());
+        ImGui::EndChild();
+    }
+    if (!aiRepairPreview_.empty()) {
+        ImGui::BeginChild("AIRepairPreview", ImVec2(0, 135), true);
+        ImGui::TextWrapped("%s", aiRepairPreview_.c_str());
+        ImGui::EndChild();
+    }
+    if (!aiRepairId_.empty() && !aiRepairApproved_) {
+        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "A proposta ainda NAO alterou nenhum arquivo.");
+        ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+        if (ImGui::Button("Aprovar correcao e retestar", ImVec2(-1.0f, 0.0f))) {
+            const std::string repairId = aiRepairId_;
+            aiRepairStatus_ = "Aplicando a correcao aprovada e executando os testes novamente...";
+            aiJobKind_ = 5;
+            aiJob_ = std::async(std::launch::async, [repairId]() {
+                std::string response, error;
+                const std::wstring base = L"/api/repairs/" + std::wstring(repairId.begin(), repairId.end());
+                if (!postOrchestrator(base + L"/approve", "{\"confirm\":true}", response, error)) return std::string("APPROVAL_FAILED:") + error;
+                response.clear();
+                if (!postOrchestrator(base + L"/retest", "", response, error)) return std::string("RETEST_FAILED:") + error;
+                return response;
+            });
+        }
+        ImGui::EndDisabled();
+    }
+    if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de executar ou aprovar correcoes.");
     ImGui::Separator();
     ImGui::TextWrapped("A IA apenas propoe acoes permitidas. Nada e aplicado sem aprovacao explicita.");
     ImGui::End();

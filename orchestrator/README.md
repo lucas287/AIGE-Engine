@@ -27,7 +27,7 @@ py -m venv .venv
 py -m pip install -r requirements.txt
 Copy-Item .env.example .env
 # Edit .env and set AIGE_WORKSPACE (and OPENAI_API_KEY if needed)
-py -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+py -m uvicorn app.main:app --host 127.0.0.1 --port 8765 --env-file .env
 ```
 
 The service listens only on localhost by default. Check `http://127.0.0.1:8765/health`.
@@ -41,6 +41,26 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
+## Automated test runner (first stage)
+
+The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
+
+- Run the complete CTest suite: `{"suite":"all"}`
+- Run only the physics tests: `{"suite":"physics"}`
+- The build directory defaults to `<AIGE repository>/engine/build`; override it with `AIGE_ENGINE_BUILD_DIR` if needed.
+- CTest is invoked as an argument list with `shell=False`, a 180-second timeout and captured output. The API does not accept executable names, shell commands or arbitrary test filters.
+- Configure and compile the engine before calling the endpoint. The endpoint never builds or installs dependencies.
+
+Example:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/tests/run -ContentType "application/json" -Body '{"suite":"physics"}'
+```
+
+For the complete first-stage loop, call `POST /api/tests/check` with `{"suite":"physics"}`. It runs CTest and, only when a suite fails, automatically asks the configured AI model to explain the captured output. To analyze an existing captured result separately, send `POST /api/tests/diagnose` with `{"suite":"physics","exit_code":8,"stdout":"...","stderr":"..."}`. This requires `OPENAI_API_KEY` on the orchestrator. The response contains a summary, likely causes, safe next steps and whether human review is needed. Logs are size-limited and treated as untrusted input; this endpoint never edits files or runs commands.
+
+This is the first stage of the AI test loop. The orchestrator does not build the engine or install dependencies, and it does not perform automatic retries. Guarded C/C++ repair proposals are available in the section below when tests fail; every change still requires explicit human approval.
+
 ## Editor AI panel
 
 The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0.1:8765`. It creates a task, requests a proposal, displays the returned plan, and waits for explicit approval. After approval, the editor applies the one-shot handoff when a project is open and play mode is stopped. The panel then polls the task endpoint until the editor writes a matching result receipt, and reports when the actions are applied. If the editor has not applied the plan within the polling window, use **Verificar aplicacao** to check again.
@@ -51,3 +71,26 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.
+
+
+## Human-approved AI source repairs
+
+The orchestrator can now propose narrow C/C++ source edits after a failed test run. It does not apply model output automatically.
+
+1. Run `POST /api/tests/check` and inspect the failure.
+2. Send the captured failure to `POST /api/repairs/propose` with `suite`, non-zero `exit_code`, `stdout` and `stderr`.
+3. Review the returned per-file diff. A proposal is saved as `proposed`; no source file has changed.
+4. Only after reviewing it, call `POST /api/repairs/{repair_id}/approve` with `{"confirm":true}`.
+5. The orchestrator rechecks each exact source snapshot, saves backups under `repair_backups/<repair_id>`, and applies only unique exact-text replacements.
+6. Call `POST /api/repairs/{repair_id}/retest` to rerun the same allowlisted CTest suite and record whether it passes.
+
+Repair scope is limited to existing `.cpp`, `.hpp`, `.h`, `.cc` and `.c` files under `engine` (or `AIGE_ENGINE_SOURCE_DIR`). Paths outside that root, traversal, symbolic links, new/deleted files, build scripts, dependencies and shell commands are rejected. The model receives a bounded source snapshot and bounded test logs. If the source changes after proposal, approval is rejected and a fresh proposal is required. Backups are retained for manual rollback.
+
+This is a guarded first version, not autonomous self-modification: every patch requires a human approval, and passing CTest does not replace visual/gameplay validation.
+
+The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` runs the fixed CTest suite and, only on failure, asks the configured model for a bounded patch proposal. The panel displays the returned test/proposal JSON and requires the user to click **Aprovar correcao e retestar** before the orchestrator applies the patch and reruns CTest. If tests pass, no proposal or file edit is created.
+
+
+## Repair attempt history
+
+Use `GET /api/repairs/history` to review recent AI repair attempts. The optional `limit` query parameter accepts values from 1 to 100 (default 20). The endpoint returns newest proposals first and includes only metadata: repair ID, status, test suite, short summary, timestamps, edit count, and the last test status/exit code. It deliberately omits source patches and captured test logs. Use `GET /api/repairs/{repair_id}` for the individual proposal metadata.

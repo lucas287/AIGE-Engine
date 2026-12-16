@@ -3,17 +3,22 @@ from pathlib import Path
 import json
 import os
 import re
+import shutil
+import subprocess
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .providers import ProviderError, generate_actions
+from .providers import ProviderError, diagnose_test_result, generate_actions
+from .repairs import router as repairs_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
+TEST_BUILD_DIR = Path(os.getenv("AIGE_ENGINE_BUILD_DIR", str(BASE / "engine" / "build"))).resolve()
+TEST_TIMEOUT_SECONDS = 180
 TASKS = BASE / "tasks"
 AUDIT = BASE / "audit.jsonl"
 WORKSPACE.mkdir(parents=True, exist_ok=True)
@@ -61,6 +66,17 @@ class ApprovalRequest(BaseModel):
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
+
+
+class TestRunRequest(BaseModel):
+    suite: Literal["all", "physics"] = "all"
+
+
+class TestDiagnosisRequest(BaseModel):
+    suite: Literal["all", "physics"]
+    exit_code: int = Field(ge=0, le=255)
+    stdout: str = Field(default="", max_length=20000)
+    stderr: str = Field(default="", max_length=20000)
 
 def project_path(name: str) -> Path:
     path = (WORKSPACE / name).resolve()
@@ -114,6 +130,135 @@ def project_context(project: str):
             if len(files) >= 500:
                 return {"project": project, "files": files, "truncated": True}
     return {"project": project, "files": files, "truncated": False}
+
+
+@app.post("/api/tests/run")
+def run_allowlisted_tests(request: TestRunRequest):
+    """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
+    build_dir = TEST_BUILD_DIR.resolve()
+    test_manifest = build_dir / "CTestTestfile.cmake"
+    if not build_dir.is_dir() or not test_manifest.is_file():
+        raise HTTPException(
+            status_code=409,
+            detail="AIGE test build not found. Configure and compile engine/CMakeLists.txt first.",
+        )
+
+    ctest = shutil.which("ctest")
+    if not ctest:
+        raise HTTPException(status_code=503, detail="CTest was not found on PATH.")
+
+    command = [ctest, "--test-dir", str(build_dir), "--output-on-failure"]
+    if request.suite == "physics":
+        command.extend(["-R", "^aige_physics_tests$"])
+
+    started = datetime.now(timezone.utc)
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(build_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TEST_TIMEOUT_SECONDS,
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        audit({"event": "tests_timed_out", "suite": request.suite})
+        raise HTTPException(
+            status_code=504,
+            detail={
+                "status": "timeout",
+                "suite": request.suite,
+                "timeout_seconds": TEST_TIMEOUT_SECONDS,
+                "stdout": stdout[-20000:],
+                "stderr": stderr[-20000:],
+            },
+        ) from exc
+
+    duration = (datetime.now(timezone.utc) - started).total_seconds()
+    result = {
+        "status": "passed" if completed.returncode == 0 else "failed",
+        "suite": request.suite,
+        "exit_code": completed.returncode,
+        "duration_seconds": round(duration, 3),
+        "stdout": completed.stdout[-20000:],
+        "stderr": completed.stderr[-20000:],
+    }
+    audit({
+        "event": "tests_completed",
+        "suite": request.suite,
+        "status": result["status"],
+        "exit_code": completed.returncode,
+        "duration_seconds": result["duration_seconds"],
+    })
+    return result
+
+
+@app.post("/api/tests/diagnose")
+def diagnose_test_run(request: TestDiagnosisRequest):
+    """Analyze captured test output. This endpoint never edits files or runs commands."""
+    try:
+        diagnosis = diagnose_test_result(
+            request.suite, request.exit_code, request.stdout, request.stderr
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    required = {"summary", "likely_causes", "next_steps", "needs_human_review"}
+    if (
+        not isinstance(diagnosis, dict)
+        or set(diagnosis) != required
+        or not isinstance(diagnosis["summary"], str)
+        or not isinstance(diagnosis["likely_causes"], list)
+        or not all(isinstance(item, str) for item in diagnosis["likely_causes"])
+        or not isinstance(diagnosis["next_steps"], list)
+        or not all(isinstance(item, str) for item in diagnosis["next_steps"])
+        or not isinstance(diagnosis["needs_human_review"], bool)
+    ):
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid diagnosis")
+
+    audit({
+        "event": "tests_diagnosed",
+        "suite": request.suite,
+        "exit_code": request.exit_code,
+        "needs_human_review": diagnosis["needs_human_review"],
+    })
+    return {"suite": request.suite, "exit_code": request.exit_code, "diagnosis": diagnosis}
+
+
+@app.post("/api/tests/check")
+def run_and_diagnose_tests(request: TestRunRequest):
+    """Run an allowlisted suite and automatically ask the AI to explain failures."""
+    result = run_allowlisted_tests(request)
+    if result["status"] == "passed":
+        return {"test_run": result, "diagnosis": None}
+
+    try:
+        diagnosis = diagnose_test_result(
+            result["suite"], result["exit_code"], result["stdout"], result["stderr"]
+        )
+    except ProviderError as exc:
+        diagnosis = {
+            "status": "unavailable",
+            "message": str(exc),
+            "needs_human_review": True,
+        }
+
+    audit({
+        "event": "tests_checked",
+        "suite": result["suite"],
+        "status": result["status"],
+        "diagnosis_available": diagnosis.get("status") != "unavailable",
+    })
+    return {"test_run": result, "diagnosis": diagnosis}
 
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
@@ -589,3 +734,6 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({"event": "plan_approved", "task_id": task_id, "action_count": len(editor_actions)})
     return task
+
+
+app.include_router(repairs_router)

@@ -98,6 +98,11 @@ private:
     std::string aiJobStatus_;
     int aiJobKind_{0};
     bool aiPlanApproved_{false};
+    std::string aiRepairId_;
+    std::string aiRepairPreview_;
+    std::string aiRepairStatus_;
+    bool aiRepairApproved_{false};
+    std::string aiRepairHistoryPreview_;
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};

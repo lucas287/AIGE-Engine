@@ -7,7 +7,6 @@ on:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
   pull_request:
-    branches: [main]
     paths:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
@@ -18,7 +17,7 @@ permissions:
 
 jobs:
   test-orchestrator:
-    runs-on: [self-hosted, Windows, X64, aige-runner]
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: orchestrator

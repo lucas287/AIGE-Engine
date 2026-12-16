@@ -1,0 +1,177 @@
+import json
+from fastapi.testclient import TestClient
+from app import main
+from app import repairs
+
+
+client = TestClient(main.app)
+
+
+def test_repair_proposal_is_not_applied_until_approval(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("float gravity = 9.8f;\n", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Correct gravity constant.",
+        "edits": [{
+            "path": "Physics.cpp", "old_text": "9.8f", "new_text": "9.81f",
+            "reason": "Use the expected gravity value."
+        }]
+    })
+    response = client.post("/api/repairs/propose", json={
+        "suite": "physics", "exit_code": 8, "stdout": "physics assertion failed"
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "proposed"
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+    denied = client.post(f"/api/repairs/{body['repair_id']}/approve", json={"confirm": False})
+    assert denied.status_code == 400
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+    approved = client.post(f"/api/repairs/{body['repair_id']}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "applied"
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.81f;\n"
+    backup = tmp_path / "repair_backups" / body["repair_id"] / "Physics.cpp"
+    assert backup.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+
+def test_repair_rejects_path_traversal_and_non_cpp_files(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    with pytest.raises(ValueError):
+        repairs._safe_source_file("../outside.cpp")
+    with pytest.raises(ValueError):
+        repairs._safe_source_file("CMakeLists.txt")
+
+
+def test_repair_approval_rejects_stale_source(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Test stale guard.",
+        "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "test"}]
+    })
+    proposed = client.post("/api/repairs/propose", json={
+        "suite": "physics", "exit_code": 1
+    }).json()
+    target.write_text("changed by another process", encoding="utf-8")
+    response = client.post(f"/api/repairs/{proposed['repair_id']}/approve", json={"confirm": True})
+    assert response.status_code == 409
+    assert target.read_text(encoding="utf-8") == "changed by another process"
+
+
+import pytest
+
+
+
+def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 1,
+        "stdout": "test failed", "stderr": ""
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Fix the failing assertion.",
+        "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "test fix"}]
+    })
+    response = client.post("/api/repairs/check", json={"suite": "physics"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["test_run"]["status"] == "failed"
+    assert body["proposal"]["status"] == "proposed"
+    assert target.read_text(encoding="utf-8") == "before"
+
+
+def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "passed", "suite": request.suite, "exit_code": 0,
+        "stdout": "all passed", "stderr": ""
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: pytest.fail("AI should not be called"))
+    response = client.post("/api/repairs/check", json={"suite": "all"})
+    assert response.status_code == 200, response.text
+    assert response.json()["test_run"]["status"] == "passed"
+    assert response.json()["proposal"] is None
+
+
+
+def test_repair_history_is_bounded_and_does_not_expose_patch_contents(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+    repair_id = "repair-" + "a" * 32
+    (tasks / f"{repair_id}.json").write_text(json.dumps({
+        "repair_id": repair_id,
+        "status": "validated",
+        "suite": "physics",
+        "summary": "Fixed collision response.",
+        "created_at": "2026-12-16T10:00:00+00:00",
+        "approved_at": "2026-12-16T10:01:00+00:00",
+        "retested_at": "2026-12-16T10:02:00+00:00",
+        "edits": [{"path": "Physics.cpp", "old_text": "SECRET_OLD", "new_text": "SECRET_NEW"}],
+        "last_test_result": {"status": "passed", "exit_code": 0, "stdout": "private log"}
+    }), encoding="utf-8")
+
+    response = client.get("/api/repairs/history")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 1
+    item = body["items"][0]
+    assert item["repair_id"] == repair_id
+    assert item["status"] == "validated"
+    assert item["last_test_status"] == "passed"
+    assert item["last_test_exit_code"] == 0
+    assert item["edit_count"] == 1
+    assert "edits" not in item
+    assert "SECRET_OLD" not in response.text
+    assert "private log" not in response.text
+
+    invalid = client.get("/api/repairs/history?limit=101")
+    assert invalid.status_code == 422
+
+
+
+def test_repair_history_skips_corrupt_and_non_object_records(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+
+    valid_id = "repair-" + "b" * 32
+    (tasks / f"{valid_id}.json").write_text(json.dumps({
+        "repair_id": valid_id,
+        "status": "proposed",
+        "suite": "all",
+        "summary": "Valid record",
+        "edits": []
+    }), encoding="utf-8")
+    (tasks / "repair-corrupt.json").write_text("{not-json", encoding="utf-8")
+    (tasks / "repair-array.json").write_text("[]", encoding="utf-8")
+    (tasks / "repair-null.json").write_text("null", encoding="utf-8")
+
+    response = client.get("/api/repairs/history")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 1
+    assert body["items"][0]["repair_id"] == valid_id
