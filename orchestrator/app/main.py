@@ -29,7 +29,7 @@ IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".obj", ".mtl", ".png", ".jpg", ".jpeg", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
@@ -40,6 +40,7 @@ class PlannedAction(BaseModel):
     metallic: float | None = None
     script_path: str | None = Field(default=None, max_length=240)
     asset_path: str | None = Field(default=None, max_length=240)
+    primitive: Literal["cube", "plane", "sphere"] | None = None
     script_content: str | None = Field(default=None, max_length=16384)
     fov_degrees: float | None = None
     near_plane: float | None = None
@@ -53,6 +54,45 @@ class PlannedAction(BaseModel):
     use_gravity: bool | None = None
     is_static: bool | None = None
     model_config = {"extra": "forbid"}
+
+def generate_primitive_obj(primitive: str) -> str:
+    """Return a small deterministic OBJ mesh for an allowlisted primitive."""
+    if primitive == "cube":
+        vertices = [(-0.5,-0.5,-0.5),(0.5,-0.5,-0.5),(0.5,0.5,-0.5),(-0.5,0.5,-0.5),
+                    (-0.5,-0.5,0.5),(0.5,-0.5,0.5),(0.5,0.5,0.5),(-0.5,0.5,0.5)]
+        triangles = [(1,3,2),(1,4,3),(5,6,7),(5,7,8),(1,5,8),(1,8,4),
+                     (2,3,7),(2,7,6),(1,2,6),(1,6,5),(4,8,7),(4,7,3)]
+    elif primitive == "plane":
+        vertices = [(-0.5,0.0,-0.5),(0.5,0.0,-0.5),(0.5,0.0,0.5),(-0.5,0.0,0.5)]
+        triangles = [(1,3,2),(1,4,3)]
+    elif primitive == "sphere":
+        vertices = []
+        triangles = []
+        latitude_steps, longitude_steps = 8, 12
+        for lat in range(latitude_steps + 1):
+            theta = math.pi * lat / latitude_steps
+            for lon in range(longitude_steps):
+                phi = 2.0 * math.pi * lon / longitude_steps
+                vertices.append((0.5 * math.sin(theta) * math.cos(phi),
+                                 0.5 * math.cos(theta),
+                                 0.5 * math.sin(theta) * math.sin(phi)))
+        for lat in range(latitude_steps):
+            for lon in range(longitude_steps):
+                a = lat * longitude_steps + lon + 1
+                b = lat * longitude_steps + ((lon + 1) % longitude_steps) + 1
+                c = (lat + 1) * longitude_steps + ((lon + 1) % longitude_steps) + 1
+                d = (lat + 1) * longitude_steps + lon + 1
+                if lat > 0:
+                    triangles.append((a, d, b))
+                if lat < latitude_steps - 1:
+                    triangles.append((b, d, c))
+    else:
+        raise ValueError("Unsupported primitive")
+    lines = [f"o AIGE_{primitive}"]
+    lines.extend(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vertices)
+    lines.extend(f"f {a} {b} {c}" for a, b, c in triangles)
+    return "\\n".join(lines) + "\\n"
+
 
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
