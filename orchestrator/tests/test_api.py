@@ -878,6 +878,8 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     (project / "Scripts" / "player.lua").write_text(
         "function OnUpdate(dt) entity.translate(0, 0, dt) end", encoding="utf-8"
     )
+    (project / "Assets" / "Textures").mkdir(parents=True)
+    (project / "Assets" / "Textures" / "brick.png").write_bytes(b"PNG-BINARY-DATA")
     (project / "settings.json").write_text(
         '{"api_key": "must-not-reach-provider"}', encoding="utf-8"
     )
@@ -907,6 +909,10 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     assert response.status_code == 200, response.text
     paths = [item["path"] for item in received["context"]]
     assert "Scripts/player.lua" in paths
+    assert "Assets/Textures/brick.png" in paths
+    asset_context = next(item for item in received["context"] if item["path"] == "Assets/Textures/brick.png")
+    assert "Binary asset metadata only" in asset_context["content"]
+    assert "PNG-BINARY-DATA" not in asset_context["content"]
     assert "settings.json" not in paths
     assert ".env" not in paths
     assert all("must-not-reach-provider" not in item["content"] for item in received["context"])
