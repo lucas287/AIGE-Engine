@@ -229,7 +229,7 @@ def parse_aige_scene(content: str) -> dict:
     """Read the versioned AIGE_SCENE format without executing or loading it."""
     import shlex
     result = {"format": "AIGE_SCENE", "valid": False, "version": None,
-              "entity_count": 0, "entities": [], "component_counts": {}, "errors": []}
+              "entity_count": 0, "entities": [], "entities_truncated": False, "component_counts": {}, "errors": []}
     if not isinstance(content, str) or len(content.encode("utf-8")) > INSPECT_MAX_FILE_BYTES:
         result["errors"] = ["scene_content_unavailable_or_too_large"]
         return result
@@ -319,12 +319,13 @@ def parse_aige_scene(content: str) -> dict:
             if cursor != len(tokens): raise ValueError("unexpected_entity_record_data")
             for component in entity["components"]:
                 totals[component] = totals.get(component, 0) + 1
-            entities.append(entity)
+            if len(entities) < 100:
+                entities.append(entity)
         if version >= 2 and seen_ids and max(seen_ids) >= next_id:
             raise ValueError("next_entity_id_not_after_existing_ids")
         result.update({"valid": True, "version": version, "next_entity_id": next_id,
                        "entity_count": count, "entities": entities,
-                       "component_counts": totals, "errors": []})
+                       "entities_truncated": count > len(entities), "component_counts": totals, "errors": []})
     except (ValueError, TypeError, IndexError) as error:
         result["errors"] = [str(error)[:120]]
     return result
@@ -340,7 +341,7 @@ def add_structured_scene_summaries(files: list[dict]) -> list[dict]:
             else:
                 item["scene_summary"] = {
                     "format": "AIGE_SCENE", "valid": False, "entity_count": 0,
-                    "entities": [], "component_counts": {},
+                    "entities": [], "entities_truncated": False, "component_counts": {},
                     "errors": [item.get("content_omitted", "scene_content_unavailable")],
                 }
     return files
