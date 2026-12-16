@@ -77,6 +77,11 @@ class TestRunRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
 
 
+class ProjectCheckRequest(BaseModel):
+    suite: Literal["all", "physics"] = "all"
+    question: str = Field(default="Analise o projeto e verifique os testes automatizados da engine.", min_length=1, max_length=2000)
+
+
 class TestDiagnosisRequest(BaseModel):
     suite: Literal["all", "physics"]
     exit_code: int = Field(ge=0, le=255)
@@ -686,6 +691,52 @@ def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
         "ai_diagnosis": diagnosis,
         "inspected_file_count": inspected["file_count"],
         "inspection_truncated": inspected["truncated"],
+    }
+
+
+@app.post("/api/projects/{project}/check")
+def check_project_and_engine(project: str, request: ProjectCheckRequest):
+    """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
+    # Reuse the validated project diagnosis path; it never executes project code.
+    project_result = diagnose_project_with_ai(
+        project, ProjectDiagnosisRequest(question=request.question)
+    )
+
+    # Only the preconfigured CTest suite can run. The project itself is never launched.
+    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    test_diagnosis = None
+    if test_result["status"] != "passed":
+        try:
+            test_diagnosis = diagnose_test_result(
+                test_result["suite"], test_result["exit_code"],
+                test_result["stdout"], test_result["stderr"]
+            )
+        except ProviderError as exc:
+            test_diagnosis = {
+                "status": "unavailable",
+                "message": str(exc),
+                "needs_human_review": True,
+            }
+
+    audit({
+        "event": "project_checked",
+        "project": project,
+        "suite": request.suite,
+        "test_status": test_result["status"],
+        "test_exit_code": test_result["exit_code"],
+        "ai_test_diagnosis_available": test_diagnosis is not None
+            and test_diagnosis.get("status") != "unavailable",
+    })
+    return {
+        "project": project,
+        "project_diagnosis": project_result,
+        "test_run": test_result,
+        "test_diagnosis": test_diagnosis,
+        "repair_created": False,
+        "next_step": (
+            "Review the diagnosis. If tests failed, use the guarded repair proposal flow; "
+            "no source changes were made."
+        ) if test_result["status"] != "passed" else "Project analysis and automated tests completed; no source changes were made.",
     }
 
 
