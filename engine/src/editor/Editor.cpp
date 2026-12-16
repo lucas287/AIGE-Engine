@@ -1735,7 +1735,7 @@ void Editor::drawAiPanel() {
             std::string response, error;
             const std::wstring endpoint = L"/api/projects/" +
                 std::wstring(project.begin(), project.end()) + L"/check";
-            const std::string body = "{\\\"suite\\\":\\\"all\\\",\\\"question\\\":\\\"Analise o projeto e verifique os testes automatizados da engine.\\\"}";
+            const std::string body = "{\"suite\":\"all\",\"question\":\"Analise o projeto e verifique os testes automatizados da engine.\"}";
             if (!postOrchestrator(endpoint, body, response, error)) return error;
             return response;
         });
