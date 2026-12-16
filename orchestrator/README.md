@@ -59,7 +59,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/tests/run -Content
 
 For the complete first-stage loop, call `POST /api/tests/check` with `{"suite":"physics"}`. It runs CTest and, only when a suite fails, automatically asks the configured AI model to explain the captured output. To analyze an existing captured result separately, send `POST /api/tests/diagnose` with `{"suite":"physics","exit_code":8,"stdout":"...","stderr":"..."}`. This requires `OPENAI_API_KEY` on the orchestrator. The response contains a summary, likely causes, safe next steps and whether human review is needed. Logs are size-limited and treated as untrusted input; this endpoint never edits files or runs commands.
 
-This is the first piece of the AI test loop. Automatic build orchestration, automatic retries and code repair are not implemented yet.
+This is the first stage of the AI test loop. The orchestrator does not build the engine or install dependencies, and it does not perform automatic retries. Guarded C/C++ repair proposals are available in the section below when tests fail; every change still requires explicit human approval.
 
 ## Editor AI panel
 
