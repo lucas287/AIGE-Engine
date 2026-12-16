@@ -61,6 +61,9 @@ Invoke-RestMethod -Uri http://127.0.0.1:8765/api/projects/MeuJogo/inspect
 ```
 
 
+
+Scene-aware project relationships extend the file graph with explicit edges from each valid `.aige` scene to referenced mesh assets, material textures, and Lua scripts (`scene_mesh`, `scene_texture`, and `scene_script`). Edges include the owning entity ID and name. References are resolved only against files already present in the bounded inspection manifest; absolute paths and traversal segments are ignored. Missing or ambiguous assets do not create edges. This graph is included in the planner context so the AI can trace which scene entity depends on which project resource.
+
 ### Structured AIGE scene understanding
 
 For native `.aige` files, the inspector also parses the versioned `AIGE_SCENE` serialization (versions 1–9) without loading the scene in the engine or executing project code. It reports entity IDs/names, transforms, mesh references, material values/textures, physics body/collider settings, Lua script references and enabled state, camera settings, and directional-light settings. Per-scene entity details are capped at 100 entries; total entity/component counts are retained, and `entities_truncated` indicates when the detail list was capped. Invalid or unsupported records are reported as parse errors rather than partially treated as valid scenes.
