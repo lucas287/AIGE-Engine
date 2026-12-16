@@ -899,7 +899,7 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     task = client.post("/api/tasks", json={
         "project": "demo", "instruction": "Create a player entity"
     })
-    assert task.status_code == 200
+    assert task.status_code == 202
     task_id = task.json()["task_id"]
 
     response = client.post(
