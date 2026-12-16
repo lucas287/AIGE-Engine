@@ -15,7 +15,7 @@ ACTION_SCHEMA = {
    "scale":{"type":["array","null"],"items":{"type":"number"}},
    "base_color":{"type":["array","null"],"items":{"type":"number"}},
    "roughness":{"type":["number","null"]},"metallic":{"type":["number","null"]},
-   "script_path":{"type":["string","null"]},"asset_path":{"type":["string","null"]},"script_content":{"type":["string","null"]},"primitive":{"type":["string","null"],"enum":["cube","plane","sphere",null]},
+   "script_path":{"type":["string","null"]},"asset_path":{"type":["string","null"]},"script_content":{"type":["string","null"]},"primitive":{"type":["string","null"],"enum":["cube","plane","sphere",None]},
    "fov_degrees":{"type":["number","null"]},"near_plane":{"type":["number","null"]},
    "far_plane":{"type":["number","null"]},"primary":{"type":["boolean","null"]},
    "light_color":{"type":["array","null"],"items":{"type":"number"}},
