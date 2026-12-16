@@ -621,6 +621,66 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                         "recommendation": f"Check that the {label.lower()} file exists inside the project and that its relative path is correct.",
                     })
 
+            physics = entity.get("physics")
+            if isinstance(physics, dict):
+                extents = physics.get("half_extents", [])
+                if isinstance(extents, list) and len(extents) == 3 and any(
+                    not isinstance(value, (int, float)) or value <= 0 for value in extents
+                ):
+                    findings.append({
+                        "severity": "error", "code": "invalid_physics_half_extents",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' has a physics collider with a non-positive half extent.",
+                        "recommendation": "Set all three collider half extents to positive values that match the object dimensions.",
+                    })
+                mass = physics.get("mass")
+                if not physics.get("static") and isinstance(mass, (int, float)) and mass <= 0:
+                    findings.append({
+                        "severity": "error", "code": "invalid_dynamic_body_mass",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Dynamic entity '{entity_name}' has a non-positive mass.",
+                        "recommendation": "Give dynamic bodies a positive mass; use a static body for immovable geometry.",
+                    })
+                restitution = physics.get("restitution")
+                if isinstance(restitution, (int, float)) and not 0 <= restitution <= 1:
+                    findings.append({
+                        "severity": "warning", "code": "physics_restitution_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Entity '{entity_name}' has restitution outside the supported 0 to 1 range.",
+                        "recommendation": "Clamp restitution to a value between 0 (no bounce) and 1 (fully elastic).",
+                    })
+                velocity = physics.get("velocity", [])
+                if physics.get("static") and isinstance(velocity, list) and any(
+                    isinstance(value, (int, float)) and abs(value) > 1e-6 for value in velocity
+                ):
+                    findings.append({
+                        "severity": "warning", "code": "static_body_has_velocity",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Static entity '{entity_name}' stores a non-zero velocity.",
+                        "recommendation": "Clear the velocity or make the body dynamic if it should move.",
+                    })
+
+            camera = entity.get("camera")
+            if isinstance(camera, dict):
+                fov = camera.get("vertical_fov_degrees")
+                near = camera.get("near_plane")
+                far = camera.get("far_plane")
+                if isinstance(fov, (int, float)) and not 1 <= fov <= 179:
+                    findings.append({
+                        "severity": "error", "code": "camera_fov_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has a field of view outside 1 to 179 degrees.",
+                        "recommendation": "Set the vertical field of view to a value between 1 and 179 degrees.",
+                    })
+                if (isinstance(near, (int, float)) and isinstance(far, (int, float))
+                        and (near < 0.001 or far <= near)):
+                    findings.append({
+                        "severity": "error", "code": "invalid_camera_clip_planes",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has invalid near/far clipping planes.",
+                        "recommendation": "Use near >= 0.001 and far greater than near.",
+                    })
+
             material = entity.get("material")
             texture = material.get("texture") if isinstance(material, dict) else None
             if isinstance(texture, str) and texture and (path, entity_id, "scene_texture") not in linked:
