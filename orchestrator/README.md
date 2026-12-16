@@ -146,3 +146,5 @@ Use `POST /api/projects/{project}/check` with an optional body such as `{"suite"
 The endpoint does **not** launch the game or execute project Lua/scripts. It does not create a repair proposal or change source files. To request a source repair, use the separate guarded repair flow, review its diff, and explicitly approve it before any edit is applied.
 
 The ImGui **Criar com IA** panel exposes this endpoint through **Analisar projeto + testar engine**. The result is displayed in the editor; the button is disabled while the game is running or another AI job is active.
+
+When the combined check reports failed tests, the editor offers **Preparar proposta de correcao com IA**. This calls the existing guarded repair-preview flow, which reruns the allowlisted tests and may return a bounded source diff for review. The preview does not modify files; the separate **Aprovar correcao e retestar** action is still required to apply it.
