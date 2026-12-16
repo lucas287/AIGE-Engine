@@ -1411,6 +1411,41 @@ def test_project_diagnostics_flags_invalid_physics_and_camera_settings():
     assert by_code["invalid_physics_half_extents"]["repair_preview"]["suggested"] is None
 
 
+def test_project_diagnostics_flags_engine_invalid_ramps_camera_far_and_lights():
+    files = [{
+        "path": "Scenes/invalid.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [
+                {
+                    "id": 11, "name": "Moving Ramp",
+                    "physics": {"is_ramp": True, "static": False, "mass": 1.0,
+                                "half_extents": [1.0, 1.0, 1.0],
+                                "restitution": 0.0, "velocity": [0.0, 0.0, 0.0]},
+                },
+                {
+                    "id": 12, "name": "Far Camera",
+                    "camera": {"vertical_fov_degrees": 60.0,
+                               "near_plane": 0.1, "far_plane": 2000000.0},
+                },
+                {
+                    "id": 13, "name": "Bright Light",
+                    "directional_light": {"color": [1.2, 0.5, 0.5], "intensity": 120.0},
+                },
+            ],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    by_code = {finding["code"]: finding for finding in result["findings"]}
+    assert by_code["physics_ramp_must_be_static"]["entity_id"] == 11
+    assert by_code["camera_far_plane_too_large"]["entity_id"] == 12
+    assert by_code["camera_far_plane_too_large"]["repair_preview"]["suggested"] == 1000000.0
+    assert by_code["directional_light_values_out_of_range"]["entity_id"] == 13
+    assert by_code["directional_light_values_out_of_range"]["severity"] == "error"
+
+
 def test_project_diagnostics_flags_velocity_on_static_body():
     files = [{
         "path": "Scenes/level.aige",
