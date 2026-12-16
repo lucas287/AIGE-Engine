@@ -1,0 +1,75 @@
+from fastapi.testclient import TestClient
+from app import main
+from app import repairs
+
+
+client = TestClient(main.app)
+
+
+def test_repair_proposal_is_not_applied_until_approval(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("float gravity = 9.8f;\n", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Correct gravity constant.",
+        "edits": [{
+            "path": "Physics.cpp", "old_text": "9.8f", "new_text": "9.81f",
+            "reason": "Use the expected gravity value."
+        }]
+    })
+    response = client.post("/api/repairs/propose", json={
+        "suite": "physics", "exit_code": 8, "stdout": "physics assertion failed"
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "proposed"
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+    denied = client.post(f"/api/repairs/{body['repair_id']}/approve", json={"confirm": False})
+    assert denied.status_code == 400
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+    approved = client.post(f"/api/repairs/{body['repair_id']}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "applied"
+    assert target.read_text(encoding="utf-8") == "float gravity = 9.81f;\n"
+    backup = tmp_path / "repair_backups" / body["repair_id"] / "Physics.cpp"
+    assert backup.read_text(encoding="utf-8") == "float gravity = 9.8f;\n"
+
+
+def test_repair_rejects_path_traversal_and_non_cpp_files(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    with pytest.raises(ValueError):
+        repairs._safe_source_file("../outside.cpp")
+    with pytest.raises(ValueError):
+        repairs._safe_source_file("CMakeLists.txt")
+
+
+def test_repair_approval_rejects_stale_source(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Test stale guard.",
+        "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "test"}]
+    })
+    proposed = client.post("/api/repairs/propose", json={
+        "suite": "physics", "exit_code": 1
+    }).json()
+    target.write_text("changed by another process", encoding="utf-8")
+    response = client.post(f"/api/repairs/{proposed['repair_id']}/approve", json={"confirm": True})
+    assert response.status_code == 409
+    assert target.read_text(encoding="utf-8") == "changed by another process"
+
+
+import pytest
