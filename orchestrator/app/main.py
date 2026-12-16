@@ -132,6 +132,126 @@ def project_context(project: str):
     return {"project": project, "files": files, "truncated": False}
 
 
+INSPECT_TEXT_SUFFIXES = {
+    ".aige", ".scene", ".lua", ".obj", ".mtl", ".cpp", ".cc", ".c",
+    ".hpp", ".h", ".json", ".md", ".txt", ".toml", ".ini", ".yaml",
+    ".yml", ".xml", ".glsl", ".vert", ".frag"
+}
+INSPECT_ASSET_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".obj", ".mtl",
+    ".fbx", ".gltf", ".glb", ".wav", ".ogg", ".mp3", ".ttf", ".otf"
+}
+INSPECT_IGNORED_DIRS = IGNORED_DIRS | {
+    ".git", ".idea", ".vscode", "dist", "out", "target", "deps",
+    "external", "third_party", "repair_backups"
+}
+INSPECT_SECRET_NAMES = {
+    ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
+    "credentials.json", "secrets.json"
+}
+INSPECT_MAX_FILES = 150
+INSPECT_MAX_FILE_BYTES = 12000
+INSPECT_MAX_TOTAL_BYTES = 80000
+
+
+def inspect_project_files(root: Path) -> dict:
+    """Build a bounded, read-only project manifest and include safe text source."""
+    files = []
+    counts = {}
+    total_text_bytes = 0
+    truncated = False
+    scanned = 0
+
+    for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        safe_dirs = []
+        for directory in sorted(dirs):
+            candidate_dir = current_path / directory
+            if directory in INSPECT_IGNORED_DIRS or candidate_dir.is_symlink():
+                continue
+            try:
+                resolved_dir = candidate_dir.resolve(strict=True)
+                if resolved_dir == root or root in resolved_dir.parents:
+                    safe_dirs.append(directory)
+            except (OSError, ValueError):
+                continue
+        dirs[:] = safe_dirs
+
+        for name in sorted(names):
+            candidate = current_path / name
+            if candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES:
+                continue
+            suffix = candidate.suffix.lower()
+            if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES:
+                continue
+            try:
+                resolved = candidate.resolve(strict=True)
+                if root not in resolved.parents or not resolved.is_file():
+                    continue
+                size = resolved.stat().st_size
+                relative = resolved.relative_to(root).as_posix()
+            except (OSError, ValueError):
+                continue
+
+            scanned += 1
+            category = (
+                "script" if suffix == ".lua" else
+                "source" if suffix in {".cpp", ".cc", ".c", ".hpp", ".h"} else
+                "scene" if suffix in {".scene", ".aige"} else
+                "asset" if suffix in INSPECT_ASSET_SUFFIXES else
+                "documentation" if suffix in {".md", ".txt"} else
+                "configuration"
+            )
+            counts[category] = counts.get(category, 0) + 1
+            item = {"path": relative, "size": size, "category": category}
+            if suffix in INSPECT_TEXT_SUFFIXES:
+                if size <= INSPECT_MAX_FILE_BYTES and total_text_bytes + size <= INSPECT_MAX_TOTAL_BYTES:
+                    try:
+                        content = resolved.read_text(encoding="utf-8")
+                    except (OSError, UnicodeError):
+                        content = None
+                    if content is not None:
+                        item["content"] = content
+                        total_text_bytes += size
+                    else:
+                        item["content_omitted"] = "not_utf8_text"
+                        truncated = True
+                else:
+                    item["content_omitted"] = "size_limit"
+                    truncated = True
+            files.append(item)
+            if len(files) >= INSPECT_MAX_FILES:
+                truncated = True
+                break
+        if len(files) >= INSPECT_MAX_FILES:
+            break
+
+    return {
+        "file_count": len(files),
+        "text_bytes_included": total_text_bytes,
+        "counts_by_category": counts,
+        "files": files,
+        "truncated": truncated,
+    }
+
+
+@app.get("/api/projects/{project}/inspect")
+def inspect_project(project: str):
+    """Return a bounded, read-only manifest and source snapshot for AI project understanding."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    result = inspect_project_files(root)
+    audit({
+        "event": "project_inspected",
+        "project": project,
+        "file_count": result["file_count"],
+        "text_bytes_included": result["text_bytes_included"],
+        "truncated": result["truncated"],
+    })
+    return {"project": project, **result}
+
+
 @app.post("/api/tests/run")
 def run_allowlisted_tests(request: TestRunRequest):
     """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
