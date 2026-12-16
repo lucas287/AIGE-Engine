@@ -60,6 +60,13 @@ Example:
 Invoke-RestMethod -Uri http://127.0.0.1:8765/api/projects/MeuJogo/inspect
 ```
 
+
+### Structured AIGE scene understanding
+
+For native `.aige` files, the inspector also parses the versioned `AIGE_SCENE` serialization (versions 1–9) without loading the scene in the engine or executing project code. It reports entity IDs/names, transforms, mesh references, material values/textures, physics body/collider settings, Lua script references and enabled state, camera settings, and directional-light settings. Per-scene entity details are capped at 100 entries; total entity/component counts are retained, and `entities_truncated` indicates when the detail list was capped. Invalid or unsupported records are reported as parse errors rather than partially treated as valid scenes.
+
+The `generate-plan` provider context receives these summaries as `__aige_scene_structure__.json`, alongside the source snapshot and file relationship graph. This helps the planner reason about existing entities and components before proposing changes. Scene names, paths, script text and all parsed project data remain untrusted input; this feature is read-only and does not modify the scene.
+
 ## Automated test runner (first stage)
 
 The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
