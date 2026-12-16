@@ -1536,6 +1536,28 @@ void Editor::drawAiPanel() {
                 } else {
                     aiJobStatus_ = result;
                 }
+            } else if (aiJobKind_ == 4) {
+                aiRepairId_ = readJsonString(result, "repair_id");
+                aiRepairPreview_ = result;
+                aiRepairApproved_ = false;
+                if (!aiRepairId_.empty()) {
+                    aiRepairStatus_ = "Falha encontrada. A IA preparou uma proposta; revise antes de aprovar.";
+                } else if (result.find("\\"status\\": \\"passed\\"") != std::string::npos ||
+                           result.find("\\"status\\":\\"passed\\"") != std::string::npos) {
+                    aiRepairStatus_ = "Testes aprovados. Nenhuma correção necessária.";
+                } else {
+                    aiRepairStatus_ = "Resultado dos testes recebido. Consulte os detalhes abaixo.";
+                }
+            } else if (aiJobKind_ == 5) {
+                aiRepairPreview_ = result;
+                const std::string repairStatus = readJsonString(result, "status");
+                if (repairStatus == "validated") {
+                    aiRepairApproved_ = true;
+                    aiRepairStatus_ = "Correção aplicada e testes aprovados!";
+                } else {
+                    aiRepairApproved_ = true;
+                    aiRepairStatus_ = "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                }
             }
             if (aiJobKind_ != 3 || !aiJob_.valid()) aiJobKind_ = 0;
         }
@@ -1610,6 +1632,48 @@ void Editor::drawAiPanel() {
         }
         if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de gerar ou aprovar.");
     }
+    ImGui::Separator();
+    ImGui::Text("TESTES E CORRECOES DE CODIGO");
+    ImGui::TextWrapped("Execute os testes da engine. Se houver falha, a IA pode propor uma alteracao limitada em C/C++.");
+    ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+    if (ImGui::Button("Executar testes e analisar falhas", ImVec2(-1.0f, 0.0f))) {
+        aiRepairId_.clear();
+        aiRepairPreview_.clear();
+        aiRepairApproved_ = false;
+        aiRepairStatus_ = "Executando testes e analisando o resultado...";
+        aiJobKind_ = 4;
+        aiJob_ = std::async(std::launch::async, []() {
+            std::string response, error;
+            if (!postOrchestrator(L"/api/repairs/check", "{\\"suite\\":\\"all\\"}", response, error)) return error;
+            return response;
+        });
+    }
+    ImGui::EndDisabled();
+    if (!aiRepairStatus_.empty()) ImGui::TextWrapped("%s", aiRepairStatus_.c_str());
+    if (!aiRepairPreview_.empty()) {
+        ImGui::BeginChild("AIRepairPreview", ImVec2(0, 135), true);
+        ImGui::TextWrapped("%s", aiRepairPreview_.c_str());
+        ImGui::EndChild();
+    }
+    if (!aiRepairId_.empty() && !aiRepairApproved_) {
+        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "A proposta ainda NAO alterou nenhum arquivo.");
+        ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+        if (ImGui::Button("Aprovar correcao e retestar", ImVec2(-1.0f, 0.0f))) {
+            const std::string repairId = aiRepairId_;
+            aiRepairStatus_ = "Aplicando a correcao aprovada e executando os testes novamente...";
+            aiJobKind_ = 5;
+            aiJob_ = std::async(std::launch::async, [repairId]() {
+                std::string response, error;
+                const std::wstring base = L"/api/repairs/" + std::wstring(repairId.begin(), repairId.end());
+                if (!postOrchestrator(base + L"/approve", "{\\"confirm\\":true}", response, error)) return error;
+                response.clear();
+                if (!postOrchestrator(base + L"/retest", "", response, error)) return error;
+                return response;
+            });
+        }
+        ImGui::EndDisabled();
+    }
+    if (playModeEnabled_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "Pare o jogo antes de executar ou aprovar correcoes.");
     ImGui::Separator();
     ImGui::TextWrapped("A IA apenas propoe acoes permitidas. Nada e aplicado sem aprovacao explicita.");
     ImGui::End();
