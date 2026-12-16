@@ -87,3 +87,5 @@ The orchestrator can now propose narrow C/C++ source edits after a failed test r
 Repair scope is limited to existing `.cpp`, `.hpp`, `.h`, `.cc` and `.c` files under `engine` (or `AIGE_ENGINE_SOURCE_DIR`). Paths outside that root, traversal, symbolic links, new/deleted files, build scripts, dependencies and shell commands are rejected. The model receives a bounded source snapshot and bounded test logs. If the source changes after proposal, approval is rejected and a fresh proposal is required. Backups are retained for manual rollback.
 
 This is a guarded first version, not autonomous self-modification: every patch requires a human approval, and passing CTest does not replace visual/gameplay validation.
+
+The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` runs the fixed CTest suite and, only on failure, asks the configured model for a bounded patch proposal. The panel displays the returned test/proposal JSON and requires the user to click **Aprovar correcao e retestar** before the orchestrator applies the patch and reruns CTest. If tests pass, no proposal or file edit is created.
