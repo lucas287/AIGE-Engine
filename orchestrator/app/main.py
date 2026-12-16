@@ -152,7 +152,9 @@ INSPECT_SECRET_NAMES = {
 INSPECT_MAX_FILES = 150
 INSPECT_MAX_FILE_BYTES = 12000
 INSPECT_MAX_TOTAL_BYTES = 80000
-INSPECT_SENSITIVE_ASSIGNMENT = re.compile(\n    r"(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password)\\s*[\\\"']?\\s*[:=]"\n)\n
+INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
+    r"""(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*["']?\s*[:=]"""
+)
 
 def inspect_project_files(root: Path) -> dict:
     """Build a bounded, read-only project manifest and include safe text source."""
