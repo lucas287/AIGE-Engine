@@ -1409,6 +1409,22 @@ def test_scene_repair_proposal_is_snapshot_bound_and_preview_only(tmp_path, monk
     assert fetched.json()["snapshot_sha256"] == proposal["snapshot_sha256"]
 
 
+def test_scene_repair_proposal_rejects_symlink(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    outside = tmp_path / "outside.aige"
+    outside.write_text("not a scene", encoding="utf-8")
+    (project / "Scenes" / "linked.aige").symlink_to(outside)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    response = client.post("/api/projects/demo/scene-repairs/propose", json={
+        "scene_path": "Scenes/linked.aige",
+        "finding_code": "invalid_dynamic_body_mass",
+        "entity_id": 1,
+    })
+    assert response.status_code == 422
+
+
 def test_scene_repair_proposal_rejects_traversal(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
