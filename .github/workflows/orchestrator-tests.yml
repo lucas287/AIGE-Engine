@@ -7,7 +7,6 @@ on:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
   pull_request:
-    branches: [main]
     paths:
       - "orchestrator/**"
       - ".github/workflows/orchestrator-tests.yml"
