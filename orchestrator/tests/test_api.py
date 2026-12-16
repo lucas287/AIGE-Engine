@@ -1360,3 +1360,66 @@ def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_pa
     assert all(path.read_text(encoding="utf-8").startswith("o AIGE_") for path in generated)
     assert sum(line.startswith("SET_TRANSFORM") for line in lines) == 3
     assert sum(line.startswith("SET_MATERIAL") for line in lines) == 3
+
+
+
+def test_project_diagnostics_flags_invalid_physics_and_camera_settings():
+    files = [{
+        "path": "Scenes/level.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {"Camera": 1},
+            "entities": [{
+                "id": 7,
+                "name": "Player",
+                "physics": {
+                    "half_extents": [0.5, 0.0, 0.5],
+                    "mass": 0.0,
+                    "restitution": 1.5,
+                    "velocity": [0.0, 0.0, 0.0],
+                    "static": False,
+                },
+                "camera": {
+                    "vertical_fov_degrees": 190.0,
+                    "near_plane": 0.1,
+                    "far_plane": 0.05,
+                },
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    codes = {finding["code"] for finding in result["findings"]}
+    assert {
+        "invalid_physics_half_extents",
+        "invalid_dynamic_body_mass",
+        "physics_restitution_out_of_range",
+        "camera_fov_out_of_range",
+        "invalid_camera_clip_planes",
+    }.issubset(codes)
+    assert all(finding["entity_id"] == 7 for finding in result["findings"])
+
+
+def test_project_diagnostics_flags_velocity_on_static_body():
+    files = [{
+        "path": "Scenes/level.aige",
+        "category": "scene",
+        "scene_summary": {
+            "valid": True,
+            "component_counts": {},
+            "entities": [{
+                "id": 3,
+                "name": "Floor",
+                "physics": {
+                    "half_extents": [5.0, 0.5, 5.0],
+                    "mass": 1.0,
+                    "restitution": 0.0,
+                    "velocity": [0.0, 2.0, 0.0],
+                    "static": True,
+                },
+            }],
+        },
+    }]
+    result = main.diagnose_project_structure(files, {"edges": []})
+    assert any(finding["code"] == "static_body_has_velocity"
+               for finding in result["findings"])
