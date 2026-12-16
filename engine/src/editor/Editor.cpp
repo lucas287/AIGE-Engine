@@ -1548,6 +1548,11 @@ void Editor::drawAiPanel() {
                 } else {
                     aiRepairStatus_ = "Resultado dos testes recebido. Consulte os detalhes abaixo.";
                 }
+            } else if (aiJobKind_ == 6) {
+                aiRepairHistoryPreview_ = result;
+                aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
+                    ? "Nao foi possivel carregar o historico: " + result
+                    : "Historico de correcoes atualizado.";
             } else if (aiJobKind_ == 5) {
                 aiRepairPreview_ = result;
                 if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
@@ -1654,7 +1659,25 @@ void Editor::drawAiPanel() {
         });
     }
     ImGui::EndDisabled();
+    ImGui::BeginDisabled(aiJob_.valid());
+    if (ImGui::Button("Atualizar historico de correcoes", ImVec2(-1.0f, 0.0f))) {
+        aiRepairHistoryPreview_.clear();
+        aiRepairStatus_ = "Carregando historico de correcoes...";
+        aiJobKind_ = 6;
+        aiJob_ = std::async(std::launch::async, []() {
+            std::string response, error;
+            if (!postOrchestrator(L"/api/repairs/history?limit=20", "", response, error, L"GET")) return error;
+            return response;
+        });
+    }
+    ImGui::EndDisabled();
     if (!aiRepairStatus_.empty()) ImGui::TextWrapped("%s", aiRepairStatus_.c_str());
+    if (!aiRepairHistoryPreview_.empty()) {
+        ImGui::Text("Historico recente (metadados):");
+        ImGui::BeginChild("AIRepairHistory", ImVec2(0, 110), true);
+        ImGui::TextWrapped("%s", aiRepairHistoryPreview_.c_str());
+        ImGui::EndChild();
+    }
     if (!aiRepairPreview_.empty()) {
         ImGui::BeginChild("AIRepairPreview", ImVec2(0, 135), true);
         ImGui::TextWrapped("%s", aiRepairPreview_.c_str());
