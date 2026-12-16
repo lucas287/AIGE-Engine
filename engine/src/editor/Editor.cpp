@@ -50,8 +50,8 @@ std::string readJsonString(const std::string& json, const std::string& key) {
     const std::string marker = "\"" + key + "\":";
     size_t p = json.find(marker);
     if (p == std::string::npos) return {};
-    p = json.find('"', p + marker.size());
-    if (p == std::string::npos) return {};
+    p = json.find_first_not_of(" \\t\\r\\n", p + marker.size());
+    if (p == std::string::npos || json[p] != '"') return {};
     std::string out;
     bool escaped = false;
     for (++p; p < json.size(); ++p) {
