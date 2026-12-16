@@ -149,3 +149,29 @@ def test_repair_history_is_bounded_and_does_not_expose_patch_contents(tmp_path, 
 
     invalid = client.get("/api/repairs/history?limit=101")
     assert invalid.status_code == 422
+
+
+
+def test_repair_history_skips_corrupt_and_non_object_records(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+
+    valid_id = "repair-" + "b" * 32
+    (tasks / f"{valid_id}.json").write_text(json.dumps({
+        "repair_id": valid_id,
+        "status": "proposed",
+        "suite": "all",
+        "summary": "Valid record",
+        "edits": []
+    }), encoding="utf-8")
+    (tasks / "repair-corrupt.json").write_text("{not-json", encoding="utf-8")
+    (tasks / "repair-array.json").write_text("[]", encoding="utf-8")
+    (tasks / "repair-null.json").write_text("null", encoding="utf-8")
+
+    response = client.get("/api/repairs/history")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 1
+    assert body["items"][0]["repair_id"] == valid_id
