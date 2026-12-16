@@ -161,6 +161,68 @@ INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
     r"""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|authorization|password)\s*["']?\s*[:=]"""
 )
 
+def build_project_relationships(files: list[dict]) -> dict:
+    """Infer bounded, explicit file-to-file references from inspected project text."""
+    known = {
+        item["path"].replace("\\", "/").casefold(): item
+        for item in files
+        if isinstance(item.get("path"), str)
+    }
+    paths = list(known)
+    edges = []
+    seen = set()
+    patterns = (
+        ("cpp_include", re.compile(r'^\\s*#\\s*include\\s*["<]([^">]+)[">]', re.MULTILINE)),
+        ("lua_module", re.compile(r'''\\b(?:require|dofile|loadfile)\\s*\\(\\s*["']([^"']+)["']\\s*\\)''')),
+        ("project_path", re.compile(r'''["']((?:Assets|Scenes|Scripts)/[^"'\\s]+)["']''', re.IGNORECASE)),
+    )
+
+    def resolve(reference: str, kind: str):
+        normalized = reference.replace("\\", "/").removeprefix("./").casefold()
+        candidates = [normalized]
+        if kind == "lua_module":
+            module = normalized.replace(".", "/") if "/" not in normalized else normalized
+            candidates = [module if module.endswith(".lua") else module + ".lua",
+                          module + "/init.lua"]
+        for candidate in candidates:
+            if candidate in known:
+                return known[candidate]["path"]
+            matches = [path for path in paths if path.endswith("/" + candidate)]
+            if len(matches) == 1:
+                return known[matches[0]]["path"]
+        return None
+
+    for source in files:
+        source_path = source.get("path")
+        content = source.get("content")
+        if not isinstance(source_path, str) or not isinstance(content, str):
+            continue
+        for kind, pattern in patterns:
+            for match in pattern.finditer(content):
+                target = resolve(match.group(1), kind)
+                if not target or target == source_path:
+                    continue
+                edge = (source_path, target, kind)
+                if edge in seen:
+                    continue
+                seen.add(edge)
+                edges.append({"from": source_path, "to": target, "type": kind})
+                if len(edges) >= 500:
+                    return {"node_count": len(known), "edge_count": len(edges),
+                            "edges": edges, "truncated": True}
+    nodes = [
+        {"path": item["path"], "category": item.get("category", "unknown")}
+        for item in files if isinstance(item.get("path"), str)
+    ]
+    return {
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+        "nodes": nodes,
+        "edges": edges,
+        "truncated": False,
+    }
+
+
 def inspect_project_files(root: Path) -> dict:
     """Build a bounded, read-only project manifest and include safe text source."""
     files = []
@@ -268,6 +330,7 @@ def inspect_project(project: str):
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     result = inspect_project_files(root)
+    result["relationships"] = build_project_relationships(result["files"])
     audit({
         "event": "project_inspected",
         "project": project,
@@ -572,6 +635,13 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             continue
         context.append({"path": item["path"], "content": content})
         total_bytes += encoded_size
+    relationships = build_project_relationships(inspected["files"])
+    relationship_context = {
+        "path": "__aige_project_relationships__.json",
+        "content": json.dumps(relationships, ensure_ascii=False),
+    }
+    if len(context) < 30 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= 65536:
+        context.append(relationship_context)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
