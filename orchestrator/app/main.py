@@ -91,7 +91,7 @@ def generate_primitive_obj(primitive: str) -> str:
     lines = [f"o AIGE_{primitive}"]
     lines.extend(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vertices)
     lines.extend(f"f {a} {b} {c}" for a, b, c in triangles)
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
 
 
 class PlanRequest(BaseModel):
