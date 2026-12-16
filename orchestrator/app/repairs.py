@@ -262,7 +262,7 @@ def approve_repair(repair_id: str, request: RepairApprovalRequest):
                 temp_path.unlink(missing_ok=True)
             except OSError:
                 pass
-        for _, target, relative in prepared:
+        for target, _, relative in prepared:
             backup = backup_root / relative
             if backup.is_file():
                 try:
