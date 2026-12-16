@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 
 from .providers import ProviderError, diagnose_test_result, generate_actions
+from .repairs import router as repairs_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -733,3 +734,6 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({"event": "plan_approved", "task_id": task_id, "action_count": len(editor_actions)})
     return task
+
+
+app.include_router(repairs_router)
