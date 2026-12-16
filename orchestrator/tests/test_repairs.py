@@ -1,3 +1,4 @@
+import json
 from fastapi.testclient import TestClient
 from app import main
 from app import repairs
@@ -112,3 +113,39 @@ def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["test_run"]["status"] == "passed"
     assert response.json()["proposal"] is None
+
+
+
+def test_repair_history_is_bounded_and_does_not_expose_patch_contents(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+    repair_id = "repair-" + "a" * 32
+    (tasks / f"{repair_id}.json").write_text(json.dumps({
+        "repair_id": repair_id,
+        "status": "validated",
+        "suite": "physics",
+        "summary": "Fixed collision response.",
+        "created_at": "2026-12-16T10:00:00+00:00",
+        "approved_at": "2026-12-16T10:01:00+00:00",
+        "retested_at": "2026-12-16T10:02:00+00:00",
+        "edits": [{"path": "Physics.cpp", "old_text": "SECRET_OLD", "new_text": "SECRET_NEW"}],
+        "last_test_result": {"status": "passed", "exit_code": 0, "stdout": "private log"}
+    }), encoding="utf-8")
+
+    response = client.get("/api/repairs/history")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 1
+    item = body["items"][0]
+    assert item["repair_id"] == repair_id
+    assert item["status"] == "validated"
+    assert item["last_test_status"] == "passed"
+    assert item["last_test_exit_code"] == 0
+    assert item["edit_count"] == 1
+    assert "edits" not in item
+    assert "SECRET_OLD" not in response.text
+    assert "private log" not in response.text
+
+    invalid = client.get("/api/repairs/history?limit=101")
+    assert invalid.status_code == 422
