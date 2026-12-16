@@ -157,3 +157,6 @@ When the combined check reports failed tests, the editor offers **Preparar propo
 ### Construção de objetos compostos pela IA
 
 A IA pode montar props e estruturas simples combinando várias entidades independentes. Para cada peça, o plano cria a entidade, associa um primitivo OBJ (cube, plane ou sphere) e configura posição, rotação, escala e material. A aprovação gera um arquivo OBJ por peça e encaminha as ações pelo fluxo transacional existente do editor. Ainda não existe hierarquia pai/filho ou agrupamento de entidades; a composição é feita por transformações no espaço da cena.
+
+
+The structural diagnostics also validate saved physics and camera settings: positive collider half-extents, positive mass for dynamic bodies, restitution in the 0–1 range, zero velocity on static bodies, camera field of view in the 1–179 degree range, and valid near/far clipping planes. These checks identify suspicious scene data; they do not replace runtime collision or rendering tests.
