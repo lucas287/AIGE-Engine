@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .providers import ProviderError, diagnose_test_result, generate_actions
+from .providers import ProviderError, diagnose_project_context, diagnose_test_result, generate_actions
 from .repairs import router as repairs_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
@@ -67,6 +67,10 @@ class ApprovalRequest(BaseModel):
 class TaskRequest(BaseModel):
     project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     instruction: str = Field(min_length=1, max_length=8000)
+
+
+class ProjectDiagnosisRequest(BaseModel):
+    question: str = Field(default="Analise os problemas e riscos deste projeto.", min_length=1, max_length=2000)
 
 
 class TestRunRequest(BaseModel):
@@ -622,6 +626,66 @@ def diagnose_project(project: str):
             "edge_count": relationships["edge_count"],
             "truncated": relationships["truncated"],
         },
+    }
+
+
+
+
+@app.post("/api/projects/{project}/diagnose/ai")
+def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
+    """Ask the configured model to explain bounded project evidence; read-only."""
+    root = project_path(project)
+    if not root.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found")
+    inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
+    relationships = build_project_relationships(inspected["files"])
+    structural = diagnose_project_structure(inspected["files"], relationships)
+    try:
+        diagnosis = diagnose_project_context(
+            request.question, structural, inspected["files"], relationships
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    required = {"summary", "likely_causes", "evidence", "recommended_checks", "needs_runtime_test"}
+    if (
+        not isinstance(diagnosis, dict)
+        or set(diagnosis) != required
+        or not isinstance(diagnosis["summary"], str)
+        or not isinstance(diagnosis["likely_causes"], list)
+        or not all(isinstance(item, str) for item in diagnosis["likely_causes"])
+        or not isinstance(diagnosis["evidence"], list)
+        or not all(
+            isinstance(item, dict)
+            and set(item) == {"path", "detail"}
+            and isinstance(item["path"], str)
+            and isinstance(item["detail"], str)
+            for item in diagnosis["evidence"]
+        )
+        or not isinstance(diagnosis["recommended_checks"], list)
+        or not all(isinstance(item, str) for item in diagnosis["recommended_checks"])
+        or not isinstance(diagnosis["needs_runtime_test"], bool)
+    ):
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid project diagnosis")
+
+    known_paths = {item.get("path") for item in inspected["files"]}
+    if any(item["path"] not in known_paths for item in diagnosis["evidence"]):
+        raise HTTPException(status_code=502, detail="AI provider cited a file outside the inspected project")
+
+    audit({
+        "event": "project_ai_diagnosed",
+        "project": project,
+        "finding_count": structural["finding_count"],
+        "evidence_count": len(diagnosis["evidence"]),
+        "inspection_truncated": inspected["truncated"],
+    })
+    return {
+        "project": project,
+        "structural_diagnosis": structural,
+        "ai_diagnosis": diagnosis,
+        "inspected_file_count": inspected["file_count"],
+        "inspection_truncated": inspected["truncated"],
     }
 
 
