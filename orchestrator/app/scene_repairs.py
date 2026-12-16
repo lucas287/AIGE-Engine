@@ -138,7 +138,7 @@ _SCALAR_REPAIR_FIELDS = {
 
 def _scene_token_spans(line: str):
     spans = [(match.start(), match.end()) for match in
-             re.finditer(r'"(?:\\\\.|[^"\\\\])*"|[^\\s]+', line)]
+             re.finditer(r'"(?:\\.|[^"\\])*"|[^\s]+', line)]
     try:
         values = shlex.split(line, posix=True)
     except ValueError as exc:
