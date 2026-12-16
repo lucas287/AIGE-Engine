@@ -730,6 +730,7 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
     return {
         "project": project,
         "project_diagnosis": project_result,
+        "test_status": test_result["status"],
         "test_run": test_result,
         "test_diagnosis": test_diagnosis,
         "repair_created": False,
