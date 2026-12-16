@@ -971,6 +971,9 @@ def propose_plan(task_id: str, request: PlanRequest):
         item = action.model_dump(exclude_none=True)
         if action.type in {"create_scene", "create_entity"} and not action.name:
             raise HTTPException(status_code=422, detail=f"{action.type} requires name")
+        if action.type == "create_primitive":
+            if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+                raise HTTPException(status_code=422, detail="create_primitive requires entity_id and an allowlisted primitive")
         if action.type == "set_transform":
             if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
                 raise HTTPException(status_code=422, detail="set_transform requires entity_id and a transform")
@@ -1102,6 +1105,9 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             action = PlannedAction.model_validate(item)
             if action.type in {"create_scene","create_entity"} and not action.name:
                 raise ValueError(f"{action.type} requires name")
+            if action.type == "create_primitive":
+                if not action.entity_id or action.primitive not in {"cube", "plane", "sphere"}:
+                    raise ValueError("create_primitive requires entity_id and an allowlisted primitive")
             if action.type == "set_transform":
                 if not action.entity_id or (action.position is None and action.rotation is None and action.scale is None):
                     raise ValueError("set_transform requires entity_id and a transform")
@@ -1217,6 +1223,16 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
                 raise HTTPException(status_code=422, detail="Entity name contains unsupported characters")
             editor_actions.append(("CREATE_ENTITY", name))
+        elif action_type == "create_primitive":
+            target = action.get("entity_id", "")
+            primitive = action.get("primitive")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Primitive target must be an entity name")
+            if primitive not in {"cube", "plane", "sphere"}:
+                raise HTTPException(status_code=422, detail="Primitive must be cube, plane, or sphere")
+            relative_path = f"AIGE_Generated/{task_id}_{primitive}_{len(editor_actions)}.obj"
+            editor_actions.append(("CREATE_PRIMITIVE", target, primitive, relative_path))
         elif action_type == "set_mesh":
             target = action.get("entity_id", "")
             mesh_path = action.get("asset_path", "")
@@ -1353,9 +1369,16 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
     generated_files = []
     for action in editor_actions:
-        if action[0] != "CREATE_LUA_SCRIPT":
+        if action[0] == "CREATE_PRIMITIVE":
+            _, target, _primitive, mesh_path = action
+            lines.append("\\t".join(("SET_MESH", target, mesh_path)))
+        elif action[0] == "CREATE_LUA_SCRIPT":
+            _, _target, script_path, content = action
+        elif action[0] == "CREATE_PRIMITIVE":
+            _, _target, primitive, script_path = action
+            content = generate_primitive_obj(primitive)
+        else:
             continue
-        _, _target, script_path, content = action
         assets_root = (root / "Assets").resolve()
         if root not in assets_root.parents:
             raise HTTPException(status_code=400, detail="Assets directory escapes the project")
