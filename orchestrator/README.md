@@ -96,7 +96,10 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 
 ## Current limitations
 
-- `create_scene` is planning metadata. The current bridge supports `create_entity`, `set_transform`, and `attach_lua_script`; it can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
+- `create_scene` is planning metadata only; it does not create or switch a scene file yet.
+- The approved editor bridge currently applies `create_entity`, `set_transform`, `set_mesh`, `set_material`, `set_physics`, `set_camera`, `set_directional_light`, and `attach_lua_script`. Meshes must already exist as OBJ files under `Assets`; the bridge does not generate model geometry.
+- The planner can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
+- Scene actions are applied to the currently open scene as one undoable transaction. If an action fails, the editor restores the pre-application scene snapshot.
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.
