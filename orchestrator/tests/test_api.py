@@ -1312,3 +1312,51 @@ def test_primitive_plan_rejects_unknown_primitive(tmp_path, monkeypatch):
         {"type": "create_primitive", "entity_id": "Bad", "primitive": "torus"}
     ]})
     assert response.status_code == 422
+
+
+
+def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Monte uma casa simples com piso, paredes e telhado"
+    }).json()["task_id"]
+    actions = [
+        {"type": "create_entity", "name": "Casa_Piso"},
+        {"type": "create_primitive", "entity_id": "Casa_Piso", "primitive": "plane"},
+        {"type": "set_transform", "entity_id": "Casa_Piso", "position": [0, 0, 0], "scale": [8, 1, 8]},
+        {"type": "set_material", "entity_id": "Casa_Piso", "base_color": [0.25, 0.55, 0.2], "roughness": 0.9},
+        {"type": "create_entity", "name": "Casa_Paredes"},
+        {"type": "create_primitive", "entity_id": "Casa_Paredes", "primitive": "cube"},
+        {"type": "set_transform", "entity_id": "Casa_Paredes", "position": [0, 1, 0], "scale": [4, 2, 4]},
+        {"type": "set_material", "entity_id": "Casa_Paredes", "base_color": [0.72, 0.48, 0.28], "roughness": 0.85},
+        {"type": "create_entity", "name": "Casa_Telhado"},
+        {"type": "create_primitive", "entity_id": "Casa_Telhado", "primitive": "cube"},
+        {"type": "set_transform", "entity_id": "Casa_Telhado", "position": [0, 2.2, 0], "rotation": [0, 0, 0.785], "scale": [4.5, 0.25, 4.5]},
+        {"type": "set_material", "entity_id": "Casa_Telhado", "base_color": [0.55, 0.08, 0.06], "roughness": 0.65}
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == "12"
+    assert [line for line in lines if line.startswith("CREATE_ENTITY")] == [
+        "CREATE_ENTITY\tCasa_Piso", "CREATE_ENTITY\tCasa_Paredes", "CREATE_ENTITY\tCasa_Telhado"
+    ]
+    mesh_lines = [line for line in lines if line.startswith("SET_MESH")]
+    assert len(mesh_lines) == 3
+    assert {line.split("\t")[1] for line in mesh_lines} == {
+        "Casa_Piso", "Casa_Paredes", "Casa_Telhado"
+    }
+    generated = list((project / "Assets" / "AIGE_Generated").glob("*.obj"))
+    assert len(generated) == 3
+    assert all(path.read_text(encoding="utf-8").startswith("o AIGE_") for path in generated)
+    assert sum(line.startswith("SET_TRANSFORM") for line in lines) == 3
+    assert sum(line.startswith("SET_MATERIAL") for line in lines) == 3
