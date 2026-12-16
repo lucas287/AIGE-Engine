@@ -1542,8 +1542,8 @@ void Editor::drawAiPanel() {
                 aiRepairApproved_ = false;
                 if (!aiRepairId_.empty()) {
                     aiRepairStatus_ = "Falha encontrada. A IA preparou uma proposta; revise antes de aprovar.";
-                } else if (result.find("\\"status\\": \\"passed\\"") != std::string::npos ||
-                           result.find("\\"status\\":\\"passed\\"") != std::string::npos) {
+                } else if (result.find("\"status\": \"passed\"") != std::string::npos ||
+                } else if (result.find("\"status\": \"passed\"") != std::string::npos ||
                     aiRepairStatus_ = "Testes aprovados. Nenhuma correção necessária.";
                 } else {
                     aiRepairStatus_ = "Resultado dos testes recebido. Consulte os detalhes abaixo.";
@@ -1644,7 +1644,7 @@ void Editor::drawAiPanel() {
         aiJobKind_ = 4;
         aiJob_ = std::async(std::launch::async, []() {
             std::string response, error;
-            if (!postOrchestrator(L"/api/repairs/check", "{\\"suite\\":\\"all\\"}", response, error)) return error;
+            if (!postOrchestrator(L"/api/repairs/check", "{\"suite\":\"all\"}", response, error)) return error;
             return response;
         });
     }
