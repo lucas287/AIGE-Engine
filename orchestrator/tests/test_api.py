@@ -868,3 +868,45 @@ def test_project_inspector_rejects_missing_project(tmp_path, monkeypatch):
     response = client.get("/api/projects/missing/inspect")
 
     assert response.status_code == 404
+
+
+
+def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scripts").mkdir(parents=True)
+    (project / "Scripts" / "player.lua").write_text(
+        "function OnUpdate(dt) entity.translate(0, 0, dt) end", encoding="utf-8"
+    )
+    (project / "settings.json").write_text(
+        '{"api_key": "must-not-reach-provider"}', encoding="utf-8"
+    )
+    (project / ".env").write_text(
+        "OPENAI_API_KEY=must-not-reach-provider", encoding="utf-8"
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    received = {}
+    def capture_context(instruction, context, provider):
+        received["context"] = context
+        return [{"type": "create_entity", "name": "Player"}]
+
+    monkeypatch.setattr(main, "generate_actions", capture_context)
+    task = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a player entity"
+    })
+    assert task.status_code == 200
+    task_id = task.json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    paths = [item["path"] for item in received["context"]]
+    assert "Scripts/player.lua" in paths
+    assert "settings.json" not in paths
+    assert ".env" not in paths
+    assert all("must-not-reach-provider" not in item["content"] for item in received["context"])
