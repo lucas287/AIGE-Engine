@@ -64,10 +64,13 @@ def _safe_source_file(relative: str) -> Path:
         raise ValueError("Path must be a safe relative source path")
     if rel.suffix.lower() not in ALLOWED_SUFFIXES or any(part in IGNORED_DIRS for part in rel.parts):
         raise ValueError("Only engine C/C++ source files are allowed")
-    candidate = (ENGINE_SOURCE / rel).resolve()
+    unresolved = ENGINE_SOURCE / rel
+    if any(part.is_symlink() for part in [unresolved, *unresolved.parents] if part != ENGINE_SOURCE.parent):
+        raise ValueError("Symbolic links are not allowed in repair paths")
+    candidate = unresolved.resolve()
     if ENGINE_SOURCE not in candidate.parents:
         raise ValueError("Path escapes the engine source directory")
-    if candidate.is_symlink() or not candidate.is_file():
+    if not candidate.is_file():
         raise ValueError("Source file does not exist or is not a regular file")
     return candidate
 
@@ -259,7 +262,14 @@ def approve_repair(repair_id: str, request: RepairApprovalRequest):
                 temp_path.unlink(missing_ok=True)
             except OSError:
                 pass
-        raise HTTPException(status_code=500, detail="Repair could not be fully applied; inspect repair_backups before retrying.") from exc
+        for _, target, relative in prepared:
+            backup = backup_root / relative
+            if backup.is_file():
+                try:
+                    shutil.copy2(backup, target)
+                except OSError:
+                    pass
+        raise HTTPException(status_code=500, detail="Repair could not be fully applied; originals were restored where possible from repair_backups.") from exc
     record["status"] = "applied"
     record["approved_at"] = datetime.now(timezone.utc).isoformat()
     record["backup_directory"] = str(backup_root)
