@@ -1616,6 +1616,11 @@ void Editor::drawAiPanel() {
                 aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
                     ? "Nao foi possivel carregar o historico: " + result
                     : "Historico de correcoes atualizado.";
+            } else if (aiJobKind_ == 7) {
+                aiProjectCheckPreview_ = result;
+                aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
+                    ? "Falha ao analisar projeto e executar testes: " + result
+                    : "Analise do projeto e testes concluida. Consulte o resultado abaixo.";
             } else if (aiJobKind_ == 5) {
                 aiRepairPreview_ = result;
                 if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
@@ -1721,7 +1726,27 @@ void Editor::drawAiPanel() {
             return response;
         });
     }
+    if (ImGui::Button("Analisar projeto + testar engine", ImVec2(-1.0f, 0.0f))) {
+        const std::string project = currentProject_.rootPath().filename().string();
+        aiProjectCheckPreview_.clear();
+        aiRepairStatus_ = "Analisando os arquivos do projeto e executando os testes da engine...";
+        aiJobKind_ = 7;
+        aiJob_ = std::async(std::launch::async, [project]() {
+            std::string response, error;
+            const std::wstring endpoint = L"/api/projects/" +
+                std::wstring(project.begin(), project.end()) + L"/check";
+            const std::string body = "{\\\"suite\\\":\\\"all\\\",\\\"question\\\":\\\"Analise o projeto e verifique os testes automatizados da engine.\\\"}";
+            if (!postOrchestrator(endpoint, body, response, error)) return error;
+            return response;
+        });
+    }
     ImGui::EndDisabled();
+    if (!aiProjectCheckPreview_.empty()) {
+        ImGui::Text("Resultado da analise combinada:");
+        ImGui::BeginChild("AIProjectCheckPreview", ImVec2(0, 160), true);
+        ImGui::TextWrapped("%s", aiProjectCheckPreview_.c_str());
+        ImGui::EndChild();
+    }
     ImGui::BeginDisabled(aiJob_.valid());
     if (ImGui::Button("Atualizar historico de correcoes", ImVec2(-1.0f, 0.0f))) {
         aiRepairHistoryPreview_.clear();
