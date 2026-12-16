@@ -192,7 +192,7 @@ def _validate_edits(edits: object) -> list[dict]:
 
 
 @router.post("/api/repairs/check")
-def check_and_propose_repair(request: "RepairCheckRequest"):
+def check_and_propose_repair(request: RepairCheckRequest):
     """Run a fixed CTest suite and, only on failure, prepare a human-reviewed patch."""
     from .main import TestRunRequest, run_allowlisted_tests
     result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
