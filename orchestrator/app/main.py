@@ -14,6 +14,7 @@ from typing import Literal
 
 from .providers import ProviderError, diagnose_project_context, diagnose_test_result, generate_actions
 from .repairs import router as repairs_router
+from .scene_repairs import router as scene_repairs_router
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -1580,3 +1581,4 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
 
 app.include_router(repairs_router)
+app.include_router(scene_repairs_router)
