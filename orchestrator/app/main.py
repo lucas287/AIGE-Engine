@@ -149,13 +149,16 @@ INSPECT_SECRET_NAMES = {
     ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
     "credentials.json", "secrets.json"
 }
+INSPECT_SENSITIVE_NAME = re.compile(
+    r"(?i)(?:^|[._-])(?:credentials?|secrets?|tokens?|private[_-]?keys?)(?:[._-]|$)"
+)
 INSPECT_MAX_FILES = 150
 INSPECT_MAX_DIRECTORIES = 500
 INSPECT_MAX_SCANNED_FILES = 1000
 INSPECT_MAX_FILE_BYTES = 12000
 INSPECT_MAX_TOTAL_BYTES = 80000
 INSPECT_SENSITIVE_ASSIGNMENT = re.compile(
-    r"""(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*["']?\s*[:=]"""
+    r"""(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|authorization|password)\s*["']?\s*[:=]"""
 )
 
 def inspect_project_files(root: Path) -> dict:
@@ -193,7 +196,8 @@ def inspect_project_files(root: Path) -> dict:
                 break
             candidate = current_path / name
             if (candidate.is_symlink() or name.lower() in INSPECT_SECRET_NAMES or
-                    name.lower().startswith(".env") or candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore"}):
+                    name.lower().startswith(".env") or INSPECT_SENSITIVE_NAME.search(name) or
+                    candidate.suffix.lower() in {".pem", ".p12", ".pfx", ".keystore", ".key", ".asc"}):
                 continue
             suffix = candidate.suffix.lower()
             if suffix not in ALLOWED_CONTEXT_SUFFIXES and suffix not in INSPECT_ASSET_SUFFIXES and suffix not in INSPECT_TEXT_SUFFIXES:
