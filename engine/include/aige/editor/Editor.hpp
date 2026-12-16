@@ -102,6 +102,7 @@ private:
     std::string aiRepairPreview_;
     std::string aiRepairStatus_;
     bool aiRepairApproved_{false};
+    std::string aiRepairHistoryPreview_;
     bool createProjectPopupRequested_{false};
     bool projectSettingsPopupRequested_{false};
     char projectSettingsName_[128]{};
