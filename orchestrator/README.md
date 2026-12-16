@@ -71,3 +71,19 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 - The bridge is local and file-based; the editor and service must share the same project filesystem.
 - This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
 - No arbitrary shell or terminal execution is provided.
+
+
+## Human-approved AI source repairs
+
+The orchestrator can now propose narrow C/C++ source edits after a failed test run. It does not apply model output automatically.
+
+1. Run `POST /api/tests/check` and inspect the failure.
+2. Send the captured failure to `POST /api/repairs/propose` with `suite`, non-zero `exit_code`, `stdout` and `stderr`.
+3. Review the returned per-file diff. A proposal is saved as `proposed`; no source file has changed.
+4. Only after reviewing it, call `POST /api/repairs/{repair_id}/approve` with `{"confirm":true}`.
+5. The orchestrator rechecks each exact source snapshot, saves backups under `repair_backups/<repair_id>`, and applies only unique exact-text replacements.
+6. Call `POST /api/repairs/{repair_id}/retest` to rerun the same allowlisted CTest suite and record whether it passes.
+
+Repair scope is limited to existing `.cpp`, `.hpp`, `.h`, `.cc` and `.c` files under `engine` (or `AIGE_ENGINE_SOURCE_DIR`). Paths outside that root, traversal, symbolic links, new/deleted files, build scripts, dependencies and shell commands are rejected. The model receives a bounded source snapshot and bounded test logs. If the source changes after proposal, approval is rejected and a fresh proposal is required. Backups are retained for manual rollback.
+
+This is a guarded first version, not autonomous self-modification: every patch requires a human approval, and passing CTest does not replace visual/gameplay validation.
