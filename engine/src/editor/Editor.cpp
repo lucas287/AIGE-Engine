@@ -65,41 +65,61 @@ std::string readJsonString(const std::string& json, const std::string& key) {
 }
 
 std::string formatRepairHistory(const std::string& json) {
-    const size_t arrayStart = json.find("\"items\":[");
+    const size_t itemsKey = json.find("\"items\"");
+    if (itemsKey == std::string::npos) return "Resposta do historico invalida.";
+    const size_t arrayStart = json.find('[', itemsKey);
     if (arrayStart == std::string::npos) return "Resposta do historico invalida.";
+
     std::ostringstream out;
-    size_t pos = arrayStart + 9;
+    size_t pos = arrayStart + 1;
     int index = 0;
-    while ((pos = json.find('{', pos)) != std::string::npos) {
-        size_t end = pos;
+    while (pos < json.size()) {
+        pos = json.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || json[pos] == ']') break;
+        if (json[pos] != '{') return "Formato de historico invalido.";
+
+        const size_t objectStart = pos;
         int depth = 0;
-        bool inString = false, escaped = false;
+        bool inString = false;
+        bool escaped = false;
+        size_t end = pos;
         for (; end < json.size(); ++end) {
             const char ch = json[end];
             if (inString) {
                 if (escaped) escaped = false;
-                else if (ch == '\\\\') escaped = true;
+                else if (ch == '\\') escaped = true;
                 else if (ch == '"') inString = false;
             } else {
                 if (ch == '"') inString = true;
                 else if (ch == '{') ++depth;
-                else if (ch == '}' && --depth == 0) { ++end; break; }
+                else if (ch == '}') {
+                    --depth;
+                    if (depth == 0) { ++end; break; }
+                }
             }
         }
-        if (end > json.size()) break;
-        const std::string item = json.substr(pos, end - pos);
+        if (depth != 0 || end > json.size()) return "Historico incompleto ou invalido.";
+
+        const std::string item = json.substr(objectStart, end - objectStart);
         const std::string id = readJsonString(item, "repair_id");
-        if (id.empty()) break;
+        if (id.empty()) return "Registro de historico sem identificador.";
         ++index;
         out << index << ". " << readJsonString(item, "status")
-            << " | suite: " << readJsonString(item, "suite") << "\\n";
-        out << "   " << readJsonString(item, "summary") << "\\n";
+            << " | suite: " << readJsonString(item, "suite") << "\n";
+        out << "   " << readJsonString(item, "summary") << "\n";
         out << "   Criado: " << readJsonString(item, "created_at")
-            << " | ultimo teste: " << readJsonString(item, "last_test_status") << "\\n";
+            << " | ultimo teste: " << readJsonString(item, "last_test_status") << "\n";
+        const size_t exitCode = item.find("\"last_test_exit_code\":");
+        if (exitCode != std::string::npos) {
+            const size_t valueStart = item.find_first_not_of(" \t\r\n", exitCode + 23);
+            if (valueStart != std::string::npos) {
+                size_t valueEnd = item.find_first_of(",}", valueStart);
+                out << "   Codigo do ultimo teste: "
+                    << item.substr(valueStart, valueEnd == std::string::npos ? std::string::npos : valueEnd - valueStart)
+                    << "\n";
+            }
+        }
         pos = end;
-        const size_t next = json.find_first_not_of(" \\t\\r\\n,", pos);
-        if (next == std::string::npos || json[next] != '{') break;
-        pos = next;
     }
     if (index == 0) return "Nenhuma tentativa de correcao registrada.";
     return out.str();
