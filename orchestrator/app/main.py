@@ -223,6 +223,129 @@ def build_project_relationships(files: list[dict]) -> dict:
     }
 
 
+
+def parse_aige_scene(content: str) -> dict:
+    """Read the versioned AIGE_SCENE format without executing or loading it."""
+    import shlex
+    result = {"format": "AIGE_SCENE", "valid": False, "version": None,
+              "entity_count": 0, "entities": [], "component_counts": {}, "errors": []}
+    if not isinstance(content, str) or len(content.encode("utf-8")) > INSPECT_MAX_FILE_BYTES:
+        result["errors"] = ["scene_content_unavailable_or_too_large"]
+        return result
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if len(lines) < 2:
+        result["errors"] = ["missing_scene_header_or_metadata"]
+        return result
+    try:
+        header, metadata = shlex.split(lines[0]), shlex.split(lines[1])
+        if len(header) != 2 or header[0] != "AIGE_SCENE":
+            raise ValueError("invalid_header")
+        version = int(header[1])
+        if version not in range(1, 10):
+            raise ValueError("unsupported_version")
+        if version == 1:
+            if len(metadata) != 1: raise ValueError("invalid_metadata")
+            count, next_id = int(metadata[0]), int(metadata[0]) + 1
+        else:
+            if len(metadata) != 2: raise ValueError("invalid_metadata")
+            next_id, count = map(int, metadata)
+        if count < 0 or count > 100000 or next_id < 1:
+            raise ValueError("invalid_entity_count_or_next_id")
+        if len(lines) != count + 2:
+            raise ValueError("entity_line_count_mismatch")
+        entities, totals, seen_ids = [], {}, set()
+        for index, line in enumerate(lines[2:]):
+            tokens, cursor = shlex.split(line), 0
+            def take():
+                nonlocal cursor
+                if cursor >= len(tokens): raise ValueError("truncated_entity_record")
+                value = tokens[cursor]; cursor += 1
+                return value
+            def number():
+                value = float(take())
+                if not math.isfinite(value): raise ValueError("non_finite_number")
+                return value
+            def flag():
+                value = int(take())
+                if value not in (0, 1): raise ValueError("invalid_boolean_flag")
+                return bool(value)
+            entity_id = index + 1 if version == 1 else int(take())
+            name = take()
+            if not name or len(name) > 127: raise ValueError("invalid_entity_name")
+            position, rotation, scale = ([number() for _ in range(3)],
+                                         [number() for _ in range(3)],
+                                         [number() for _ in range(3)])
+            if any(value <= 0 for value in scale): raise ValueError("invalid_entity_scale")
+            if entity_id < 1 or entity_id in seen_ids: raise ValueError("invalid_or_duplicate_entity_id")
+            seen_ids.add(entity_id)
+            entity = {"id": entity_id, "name": name,
+                      "transform": {"position": position, "rotation": rotation, "scale": scale},
+                      "components": ["Transform"]}
+            if version >= 3:
+                mesh_path = take()
+                if mesh_path:
+                    entity["mesh"] = mesh_path; entity["components"].append("Mesh")
+            if version >= 4 and flag():
+                material = {"base_color": [number() for _ in range(3)],
+                            "roughness": number(), "metallic": number()}
+                if version >= 5: material["texture"] = take()
+                entity["material"] = material; entity["components"].append("Material")
+            if version >= 6 and flag():
+                physics = {"half_extents": [number() for _ in range(3)],
+                           "mass": number(), "restitution": number(),
+                           "velocity": [number() for _ in range(3)],
+                           "use_gravity": flag(), "static": flag()}
+                if version >= 8:
+                    physics["is_ramp"] = flag()
+                    axis = int(take())
+                    if axis not in (0, 1): raise ValueError("invalid_ramp_axis")
+                    physics["ramp_axis"] = "X" if axis == 0 else "Z"
+                    physics["ramp_rises_positive"] = flag()
+                entity["physics"] = physics; entity["components"].append("Physics")
+            if version >= 7 and flag():
+                entity["script"] = {"path": take(), "enabled": flag()}
+                entity["components"].append("Script")
+            if version >= 9:
+                if flag():
+                    entity["camera"] = {"vertical_fov_degrees": number(),
+                                        "near_plane": number(), "far_plane": number(),
+                                        "primary": flag()}
+                    entity["components"].append("Camera")
+                if flag():
+                    entity["directional_light"] = {"color": [number() for _ in range(3)],
+                                                   "intensity": number()}
+                    entity["components"].append("DirectionalLight")
+            if cursor != len(tokens): raise ValueError("unexpected_entity_record_data")
+            for component in entity["components"]:
+                totals[component] = totals.get(component, 0) + 1
+            entities.append(entity)
+        if version >= 2 and seen_ids and max(seen_ids) >= next_id:
+            raise ValueError("next_entity_id_not_after_existing_ids")
+        result.update({"valid": True, "version": version, "next_entity_id": next_id,
+                       "entity_count": count, "entities": entities,
+                       "component_counts": totals, "errors": []})
+    except (ValueError, TypeError, IndexError) as error:
+        result["errors"] = [str(error)[:120]]
+    return result
+
+
+def add_structured_scene_summaries(files: list[dict]) -> list[dict]:
+    """Attach parsed metadata for readable native AIGE scene files."""
+    for item in files:
+        if item.get("category") == "scene" and item.get("path", "").lower().endswith(".aige"):
+            content = item.get("content")
+            if isinstance(content, str):
+                item["scene_summary"] = parse_aige_scene(content)
+            else:
+                item["scene_summary"] = {
+                    "format": "AIGE_SCENE", "valid": False, "entity_count": 0,
+                    "entities": [], "component_counts": {},
+                    "errors": [item.get("content_omitted", "scene_content_unavailable")],
+                }
+    return files
+
+
+
 def inspect_project_files(root: Path) -> dict:
     """Build a bounded, read-only project manifest and include safe text source."""
     files = []
@@ -330,6 +453,7 @@ def inspect_project(project: str):
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     result = inspect_project_files(root)
+    add_structured_scene_summaries(result["files"])
     result["relationships"] = build_project_relationships(result["files"])
     audit({
         "event": "project_inspected",
@@ -609,6 +733,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
     root = project_path(task["project"])
     inspected = inspect_project_files(root)
+    add_structured_scene_summaries(inspected["files"])
     context = []
     total_bytes = 0
     candidates = sorted(
@@ -642,6 +767,16 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     }
     if len(context) < 30 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= 65536:
         context.append(relationship_context)
+        total_bytes += len(relationship_context["content"].encode("utf-8"))
+    scene_summaries = [
+        {"path": item["path"], "scene": item["scene_summary"]}
+        for item in inspected["files"] if isinstance(item.get("scene_summary"), dict)
+    ]
+    if scene_summaries and len(context) < 30:
+        scene_context = {"path": "__aige_scene_structure__.json",
+                         "content": json.dumps(scene_summaries, ensure_ascii=False)}
+        if total_bytes + len(scene_context["content"].encode("utf-8")) <= 65536:
+            context.append(scene_context)
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         validated = [PlannedAction.model_validate(item).model_dump(exclude_none=True) for item in proposed]
