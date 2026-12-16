@@ -111,7 +111,7 @@ def propose_scene_repair(project: str, request: SceneRepairProposalRequest):
         "created_at": datetime.now(timezone.utc).isoformat(),
         "automatic_application": False,
         "requires_user_approval": True,
-        "note": "Preview only. The scene has not been modified; approval and snapshot revalidation are not implemented yet."
+        "note": "Preview only. The scene has not been modified; explicit approval is required."
     }
     destination = _proposal_path(main, proposal_id)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -330,6 +330,61 @@ def approve_scene_repair(project: str, proposal_id: str, request: SceneRepairApp
     })
     _atomic_write(proposal_file, json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"))
     main.audit({"event": "scene_repair_applied", "project": project,
+                "proposal_id": proposal_id, "scene_path": record["scene_path"],
+                "entity_id": record["entity_id"], "finding_code": record["finding_code"],
+                "backup_id": proposal_id})
+    return record
+
+
+@router.post("/api/projects/{project}/scene-repairs/{proposal_id}/restore")
+def restore_scene_repair(project: str, proposal_id: str, request: SceneRepairApprovalRequest):
+    """Restore the exact pre-repair backup after explicit confirmation and snapshot checks."""
+    from . import main
+
+    if request.confirm is not True:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+    proposal_file = _proposal_path(main, proposal_id)
+    if not proposal_file.is_file():
+        raise HTTPException(status_code=404, detail="Scene repair proposal not found")
+    try:
+        record = json.loads(proposal_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Scene repair proposal record is unreadable") from exc
+    if not isinstance(record, dict) or record.get("project") != project:
+        raise HTTPException(status_code=404, detail="Scene repair proposal not found")
+    if record.get("status") != "applied":
+        raise HTTPException(status_code=409, detail="Only an applied repair can be restored")
+
+    root = main.project_path(project)
+    scene_file = _safe_scene_file(root, record.get("scene_path", ""))
+    backup_file = main.TASKS / "scene_repairs" / "backups" / f"{proposal_id}.aige"
+    try:
+        backup = backup_file.read_bytes()
+        current = scene_file.read_bytes()
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Scene or repair backup not found") from exc
+    if hashlib.sha256(backup).hexdigest() != record.get("snapshot_sha256"):
+        raise HTTPException(status_code=409, detail="Stored backup does not match the original scene snapshot")
+    if hashlib.sha256(current).hexdigest() != record.get("applied_sha256"):
+        raise HTTPException(status_code=409, detail="Scene changed after repair; refusing to overwrite newer edits")
+    try:
+        backup_text = backup.decode("utf-8")
+    except UnicodeError as exc:
+        raise HTTPException(status_code=422, detail="Stored backup is not valid UTF-8") from exc
+    restored_summary = main.parse_aige_scene(backup_text)
+    if not restored_summary.get("valid"):
+        raise HTTPException(status_code=422, detail="Stored backup is not a valid AIGE scene")
+
+    mode = stat.S_IMODE(scene_file.stat().st_mode)
+    _atomic_write(scene_file, backup, mode)
+    record.update({
+        "status": "restored",
+        "restored_at": datetime.now(timezone.utc).isoformat(),
+        "restored_sha256": hashlib.sha256(backup).hexdigest(),
+        "note": "Original scene restored from the verified backup after explicit confirmation."
+    })
+    _atomic_write(proposal_file, json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"))
+    main.audit({"event": "scene_repair_restored", "project": project,
                 "proposal_id": proposal_id, "scene_path": record["scene_path"],
                 "entity_id": record["entity_id"], "finding_code": record["finding_code"],
                 "backup_id": proposal_id})
