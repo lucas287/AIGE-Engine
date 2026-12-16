@@ -1263,3 +1263,52 @@ def test_project_check_requires_existing_project(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
     response = client.post("/api/projects/missing/check", json={"suite": "all"})
     assert response.status_code == 404
+
+
+def test_approved_primitive_creates_bounded_obj_and_editor_mesh_action(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "Assets").mkdir()
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma esfera para o jogador"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Ball"},
+        {"type": "create_primitive", "entity_id": "Ball", "primitive": "sphere"}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == "2"
+    assert lines[3] == "CREATE_ENTITY\\tBall"
+    mesh_action = lines[4].split("\\t")
+    assert mesh_action[:2] == ["SET_MESH", "Ball"]
+    assert mesh_action[2].startswith("AIGE_Generated/") and mesh_action[2].endswith("_sphere_1.obj")
+    mesh_file = project / "Assets" / mesh_action[2]
+    mesh_text = mesh_file.read_text(encoding="utf-8")
+    assert mesh_text.startswith("o AIGE_sphere\\n")
+    assert mesh_text.count("\\nv ") == 108
+    assert mesh_text.count("\\nf ") > 100
+
+
+def test_primitive_plan_rejects_unknown_primitive(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um objeto"
+    }).json()["task_id"]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Bad"},
+        {"type": "create_primitive", "entity_id": "Bad", "primitive": "torus"}
+    ]})
+    assert response.status_code == 422
