@@ -1369,31 +1369,31 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
     generated_files = []
     for action in editor_actions:
-        if action[0] == "CREATE_PRIMITIVE":
-            _, target, _primitive, mesh_path = action
-            lines.append("\\t".join(("SET_MESH", target, mesh_path)))
-        elif action[0] == "CREATE_LUA_SCRIPT":
-            _, _target, script_path, content = action
+        if action[0] == "CREATE_LUA_SCRIPT":
+            _, _target, asset_path, content = action
         elif action[0] == "CREATE_PRIMITIVE":
-            _, _target, primitive, script_path = action
+            _, _target, primitive, asset_path = action
             content = generate_primitive_obj(primitive)
         else:
             continue
         assets_root = (root / "Assets").resolve()
         if root not in assets_root.parents:
             raise HTTPException(status_code=400, detail="Assets directory escapes the project")
-        target_path = assets_root.joinpath(*Path(script_path).parts)
+        target_path = assets_root.joinpath(*Path(asset_path).parts)
         resolved_parent = target_path.parent.resolve()
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
-            raise HTTPException(status_code=422, detail="Generated script path escapes Assets")
+            raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
         if final_path.exists():
-            raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing script: {script_path}")
+            raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
 
     lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
     for action in editor_actions:
-        if action[0] == "CREATE_LUA_SCRIPT":
+        if action[0] == "CREATE_PRIMITIVE":
+            _, target, _primitive, mesh_path = action
+            lines.append("\t".join(("SET_MESH", target, mesh_path)))
+        elif action[0] == "CREATE_LUA_SCRIPT":
             _, target, script_path, _content = action
             lines.append("\t".join(("ATTACH_LUA_SCRIPT", target, script_path)))
         else:
