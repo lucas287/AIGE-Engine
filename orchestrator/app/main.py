@@ -659,6 +659,13 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                         "message": f"Static entity '{entity_name}' stores a non-zero velocity.",
                         "recommendation": "Clear the velocity or make the body dynamic if it should move.",
                     })
+                if physics.get("is_ramp") and not physics.get("static"):
+                    findings.append({
+                        "severity": "error", "code": "physics_ramp_must_be_static",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Ramp entity '{entity_name}' is configured as a dynamic body.",
+                        "recommendation": "Mark ramp geometry as static; the engine rejects dynamic ramp components.",
+                    })
 
             camera = entity.get("camera")
             if isinstance(camera, dict):
@@ -679,6 +686,27 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                         "path": path, "entity_id": entity_id, "entity_name": entity_name,
                         "message": f"Camera '{entity_name}' has invalid near/far clipping planes.",
                         "recommendation": "Use near >= 0.001 and far greater than near.",
+                    })
+                if isinstance(far, (int, float)) and far > 1000000.0:
+                    findings.append({
+                        "severity": "error", "code": "camera_far_plane_too_large",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Camera '{entity_name}' has a far clipping plane above the engine limit.",
+                        "recommendation": "Reduce far_plane to at most 1000000 while keeping it greater than near_plane.",
+                    })
+
+            light = entity.get("directional_light")
+            if isinstance(light, dict):
+                color = light.get("color", [])
+                intensity = light.get("intensity")
+                if (isinstance(color, list) and len(color) == 3 and any(
+                    not isinstance(value, (int, float)) or value < 0.0 or value > 1.0 for value in color
+                )) or (isinstance(intensity, (int, float)) and not 0.0 <= intensity <= 100.0):
+                    findings.append({
+                        "severity": "error", "code": "directional_light_values_out_of_range",
+                        "path": path, "entity_id": entity_id, "entity_name": entity_name,
+                        "message": f"Directional light '{entity_name}' has color or intensity outside engine limits.",
+                        "recommendation": "Keep each color channel between 0 and 1 and intensity between 0 and 100.",
                     })
 
             material = entity.get("material")
@@ -733,6 +761,10 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
                         "current": {"near_plane": near, "far_plane": far},
                         "suggested": {"near_plane": suggested_near, "far_plane": suggested_far},
                         "reason": "Keep near at least 0.001 and far strictly greater than near."}
+        elif code == "camera_far_plane_too_large":
+            proposal = {"component": "Camera", "field": "far_plane",
+                        "current": camera.get("far_plane"), "suggested": 1000000.0,
+                        "reason": "The engine camera component caps far_plane at 1000000."}
         elif code == "invalid_physics_half_extents":
             proposal = {"component": "Physics", "field": "half_extents",
                         "current": physics.get("half_extents"), "suggested": None,
