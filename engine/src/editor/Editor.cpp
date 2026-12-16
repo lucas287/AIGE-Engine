@@ -1618,9 +1618,12 @@ void Editor::drawAiPanel() {
                     : "Historico de correcoes atualizado.";
             } else if (aiJobKind_ == 7) {
                 aiProjectCheckPreview_ = result;
+                aiProjectCheckFailed_ = readJsonString(result, "test_status") == "failed";
                 aiRepairStatus_ = result.rfind("Orquestrador HTTP", 0) == 0
                     ? "Falha ao analisar projeto e executar testes: " + result
-                    : "Analise do projeto e testes concluida. Consulte o resultado abaixo.";
+                    : (aiProjectCheckFailed_
+                        ? "Os testes falharam. Voce pode solicitar uma proposta de correcao para revisar."
+                        : "Analise do projeto e testes concluida. Consulte o resultado abaixo.");
             } else if (aiJobKind_ == 5) {
                 aiRepairPreview_ = result;
                 if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
@@ -1741,6 +1744,22 @@ void Editor::drawAiPanel() {
         });
     }
     ImGui::EndDisabled();
+    if (aiProjectCheckFailed_) {
+        ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
+        if (ImGui::Button("Preparar proposta de correcao com IA", ImVec2(-1.0f, 0.0f))) {
+            aiRepairId_.clear();
+            aiRepairPreview_.clear();
+            aiRepairApproved_ = false;
+            aiRepairStatus_ = "Preparando proposta limitada; nenhum arquivo sera alterado ainda...";
+            aiJobKind_ = 4;
+            aiJob_ = std::async(std::launch::async, []() {
+                std::string response, error;
+                if (!postOrchestrator(L"/api/repairs/check", "{\\\"suite\\\":\\\"all\\\"}", response, error)) return error;
+                return response;
+            });
+        }
+        ImGui::EndDisabled();
+    }
     if (!aiProjectCheckPreview_.empty()) {
         ImGui::Text("Resultado da analise combinada:");
         ImGui::BeginChild("AIProjectCheckPreview", ImVec2(0, 160), true);
