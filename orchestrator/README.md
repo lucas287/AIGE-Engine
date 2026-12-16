@@ -27,7 +27,7 @@ py -m venv .venv
 py -m pip install -r requirements.txt
 Copy-Item .env.example .env
 # Edit .env and set AIGE_WORKSPACE (and OPENAI_API_KEY if needed)
-py -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+py -m uvicorn app.main:app --host 127.0.0.1 --port 8765 --env-file .env
 ```
 
 The service listens only on localhost by default. Check `http://127.0.0.1:8765/health`.
