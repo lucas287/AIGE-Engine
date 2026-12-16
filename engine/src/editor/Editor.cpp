@@ -1546,6 +1546,7 @@ void Editor::drawAiPanel() {
     ImGui::SetNextWindowSize(ImVec2(460, 440), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) { ImGui::End(); return; }
     ImGui::TextWrapped("Descreva o jogo. A AIGE envia o pedido ao Orquestrador local e apresenta um plano para aprovacao.");
+    ImGui::TextDisabled("A IA analisa codigo C/C++, scripts Lua, cenas e metadados de assets dentro de limites de seguranca.");
     if (!hasProject_) {
         ImGui::TextDisabled("Abra ou crie um projeto antes de usar a IA.");
     } else {
