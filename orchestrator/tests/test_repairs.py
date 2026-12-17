@@ -87,7 +87,7 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
     monkeypatch.setattr(repairs, "BASE", tmp_path)
     monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
-    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
         "status": "failed", "suite": request.suite, "exit_code": 1,
         "stdout": "test failed", "stderr": ""
     })
@@ -112,7 +112,7 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
 
 
 def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
-    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
         "status": "passed", "suite": request.suite, "exit_code": 0,
         "stdout": "all passed", "stderr": ""
     })
