@@ -1421,6 +1421,26 @@ def propose_plan(task_id: str, request: PlanRequest):
     normalized_actions = []
     composite_colliders = []
     collider_size_warnings = []
+
+    # Every entity created by one plan must have a unique name. Composite parts
+    # become ordinary scene entities named "<composite>_<part>", so validate
+    # those names against both other composites and standalone create_entity actions.
+    planned_entity_names = set()
+    for action in request.actions:
+        candidate_names = []
+        if action.type == "create_entity" and action.name:
+            candidate_names.append(action.name)
+        elif action.type == "create_composite" and action.name and action.parts:
+            candidate_names.extend(f"{action.name}_{part.name}" for part in action.parts)
+        for candidate in candidate_names:
+            normalized_name = candidate.casefold()
+            if normalized_name in planned_entity_names:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Plan contains duplicate entity name: {candidate}",
+                )
+            planned_entity_names.add(normalized_name)
+
     for action in request.actions:
         if action.type != "create_composite":
             normalized_actions.append(action)
