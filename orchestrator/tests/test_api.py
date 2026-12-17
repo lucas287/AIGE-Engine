@@ -2191,3 +2191,40 @@ def test_openai_planner_prompt_guides_structural_buildings_and_static_collision(
     assert "omitting wall pieces" in system_prompt
     assert "collision=true" in system_prompt
     assert "100-action limit" in system_prompt
+
+
+def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_overflow(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Build a modular structure"
+    }).json()["task_id"]
+
+    parts = [{
+        "name": f"Part{index}",
+        "primitive": "cube",
+        "position": [float(index), 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "base_color": [0.5, 0.5, 0.5],
+        "roughness": 0.8,
+        "metallic": 0.0,
+        "collision": True,
+    } for index in range(20)]
+
+    within_budget = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Structure", "parts": parts,
+    }]})
+    assert within_budget.status_code == 200, within_budget.text
+    expanded = within_budget.json()["plan"]
+    assert len(expanded) == 100
+    assert sum(item["type"] == "set_physics" for item in expanded) == 20
+
+    over_budget = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_composite", "name": "Structure", "parts": parts},
+        {"type": "create_entity", "name": "Player"},
+    ]})
+    assert over_budget.status_code == 422
+    assert "100 editor actions" in over_budget.text
