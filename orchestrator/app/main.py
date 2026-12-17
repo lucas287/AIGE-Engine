@@ -209,6 +209,7 @@ class TaskRequest(BaseModel):
 
 
 class ProjectDiagnosisRequest(BaseModel):
+    project_root: str | None = Field(default=None, max_length=1024)
     question: str = Field(default="Analise os problemas e riscos deste projeto.", min_length=1, max_length=2000)
 
 
