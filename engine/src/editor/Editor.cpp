@@ -249,7 +249,8 @@ std::string formatRepairCheck(const std::string& json) {
     const std::string diagnosis = readJsonValue(json, "diagnosis");
     const std::string diagnosisSummary = readJsonString(diagnosis, "summary");
     if (!diagnosisSummary.empty()) out << "\nANALISE DA IA: " << diagnosisSummary << "\n";
-    const std::string proposal = readJsonValue(json, "proposal");
+    std::string proposal = readJsonValue(json, "proposal");
+    if (proposal.empty()) proposal = readJsonValue(json, "next_proposal");
     const std::string proposalStatus = readJsonString(proposal, "status");
     if (!proposalStatus.empty()) out << "\nPROPOSTA DE CORRECAO: " << proposalStatus << "\n";
     const std::string proposalSummary = readJsonString(proposal, "summary");
@@ -1820,7 +1821,7 @@ void Editor::drawAiPanel() {
                         ? "Os testes falharam. Voce pode solicitar uma proposta de correcao para revisar."
                         : "Analise do projeto e testes concluida. Consulte o resultado abaixo.");
             } else if (aiJobKind_ == 5) {
-                aiRepairPreview_ = result;
+                aiRepairPreview_ = formatRepairCheck(result);
                 if (result.rfind("APPROVAL_FAILED:", 0) == 0) {
                     aiRepairApproved_ = false;
                     aiRepairStatus_ = result.substr(16);
@@ -1828,11 +1829,23 @@ void Editor::drawAiPanel() {
                     aiRepairApproved_ = true;
                     aiRepairStatus_ = "Correção aplicada, mas não foi possível concluir o reteste: " + result.substr(14);
                 } else {
+                    const std::string nextProposal = readJsonValue(result, "next_proposal");
+                    const std::string nextRepairId = readJsonString(nextProposal, "repair_id");
                     const std::string repairStatus = readJsonString(result, "status");
-                    aiRepairApproved_ = true;
-                    aiRepairStatus_ = repairStatus == "validated"
-                        ? "Correção aplicada e testes aprovados!"
-                        : "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                    if (!nextRepairId.empty()) {
+                        aiRepairId_ = nextRepairId;
+                        aiRepairApproved_ = false;
+                        aiRepairStatus_ = "Os testes ainda falharam. A IA preparou a próxima proposta; revise antes de aprovar.";
+                    } else {
+                        aiRepairApproved_ = true;
+                        if (repairStatus == "validated") {
+                            aiRepairStatus_ = "Correção aplicada e testes aprovados!";
+                        } else if (readJsonString(nextProposal, "status") == "no_safe_patch") {
+                            aiRepairStatus_ = "Os testes ainda falharam, mas a IA não encontrou uma correção segura. É necessária análise manual.";
+                        } else {
+                            aiRepairStatus_ = "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                        }
+                    }
                 }
             }
             if (aiJobKind_ != 3 || !aiJob_.valid()) aiJobKind_ = 0;
