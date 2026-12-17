@@ -2322,7 +2322,7 @@ def test_generate_plan_expands_composite_before_editor_approval(tmp_path, monkey
         encoding="utf-8"
     ).splitlines()
     assert handoff[2] == "5"
-    assert handoff[3] == "CREATE_ENTITY\\tCabana_Floor"
-    assert handoff[4].startswith("SET_MESH\\tCabana_Floor\\tAIGE_Generated/")
-    assert handoff[5].startswith("SET_TRANSFORM\\tCabana_Floor\\t-5.0\\t0.25\\t2.0")
-    assert handoff[7].startswith("SET_PHYSICS\\tCabana_Floor\\t")
+    assert handoff[3] == "CREATE_ENTITY\tCabana_Floor"
+    assert handoff[4].startswith("SET_MESH\tCabana_Floor\tAIGE_Generated/")
+    assert handoff[5].startswith("SET_TRANSFORM\tCabana_Floor\t-5.0\t0.25\t2.0")
+    assert handoff[7].startswith("SET_PHYSICS\tCabana_Floor\t")
