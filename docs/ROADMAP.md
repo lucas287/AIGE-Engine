@@ -44,7 +44,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Lua engine bindings, script components and play-mode execution
 - [ ] Script hot reload
 - [x] Initial physics and AABB box collision system (fixed-step, gravity, restitution and broadphase)
-- [ ] Character-controller movement integrated with collision resolution
+- [x] Character-controller movement integrated with collision resolution (headless integration covers W/S, wall blocking, jumping, gravity and landing)
 - [ ] Audio
 - [x] Lua player movement prototype with normalized diagonal movement, sprint and yaw-relative movement
 - [x] Lua physics bridge for grounded checks and jumping
