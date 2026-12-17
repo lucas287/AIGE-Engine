@@ -205,6 +205,56 @@ std::string formatSpatialWarnings(const std::string& json) {
     return summary.str();
 }
 
+std::string formatConstructionReport(const std::string& json) {
+    const std::string report = readJsonValue(json, "construction_report");
+    if (report.empty()) return {};
+
+    const std::string status = readJsonString(report, "status");
+    const std::string actionCount = readJsonString(report, "action_count");
+    const std::string warningCount = readJsonString(report, "spatial_warning_count");
+    std::ostringstream out;
+    out << (status == "review_required" ? "REVISAO NECESSARIA" : "VERIFICACOES CONCLUIDAS") << "\n";
+    if (!actionCount.empty()) out << "Acoes planejadas: " << actionCount << "\n";
+    if (!warningCount.empty()) out << "Avisos espaciais: " << warningCount << "\n";
+
+    const std::string checks = readJsonValue(report, "checks");
+    const size_t arrayStart = checks.find('[');
+    if (arrayStart != std::string::npos) {
+        size_t pos = arrayStart + 1;
+        while (pos < checks.size()) {
+            pos = checks.find_first_not_of(" \t\r\n,", pos);
+            if (pos == std::string::npos || checks[pos] == ']') break;
+            if (checks[pos] != '{') break;
+            const size_t start = pos;
+            int depth = 0;
+            bool inString = false, escaped = false;
+            for (; pos < checks.size(); ++pos) {
+                const char ch = checks[pos];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (ch == '\\') escaped = true;
+                    else if (ch == '"') inString = false;
+                } else {
+                    if (ch == '"') inString = true;
+                    else if (ch == '{') ++depth;
+                    else if (ch == '}' && --depth == 0) { ++pos; break; }
+                }
+            }
+            if (depth != 0) break;
+            const std::string item = checks.substr(start, pos - start);
+            const std::string checkStatus = readJsonString(item, "status");
+            const std::string code = readJsonString(item, "code");
+            const std::string message = readJsonString(item, "message");
+            out << (checkStatus == "warning" ? "[REVISAR] " : "[OK] ") << code;
+            if (!message.empty()) out << ": " << message;
+            out << "\n";
+        }
+    }
+    const std::string scope = readJsonString(report, "scope");
+    if (!scope.empty()) out << "\nEscopo: " << scope;
+    return out.str();
+}
+
 std::string formatProjectCheck(const std::string& json) {
     if (json.rfind("Orquestrador HTTP", 0) == 0) return json;
     std::ostringstream out;
@@ -2088,6 +2138,14 @@ void Editor::drawAiPanel() {
             ImGui::BeginChild("AIPlanPreview", ImVec2(0, 120), true);
             ImGui::TextWrapped("%s", aiPlanPreview_.c_str());
             ImGui::EndChild();
+            const std::string constructionReport = formatConstructionReport(aiPlanPreview_);
+            if (!constructionReport.empty()) {
+                ImGui::Separator();
+                ImGui::Text("RELATORIO DE QUALIDADE DA CONSTRUCAO");
+                ImGui::BeginChild("AIConstructionReport", ImVec2(0, 125), true);
+                ImGui::TextWrapped("%s", constructionReport.c_str());
+                ImGui::EndChild();
+            }
             const std::string spatialPreview = formatSpatialWarnings(aiPlanPreview_);
             if (!spatialPreview.empty()) {
                 ImGui::Separator();
