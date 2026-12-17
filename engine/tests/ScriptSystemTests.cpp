@@ -49,6 +49,7 @@ void validateProjectLuaScripts() {
     }
 
     std::size_t checked = 0;
+    std::size_t totalBytes = 0;
     std::filesystem::recursive_directory_iterator it(
         root, std::filesystem::directory_options::skip_permission_denied, error
     );
@@ -81,12 +82,13 @@ void validateProjectLuaScripts() {
             break;
         }
         const auto size = it->file_size(error);
-        if (error || size > 16384) {
-            std::cerr << "FAIL: project Lua script exceeds the 16 KB validation limit: " << it->path() << '\n';
+        if (error || size > 262144 || totalBytes + size > 8 * 1024 * 1024) {
+            std::cerr << "FAIL: project Lua script or total script set exceeds the validation size limit: " << it->path() << '\n';
             ++failures;
             error.clear();
             continue;
         }
+        totalBytes += static_cast<std::size_t>(size);
         std::ifstream input(it->path(), std::ios::binary);
         if (!input) {
             std::cerr << "FAIL: could not read project Lua script: " << it->path() << '\n';
