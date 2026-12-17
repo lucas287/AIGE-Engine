@@ -1420,6 +1420,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     validated = []
     normalized_actions = []
     composite_colliders = []
+    collider_size_warnings = []
     for action in request.actions:
         if action.type != "create_composite":
             normalized_actions.append(action)
@@ -1461,6 +1462,24 @@ def propose_plan(task_id: str, request: PlanRequest):
                 # Composite collision is deliberately static and bounded. Use the part's
                 # primitive dimensions as a box collider; thin dimensions get a safe minimum.
                 half_extents = [max(0.05, value * 0.5) for value in part.scale]
+                inflated_axes = [
+                    axis for axis, value in enumerate(part.scale) if value * 0.5 < 0.05
+                ]
+                if inflated_axes:
+                    axis_names = ["X", "Y", "Z"]
+                    collider_size_warnings.append({
+                        "code": "composite_collider_minimum_inflation",
+                        "entities": [entity_name],
+                        "axes": [axis_names[axis] for axis in inflated_axes],
+                        "visual_half_extents": [round(part.scale[axis] * 0.5, 4) for axis in inflated_axes],
+                        "collider_half_extent": 0.05,
+                        "message": (
+                            f"Collider for {entity_name} is larger than its visual part on "
+                            f"{', '.join(axis_names[axis] for axis in inflated_axes)} because "
+                            "the engine enforces a 0.05 minimum half-extent."
+                        ),
+                        "approximation": "Visual half-extents are derived from primitive scale; rotation is not included.",
+                    })
                 normalized_actions.append(PlannedAction(
                     type="set_physics", entity_id=entity_name, half_extents=half_extents,
                     mass=1.0, restitution=0.0, use_gravity=False, is_static=True,
@@ -1547,7 +1566,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
     task["plan"] = validated
-    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders)
+    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders) + collider_size_warnings
     task["provider"] = request.provider
     task["status"] = "planned"
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
