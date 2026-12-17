@@ -113,9 +113,10 @@ int main() {
           gameplayPhysics.addBoxBody(gameplayPlayer, {{0.5f, 0.5f, 0.5f}}, gameplayPlayerBody),
           "create floor and player physics bodies for the integrated gameplay test");
     aige::PhysicsComponent floorComponent;
-    floorComponent.body = gameplayFloorBody;
+    floorComponent.body.isStatic = true;
+    floorComponent.body.useGravity = false;
     aige::PhysicsComponent playerComponent;
-    playerComponent.body = gameplayPlayerBody;
+    playerComponent.body.useGravity = false;
     check(gameplayScene.setPhysics(gameplayFloor, floorComponent) &&
           gameplayScene.setPhysics(gameplayPlayer, playerComponent) &&
           gameplayScene.setScript(gameplayPlayer, aige::ScriptComponent{"character_controller.lua", true}),
