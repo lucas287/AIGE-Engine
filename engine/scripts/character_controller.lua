@@ -18,10 +18,10 @@ function OnUpdate(dt)
 
     local x, z = 0.0, 0.0
 
-    if input.is_action_down("move_forward") then z = z - 1.0 end
-    if input.is_action_down("move_backward") then z = z + 1.0 end
-    if input.is_action_down("move_left") then x = x - 1.0 end
-    if input.is_action_down("move_right") then x = x + 1.0 end
+    if input.is_action_down("moveforward") then z = z - 1.0 end
+    if input.is_action_down("movebackward") then z = z + 1.0 end
+    if input.is_action_down("moveleft") then x = x - 1.0 end
+    if input.is_action_down("moveright") then x = x + 1.0 end
 
     local length = math.sqrt(x * x + z * z)
     if length <= 0.0 then return end
