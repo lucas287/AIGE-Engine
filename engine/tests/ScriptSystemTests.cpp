@@ -100,27 +100,35 @@ int main() {
 
     aige::Scene gameplayScene;
     const auto gameplayFloor = gameplayScene.createEntity("Floor");
+    const auto gameplayWall = gameplayScene.createEntity("Wall");
     const auto gameplayPlayer = gameplayScene.createEntity("Player");
     gameplayScene.transform(gameplayFloor)->value.position = {0.0f, -0.5f, 0.0f};
+    gameplayScene.transform(gameplayWall)->value.position = {0.0f, 0.0f, -2.0f};
     gameplayScene.transform(gameplayPlayer)->value.position = {0.0f, 0.5f, 0.0f};
     aige::RigidBody gameplayFloorBody;
     gameplayFloorBody.isStatic = true;
     gameplayFloorBody.useGravity = false;
+    aige::RigidBody gameplayWallBody;
+    gameplayWallBody.isStatic = true;
+    gameplayWallBody.useGravity = false;
     aige::RigidBody gameplayPlayerBody;
-    gameplayPlayerBody.useGravity = false;
     aige::PhysicsWorld gameplayPhysics;
     check(gameplayPhysics.addBoxBody(gameplayFloor, {{5.0f, 0.5f, 5.0f}}, gameplayFloorBody) &&
+          gameplayPhysics.addBoxBody(gameplayWall, {{2.0f, 2.0f, 0.5f}}, gameplayWallBody) &&
           gameplayPhysics.addBoxBody(gameplayPlayer, {{0.5f, 0.5f, 0.5f}}, gameplayPlayerBody),
-          "create floor and player physics bodies for the integrated gameplay test");
+          "create floor, wall, and gravity-enabled player physics bodies");
     aige::PhysicsComponent floorComponent;
     floorComponent.body.isStatic = true;
     floorComponent.body.useGravity = false;
+    aige::PhysicsComponent wallComponent;
+    wallComponent.body.isStatic = true;
+    wallComponent.body.useGravity = false;
     aige::PhysicsComponent playerComponent;
-    playerComponent.body.useGravity = false;
     check(gameplayScene.setPhysics(gameplayFloor, floorComponent) &&
+          gameplayScene.setPhysics(gameplayWall, wallComponent) &&
           gameplayScene.setPhysics(gameplayPlayer, playerComponent) &&
           gameplayScene.setScript(gameplayPlayer, aige::ScriptComponent{"character_controller.lua", true}),
-          "attach persistent physics and the production Lua controller to the player");
+          "attach floor, wall, player physics, and the production Lua controller");
 
     aige::ScriptSystem gameplayScripts;
     check(gameplayScripts.start(gameplayScene, gameplayAssets.string(), &gameplayPhysics),
@@ -130,9 +138,14 @@ int main() {
     const auto* gameplayTransform = gameplayScene.transform(gameplayPlayer);
     check(gameplayTransform && std::abs(gameplayTransform->value.position.z + 0.5f) < 0.002f,
           "integrated controller moves forward on W along negative Z");
+    gameplayScripts.update(gameplayScene, 0.1f);
+    gameplayScripts.update(gameplayScene, 0.1f);
+    check(gameplayTransform && std::abs(gameplayTransform->value.position.z + 1.0f) < 0.003f,
+          "integrated controller stops at a solid wall instead of passing through it");
     gameplayScripts.setKeyDown("W", false);
     gameplayScripts.update(gameplayScene, 0.016f);
     gameplayScripts.setKeyDown("S", true);
+    gameplayScripts.update(gameplayScene, 0.1f);
     gameplayScripts.update(gameplayScene, 0.1f);
     check(gameplayTransform && std::abs(gameplayTransform->value.position.z) < 0.003f,
           "integrated controller moves backward on S and returns to its start");
@@ -152,6 +165,15 @@ int main() {
     check(airborneHeight > 0.5f && integratedBody &&
           std::abs(integratedBody->velocity.y - 7.0f) < 0.001f,
           "integrated controller cannot trigger a second jump while airborne");
+    gameplayScripts.setKeyDown("Space", false);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    for (int frame = 0; frame < 180; ++frame) {
+        gameplayPhysics.step(gameplayScene, 1.0f / 60.0f);
+    }
+    check(gameplayScene.transform(gameplayPlayer)->value.position.y > 0.49f &&
+          gameplayScene.transform(gameplayPlayer)->value.position.y < 0.52f &&
+          gameplayPhysics.isGrounded(gameplayScene, gameplayPlayer),
+          "gravity brings the player back to the floor without falling through it");
     gameplayScripts.stop();
     std::filesystem::remove_all(gameplayRoot, error);
 
