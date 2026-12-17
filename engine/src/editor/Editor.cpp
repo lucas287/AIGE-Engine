@@ -1977,7 +1977,7 @@ void Editor::drawAiPanel() {
         aiJobKind_ = 4;
         aiJob_ = std::async(std::launch::async, []() {
             std::string response, error;
-            if (!postOrchestrator(L"/api/repairs/check", "{\"suite\":\"all\"}", response, error)) return error;
+            if (!postOrchestrator(L"/api/repairs/build-check", "{\"suite\":\"all\"}", response, error)) return error;
             return response;
         });
     }
@@ -2006,7 +2006,7 @@ void Editor::drawAiPanel() {
             aiJobKind_ = 4;
             aiJob_ = std::async(std::launch::async, []() {
                 std::string response, error;
-                if (!postOrchestrator(L"/api/repairs/check", "{\"suite\":\"all\"}", response, error)) return error;
+                if (!postOrchestrator(L"/api/repairs/build-check", "{\"suite\":\"all\"}", response, error)) return error;
                 return response;
             });
         }
