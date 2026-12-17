@@ -1719,7 +1719,8 @@ void Editor::drawAiPanel() {
                     aiJobStatus_ = result;
                 }
             } else if (aiJobKind_ == 4) {
-                aiRepairId_ = readJsonString(result, "repair_id");
+                const std::string repairProposal = readJsonValue(result, "proposal");
+                aiRepairId_ = readJsonString(repairProposal, "repair_id");
                 aiRepairPreview_ = result;
                 aiRepairApproved_ = false;
                 if (!aiRepairId_.empty()) {
