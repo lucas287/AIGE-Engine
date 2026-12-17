@@ -60,6 +60,20 @@ int main() {
     expect(assets.size() == previousSize,
            "failed scan does not replace the previous registry result");
 
+    error.clear();
+    expect(!aige::AssetRegistry::scan(root / "Assets", assets, &error, 1),
+           "asset scan stops when the configured entry limit is exceeded");
+    expect(error.find("limit exceeded") != std::string::npos,
+           "asset scan limit reports a clear error");
+    expect(assets.size() == previousSize,
+           "asset scan limit failure preserves the previous registry result");
+
+    error.clear();
+    expect(!aige::AssetRegistry::scan(root / "Assets", assets, &error, 0),
+           "zero asset scan limit is rejected");
+    expect(assets.size() == previousSize,
+           "zero scan limit does not replace the previous registry result");
+
     const auto importSource = root / "External" / "character.glb";
     touch(importSource, "model-data");
     std::filesystem::path importedPath;
