@@ -1238,6 +1238,35 @@ def build_and_run_tests(request: TestRunRequest):
     return run_engine_build_and_tests(request)
 
 
+@app.post("/api/tests/build-check")
+def build_and_diagnose_tests(request: TestRunRequest):
+    """Configure, build, test, and automatically diagnose any build or test failure."""
+    result = run_engine_build_and_tests(request)
+    if result["status"] == "passed":
+        return {"test_run": result, "diagnosis": None}
+
+    try:
+        diagnosis = diagnose_test_result(
+            result["suite"], result["exit_code"],
+            structured_test_output(result), result.get("stderr", ""),
+        )
+    except ProviderError as exc:
+        diagnosis = {
+            "status": "unavailable",
+            "message": str(exc),
+            "needs_human_review": True,
+        }
+
+    audit({
+        "event": "build_tests_diagnosed",
+        "suite": result["suite"],
+        "status": result["status"],
+        "failed_phase": result.get("build", {}).get("phase"),
+        "diagnosis_available": diagnosis.get("status") != "unavailable",
+    })
+    return {"test_run": result, "diagnosis": diagnosis}
+
+
 @app.post("/api/tests/diagnose")
 def diagnose_test_run(request: TestDiagnosisRequest):
     """Analyze captured test output. This endpoint never edits files or runs commands."""
