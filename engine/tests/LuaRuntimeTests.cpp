@@ -28,6 +28,13 @@ int main() {
     check(runtime.initialize(), "initialize Lua runtime");
     check(runtime.isInitialized(), "runtime reports initialized state");
     check(runtime.initialize(), "initialization is idempotent");
+    check(runtime.validateSource("function OnStart() end\\nfunction OnUpdate(dt) end", "valid-project-script"),
+          "validate Lua syntax without executing the script");
+    check(!runtime.validateSource("function OnStart(", "invalid-project-script"),
+          "reject invalid Lua syntax");
+    check(!runtime.lastError().empty(), "expose Lua syntax validation error");
+    check(runtime.executeString("assert(true)"),
+          "syntax validation leaves the runtime stack usable");
     check(runtime.executeString("assert(type(input) == 'table' and type(input.is_key_down) == 'function')"),
           "register gameplay input API");
     check(runtime.executeString("assert(type(input.is_action_down) == 'function' and type(input.was_action_pressed) == 'function' and type(input.was_action_released) == 'function' and type(input.bind_action) == 'function' and type(input.clear_action) == 'function')"),
