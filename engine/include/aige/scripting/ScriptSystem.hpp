@@ -19,6 +19,7 @@ public:
     ScriptSystem& operator=(const ScriptSystem&) = delete;
 
     bool start(Scene& scene, const std::string& assetsDirectory, PhysicsWorld* physicsWorld = nullptr);
+    bool validateSource(const std::string& source, std::string& error) const;
     void update(Scene& scene, float deltaSeconds);
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
