@@ -159,7 +159,7 @@ class ProjectDiagnosisRequest(BaseModel):
 
 
 class TestRunRequest(BaseModel):
-    suite: Literal["all", "physics"] = "all"
+    suite: Literal["all", "physics", "gameplay"] = "all"
 
 
 class ProjectCheckRequest(BaseModel):
@@ -168,7 +168,7 @@ class ProjectCheckRequest(BaseModel):
 
 
 class TestDiagnosisRequest(BaseModel):
-    suite: Literal["all", "physics"]
+    suite: Literal["all", "physics", "gameplay"]
     exit_code: int = Field(ge=0, le=255)
     stdout: str = Field(default="", max_length=20000)
     stderr: str = Field(default="", max_length=20000)
@@ -994,6 +994,8 @@ def run_allowlisted_tests(request: TestRunRequest):
     command = [ctest, "--test-dir", str(build_dir), "--output-on-failure"]
     if request.suite == "physics":
         command.extend(["-R", "^aige_physics_tests$"])
+    elif request.suite == "gameplay":
+        command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"])
 
     started = datetime.now(timezone.utc)
     try:
