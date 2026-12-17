@@ -1368,11 +1368,11 @@ def test_composite_blueprint_expands_to_editable_entities_and_approved_assets(tm
     assert approved.status_code == 200, approved.text
     lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert lines[2] == "8"
-    assert "CREATE_ENTITY\\tCasa_Base" in lines
-    assert "CREATE_ENTITY\\tCasa_Telhado" in lines
-    assert len([line for line in lines if line.startswith("SET_MESH\\t")]) == 2
-    assert len([line for line in lines if line.startswith("SET_TRANSFORM\\t")]) == 2
-    assert len([line for line in lines if line.startswith("SET_MATERIAL\\t")]) == 2
+    assert "CREATE_ENTITY\tCasa_Base" in lines
+    assert "CREATE_ENTITY\tCasa_Telhado" in lines
+    assert len([line for line in lines if line.startswith("SET_MESH\t")]) == 2
+    assert len([line for line in lines if line.startswith("SET_TRANSFORM\t")]) == 2
+    assert len([line for line in lines if line.startswith("SET_MATERIAL\t")]) == 2
     generated = list((project / "Assets" / "AIGE_Generated").glob("*.obj"))
     assert len(generated) == 2
     assert {path.read_text(encoding="utf-8").splitlines()[0] for path in generated} == {
