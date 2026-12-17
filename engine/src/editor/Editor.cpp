@@ -210,8 +210,8 @@ std::string formatConstructionReport(const std::string& json) {
     if (report.empty()) return {};
 
     const std::string status = readJsonString(report, "status");
-    const std::string actionCount = readJsonString(report, "action_count");
-    const std::string warningCount = readJsonString(report, "spatial_warning_count");
+    const std::string actionCount = readJsonValue(report, "action_count");
+    const std::string warningCount = readJsonValue(report, "spatial_warning_count");
     std::ostringstream out;
     out << (status == "review_required" ? "REVISAO NECESSARIA" : "VERIFICACOES CONCLUIDAS") << "\n";
     if (!actionCount.empty()) out << "Acoes planejadas: " << actionCount << "\n";
