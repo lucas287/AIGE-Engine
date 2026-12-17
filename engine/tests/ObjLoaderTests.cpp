@@ -93,6 +93,21 @@ int main() {
     const auto empty = writeFixture("empty.obj", "# no geometry\n");
     check(!aige::ObjLoader::load(empty, mesh, &error), "rejects empty geometry");
 
+    const auto oversized = std::filesystem::temp_directory_path() /
+        "aige_obj_loader_tests" / "oversized_indices.obj";
+    {
+        std::ofstream file(oversized, std::ios::binary);
+        file << "v 0 0 0\nv 1 0 0\nv 0 1 0\n";
+        for (int i = 0; i < 1'000'001; ++i) file << "f 1 2 3\n";
+    }
+    const std::size_t preservedIndices = mesh.indices.size();
+    check(!aige::ObjLoader::load(oversized, mesh, &error),
+          "rejects OBJ meshes above the total triangle budget");
+    check(error.find("limite de triangulos") != std::string::npos,
+          "reports the OBJ triangle budget limit");
+    check(mesh.indices.size() == preservedIndices,
+          "oversized OBJ failure preserves previous output");
+
     std::error_code ignored;
     std::filesystem::remove_all(triangle.parent_path(), ignored);
 
