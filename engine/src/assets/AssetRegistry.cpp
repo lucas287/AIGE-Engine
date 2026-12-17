@@ -110,8 +110,14 @@ bool AssetRegistry::importFile(
 bool AssetRegistry::scan(
     const std::filesystem::path& assetsDirectory,
     std::vector<AssetEntry>& output,
-    std::string* error
+    std::string* error,
+    std::size_t maxEntries
 ) {
+    if (maxEntries == 0) {
+        setError(error, "Asset scan limit must be greater than zero.");
+        return false;
+    }
+
     std::error_code ec;
     if (assetsDirectory.empty() ||
         !std::filesystem::is_directory(assetsDirectory, ec) || ec) {
@@ -132,14 +138,20 @@ bool AssetRegistry::scan(
         return false;
     }
 
+    std::size_t visitedEntries = 0;
     while (iterator != end) {
+        if (visitedEntries >= maxEntries) {
+            setError(error, "Asset scan limit exceeded; narrow the Assets folder or increase the limit.");
+            return false;
+        }
+        ++visitedEntries;
+
         const auto entry = *iterator;
         std::error_code entryError;
         const auto status = entry.symlink_status(entryError);
 
-        if (!entryError && std::filesystem::is_symlink(status)) {
-            if (entry.is_directory(entryError)) iterator.disable_recursion_pending();
-        } else if (!entryError && std::filesystem::is_regular_file(status) &&
+        if (!entryError && !std::filesystem::is_symlink(status) &&
+            std::filesystem::is_regular_file(status) &&
                    isSupported(entry.path())) {
             auto relative = std::filesystem::relative(entry.path(), assetsDirectory, entryError);
             if (!entryError) {
