@@ -2533,3 +2533,46 @@ def test_composite_plan_has_no_spatial_warnings_for_separated_colliders(tmp_path
     }]})
     assert response.status_code == 200, response.text
     assert response.json()["spatial_warnings"] == []
+
+
+
+def test_generated_plan_spatial_warnings_survive_approval_and_task_reload(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [{
+        "type": "create_composite",
+        "name": "Gate",
+        "parts": [
+            {"name": "LeftPost", "primitive": "cube", "position": [-0.25, 1, 0],
+             "scale": [1, 2, 1], "collision": True},
+            {"name": "RightPost", "primitive": "cube", "position": [0.25, 1, 0],
+             "scale": [1, 2, 1], "collision": True},
+        ],
+    }])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a gate with two posts"
+    }).json()["task_id"]
+
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert generated.status_code == 200, generated.text
+    warnings = generated.json()["spatial_warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["entities"] == ["Gate_LeftPost", "Gate_RightPost"]
+
+    reloaded = client.get(f"/api/tasks/{task_id}")
+    assert reloaded.status_code == 200
+    assert reloaded.json()["spatial_warnings"] == warnings
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+    after_approval = client.get(f"/api/tasks/{task_id}")
+    assert after_approval.status_code == 200
+    assert after_approval.json()["spatial_warnings"] == warnings
