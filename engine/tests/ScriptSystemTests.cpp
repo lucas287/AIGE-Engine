@@ -63,7 +63,8 @@ void validateProjectLuaScripts() {
             continue;
         }
         const auto resolved = std::filesystem::weakly_canonical(candidate, error);
-        if (error || resolved == projectRoot || projectRoot not in resolved.parents) {
+        const auto relative = resolved.lexically_relative(projectRoot);
+        if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
             std::cerr << "FAIL: project Lua scripts directory escapes the project: " << candidate << '\n';
             ++failures;
             error.clear();
