@@ -69,14 +69,36 @@ def test_playable_scene_report_passes_complete_player_setup():
         {"type": "create_primitive", "entity_id": "Floor", "primitive": "plane"},
         {"type": "set_physics", "entity_id": "Floor",
          "is_static": True, "use_gravity": False},
-        {"type": "create_entity", "name": "Main Camera"},
-        {"type": "set_camera", "entity_id": "Main Camera", "primary": True},
     ], [])
 
     check = next(item for item in report["checks"]
                  if item["code"] == "playable_scene_structure")
     assert check["status"] == "passed"
     assert report["status"] == "checks_passed"
+
+
+
+
+def test_playable_scene_report_warns_if_default_camera_is_disabled():
+    report = main.build_construction_report([
+        {"type": "create_scene", "name": "Prototype"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_physics", "entity_id": "Player",
+         "is_static": False, "use_gravity": True},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "function OnUpdate(dt) end"},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "create_primitive", "entity_id": "Floor", "primitive": "plane"},
+        {"type": "set_physics", "entity_id": "Floor",
+         "is_static": True, "use_gravity": False},
+        {"type": "set_camera", "entity_id": "Main Camera", "primary": False},
+    ], [])
+
+    check = next(item for item in report["checks"]
+                 if item["code"] == "playable_scene_structure")
+    assert check["status"] == "warning"
+    assert "primary camera" in check["message"]
 
 
 def test_parse_ctest_results_extracts_pass_fail_and_duration():
