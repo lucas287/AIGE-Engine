@@ -1647,6 +1647,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
 
     # Scene labels remain planning metadata; supported editor actions are serialized below.
     editor_actions = []
+    script_updates = []
     for action in task["plan"]:
         action_type = action.get("type")
         if action_type == "create_scene":
