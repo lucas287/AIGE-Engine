@@ -113,7 +113,7 @@ std::string formatSpatialWarnings(const std::string& json) {
     size_t pos = arrayStart + 1;
     int count = 0;
     while (pos < warnings.size()) {
-        pos = warnings.find_first_not_of(" \\t\\r\\n,", pos);
+        pos = warnings.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || warnings[pos] == ']') break;
         if (warnings[pos] != '{') return "Avisos espaciais em formato invalido.";
 
@@ -125,7 +125,7 @@ std::string formatSpatialWarnings(const std::string& json) {
             const char ch = warnings[pos];
             if (inString) {
                 if (escaped) escaped = false;
-                else if (ch == '\\\\') escaped = true;
+                else if (ch == '\\') escaped = true;
                 else if (ch == '"') inString = false;
             } else {
                 if (ch == '"') inString = true;
@@ -140,22 +140,22 @@ std::string formatSpatialWarnings(const std::string& json) {
 
         const std::string item = warnings.substr(objectStart, pos - objectStart);
         ++count;
-        out << "\\n[ATENCAO] " << readJsonString(item, "code") << "\\n";
+        out << "\n[ATENCAO] " << readJsonString(item, "code") << "\n";
         const std::string message = readJsonString(item, "message");
-        if (!message.empty()) out << message << "\\n";
+        if (!message.empty()) out << message << "\n";
         const std::string entities = readJsonValue(item, "entities");
-        if (!entities.empty()) out << "Objetos envolvidos: " << entities << "\\n";
+        if (!entities.empty()) out << "Objetos envolvidos: " << entities << "\n";
         const std::string overlap = readJsonValue(item, "overlap_depth");
-        if (!overlap.empty()) out << "Profundidade da sobreposicao (X, Y, Z): " << overlap << "\\n";
+        if (!overlap.empty()) out << "Profundidade da sobreposicao (X, Y, Z): " << overlap << "\n";
         const std::string approximation = readJsonString(item, "approximation");
-        if (!approximation.empty()) out << "Limite da verificacao: " << approximation << "\\n";
-        pos = warnings.find_first_not_of(" \\t\\r\\n,", pos);
+        if (!approximation.empty()) out << "Limite da verificacao: " << approximation << "\n";
+        pos = warnings.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || warnings[pos] == ']') break;
     }
 
     if (count == 0) return "Nenhuma sobreposicao significativa entre colisores estaticos foi detectada.";
     std::ostringstream summary;
-    summary << count << " aviso(s) espacial(is) encontrado(s). Revise antes de aprovar a construcao.\\n"
+    summary << count << " aviso(s) espacial(is) encontrado(s). Revise antes de aprovar a construcao.\n"
             << out.str();
     return summary.str();
 }
