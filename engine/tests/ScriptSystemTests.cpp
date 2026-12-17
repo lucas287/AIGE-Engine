@@ -64,6 +64,7 @@ void validateProjectLuaScripts() {
             std::cerr << "FAIL: symlink found in project Lua scripts: " << it->path() << '\\n';
             ++failures;
             if (it->is_directory(error)) it.disable_recursion_pending();
+            error.clear();
             continue;
         }
         if (error || !it->is_regular_file(error) || error) {
@@ -92,9 +93,9 @@ void validateProjectLuaScripts() {
             ++failures;
             continue;
         }
-        const std::string source(
+        const std::string source{
             std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()
-        );
+        };
         if (!validator.validateSource(source, it->path().string())) {
             std::cerr << "FAIL: Lua syntax error in " << it->path()
                       << ": " << validator.lastError() << '\\n';
