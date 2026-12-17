@@ -184,3 +184,94 @@ def test_repair_history_skips_corrupt_and_non_object_records(tmp_path, monkeypat
     body = response.json()
     assert body["count"] == 1
     assert body["items"][0]["repair_id"] == valid_id
+
+
+def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    tasks = tmp_path / "tasks"
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    generated = {"count": 0}
+
+    def fake_generate_edits(*args):
+        generated["count"] += 1
+        if generated["count"] == 1:
+            return {
+                "summary": "Initial safe repair.",
+                "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "Apply first fix."}],
+            }
+        return {
+            "summary": "Complete the collision fix.",
+            "edits": [{"path": "Physics.cpp", "old_text": "after", "new_text": "fixed", "reason": "Address the remaining failing assertion."}],
+        }
+
+    monkeypatch.setattr(repairs, "_generate_edits", fake_generate_edits)
+
+    first = client.post("/api/repairs/propose", json={
+        "suite": "physics", "exit_code": 1, "stdout": "initial failure"
+    })
+    assert first.status_code == 200, first.text
+    first_id = first.json()["repair_id"]
+    approved = client.post(f"/api/repairs/{first_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    assert target.read_text(encoding="utf-8") == "after"
+
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 8,
+        "stdout": "1/1 Test #1: aige_physics_tests ....***Failed 0.1 sec",
+        "stderr": "", "test_summary": {"test_count": 1, "counts": {"passed": 0, "failed": 1},
+        "test_cases": [{"name": "aige_physics_tests", "status": "failed"}], "complete": True},
+    })
+    monkeypatch.setattr(repairs, "diagnose_test_result", lambda *args: {
+        "summary": "The same physics test still fails.",
+        "likely_causes": ["The previous change was incomplete."],
+        "next_steps": ["Inspect the remaining collision response."],
+        "needs_human_review": True,
+    })
+    retested = client.post(f"/api/repairs/{first_id}/retest")
+    assert retested.status_code == 200, retested.text
+    body = retested.json()
+    assert body["status"] == "tests_failed"
+    assert body["diagnosis"]["summary"] == "The same physics test still fails."
+    assert body["next_proposal"]["status"] == "proposed"
+    assert body["next_proposal"]["iteration"] == 2
+    next_id = body["next_proposal"]["repair_id"]
+    assert target.read_text(encoding="utf-8") == "after"
+
+    second = client.get(f"/api/repairs/{next_id}")
+    assert second.status_code == 200
+    assert second.json()["status"] == "proposed"
+    assert second.json()["iteration"] == 2
+    assert second.json()["parent_repair_id"] == first_id
+
+
+def test_retest_stops_proposing_after_iteration_limit(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("fixed", encoding="utf-8")
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "TASKS", tasks)
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    repair_id = "repair-" + "c" * 32
+    (tasks / f"{repair_id}.json").write_text(json.dumps({
+        "repair_id": repair_id, "status": "applied", "suite": "physics",
+        "iteration": repairs.MAX_REPAIR_ITERATIONS, "edits": [],
+    }), encoding="utf-8")
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 1,
+        "stdout": "failed", "stderr": "",
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: pytest.fail("retry limit must prevent another proposal"))
+    response = client.post(f"/api/repairs/{repair_id}/retest")
+    assert response.status_code == 200
+    assert response.json()["next_proposal"] is None
+    assert response.json()["iteration"] == repairs.MAX_REPAIR_ITERATIONS
+
