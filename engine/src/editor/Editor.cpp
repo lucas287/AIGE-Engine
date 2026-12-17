@@ -2873,6 +2873,19 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 std::any_of(relativeCheck.begin(), relativeCheck.end(), [](const auto& part) { return part == ".."; })) {
                 rejectPlan("script Lua fora de Assets."); return;
             }
+
+            const auto scriptSize = std::filesystem::file_size(scriptFile, pathError);
+            if (pathError || scriptSize == 0 || scriptSize > 256 * 1024) {
+                rejectPlan("script Lua vazio ou excede o limite de validacao (256 KB)."); return;
+            }
+            std::ifstream scriptInput(scriptFile, std::ios::binary);
+            if (!scriptInput) { rejectPlan("nao foi possivel ler o script Lua."); return; }
+            const std::string scriptSource((std::istreambuf_iterator<char>(scriptInput)),
+                                           std::istreambuf_iterator<char>());
+            std::string scriptError;
+            if (!scriptSystem_.validateSource(scriptSource, scriptError)) {
+                rejectPlan("sintaxe Lua invalida: " + scriptError); return;
+            }
         } else {
             rejectPlan("acao desconhecida ou campos invalidos.");
             return;
