@@ -1506,6 +1506,7 @@ def test_composite_blueprint_expands_to_editable_entities_and_approved_assets(tm
     assert [item["type"] for item in actions].count("create_primitive") == 2
     assert actions[2]["position"] == [10.0, 0.5, 5.0]
     assert actions[6]["position"] == [10.0, 2.0, 5.0]
+    assert not any(item["type"] == "set_physics" for item in actions)
 
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
@@ -1521,6 +1522,48 @@ def test_composite_blueprint_expands_to_editable_entities_and_approved_assets(tm
     assert {path.read_text(encoding="utf-8").splitlines()[0] for path in generated} == {
         "o AIGE_cube", "o AIGE_cone"
     }
+
+
+def test_composite_blueprint_adds_static_collision_only_when_requested(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Build a solid wall"
+    }).json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Wall",
+        "parts": [{
+            "name": "Stone", "primitive": "cube",
+            "position": [0, 1, 0], "scale": [4, 2, 0.5],
+            "base_color": [0.4, 0.4, 0.4],
+            "roughness": 0.9, "metallic": 0.0, "collision": True,
+        }]
+    }]})
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    physics = next(item for item in actions if item["type"] == "set_physics")
+    assert physics["entity_id"] == "Wall_Stone"
+    assert physics["half_extents"] == [2.0, 1.0, 0.25]
+    assert physics["is_static"] is True
+    assert physics["use_gravity"] is False
+    assert physics["mass"] == 1.0
+    assert physics["restitution"] == 0.0
+
+    decorative = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Decoration",
+        "parts": [{
+            "name": "Trim", "primitive": "cube", "scale": [1, 0.1, 1],
+            "base_color": [0.8, 0.8, 0.8], "roughness": 0.5,
+            "metallic": 0.0, "collision": False,
+        }]
+    }]})
+    assert decorative.status_code == 200, decorative.text
+    assert not any(item["type"] == "set_physics" for item in decorative.json()["plan"])
 
 
 def test_composite_blueprint_rejects_duplicate_names_and_unsafe_values(tmp_path, monkeypatch):
