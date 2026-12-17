@@ -70,15 +70,15 @@ For native `.aige` files, the inspector also parses the versioned `AIGE_SCENE` s
 
 The `generate-plan` provider context receives these summaries as `__aige_scene_structure__.json`, alongside the source snapshot and file relationship graph. This helps the planner reason about existing entities and components before proposing changes. Scene names, paths, script text and all parsed project data remain untrusted input; this feature is read-only and does not modify the scene.
 
-## Automated test runner (first stage)
+## Automated build and test runner
 
-The local orchestrator exposes `POST /api/tests/run` to run the already-configured CTest build without accepting arbitrary commands.
+The local orchestrator exposes `POST /api/tests/build-and-run` to configure the fixed AIGE CMake project, compile it in Release mode, and then run an allowlisted CTest suite. It also retains `POST /api/tests/run` for running an existing build without recompiling. Neither endpoint accepts arbitrary commands.
 
 - Run the complete CTest suite: `{"suite":"all"}`
 - Run only the physics tests: `{"suite":"physics"}`
 - The build directory defaults to `<AIGE repository>/engine/build`; override it with `AIGE_ENGINE_BUILD_DIR` if needed.
 - CTest is invoked as an argument list with `shell=False`, a 180-second timeout and captured output. The API does not accept executable names, shell commands or arbitrary test filters.
-- Configure and compile the engine before calling the endpoint. The endpoint never builds or installs dependencies.
+- The build-and-run endpoint uses fixed CMake arguments, a 600-second timeout per build phase, and `shell=False`. It never installs dependencies or accepts executable names, build flags, shell commands, or arbitrary test filters.
 
 Example:
 
@@ -86,9 +86,9 @@ Example:
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/tests/run -ContentType "application/json" -Body '{"suite":"physics"}'
 ```
 
-For the complete first-stage loop, call `POST /api/tests/check` with `{"suite":"physics"}`. It runs CTest and, only when a suite fails, automatically asks the configured AI model to explain the captured output. To analyze an existing captured result separately, send `POST /api/tests/diagnose` with `{"suite":"physics","exit_code":8,"stdout":"...","stderr":"..."}`. This requires `OPENAI_API_KEY` on the orchestrator. The response contains a summary, likely causes, safe next steps and whether human review is needed. Logs are size-limited and treated as untrusted input; this endpoint never edits files or runs commands.
+For a full build-and-test check, call `POST /api/repairs/build-check` with `{"suite":"all"}`. It configures and compiles AIGE, runs the selected CTest suite, and, if compilation or tests fail, asks the configured AI provider for a diagnosis and a bounded C/C++ repair proposal. The AI receives structured per-test outcomes when available. This requires `OPENAI_API_KEY` on the orchestrator. The response includes build phases, test counts, individual test statuses, likely causes, and a proposed diff. No source file is changed until a person explicitly approves the proposal.
 
-This is the first stage of the AI test loop. The orchestrator does not build the engine or install dependencies, and it does not perform automatic retries. Guarded C/C++ repair proposals are available in the section below when tests fail; every change still requires explicit human approval.
+The build commands, source directory, build directory, configuration, parallelism and timeouts are fixed by the orchestrator. No arbitrary shell or terminal command is accepted. The existing `/api/tests/check` and `/api/repairs/check` endpoints remain available for already-configured builds.
 
 ## Editor AI panel
 
@@ -110,18 +110,18 @@ The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0
 
 The orchestrator can now propose narrow C/C++ source edits after a failed test run. It does not apply model output automatically.
 
-1. Run `POST /api/tests/check` and inspect the failure.
-2. Send the captured failure to `POST /api/repairs/propose` with `suite`, non-zero `exit_code`, `stdout` and `stderr`.
-3. Review the returned per-file diff. A proposal is saved as `proposed`; no source file has changed.
-4. Only after reviewing it, call `POST /api/repairs/{repair_id}/approve` with `{"confirm":true}`.
-5. The orchestrator rechecks each exact source snapshot, saves backups under `repair_backups/<repair_id>`, and applies only unique exact-text replacements.
-6. Call `POST /api/repairs/{repair_id}/retest` to rerun the same allowlisted CTest suite and record whether it passes.
+1. Run `POST /api/repairs/build-check` with `{"suite":"all"}`. It configures and builds AIGE before executing tests.
+2. If compilation or tests fail, inspect the diagnosis and per-file diff. The proposal is saved as `proposed`; no source file has changed.
+3. Only after reviewing the proposal, call `POST /api/repairs/{repair_id}/approve` with `{"confirm":true}`.
+4. The orchestrator rechecks each exact source snapshot, saves backups under `repair_backups/<repair_id>`, and applies only unique exact-text replacements.
+5. Call `POST /api/repairs/{repair_id}/retest`. It rebuilds AIGE before running the same allowlisted CTest suite.
+6. If the retest still fails, the AI can prepare another bounded proposal. The chain stops after three iterations. Every follow-up proposal remains unapplied until explicitly approved; the AI never applies its own next patch.
 
 Repair scope is limited to existing `.cpp`, `.hpp`, `.h`, `.cc` and `.c` files under `engine` (or `AIGE_ENGINE_SOURCE_DIR`). Paths outside that root, traversal, symbolic links, new/deleted files, build scripts, dependencies and shell commands are rejected. The model receives a bounded source snapshot and bounded test logs. If the source changes after proposal, approval is rejected and a fresh proposal is required. Backups are retained for manual rollback.
 
-This is a guarded first version, not autonomous self-modification: every patch requires a human approval, and passing CTest does not replace visual/gameplay validation.
+This is a bounded repair loop, not unrestricted self-modification: every patch requires human approval, each retest rebuilds the engine, and no more than three proposal iterations are allowed. Passing CTest does not replace visual/gameplay validation.
 
-The native ImGui panel also exposes a one-click flow: `POST /api/repairs/check` runs the fixed CTest suite and, only on failure, asks the configured model for a bounded patch proposal. The panel displays the returned test/proposal JSON and requires the user to click **Aprovar correcao e retestar** before the orchestrator applies the patch and reruns CTest. If tests pass, no proposal or file edit is created.
+The native ImGui panel exposes **Compilar, testar e analisar falhas**, which calls `POST /api/repairs/build-check`. It displays the CMake configure/build phases, individual test results, AI diagnosis and proposed diff. The user must click **Aprovar correcao e retestar** before the orchestrator applies a patch. After application, the orchestrator rebuilds before retesting; if another failure remains, the editor loads the next proposal into the same approval flow. If tests pass, no proposal or file edit is created.
 
 
 ## Repair attempt history
@@ -151,7 +151,7 @@ The endpoint does **not** launch the game or execute project Lua/scripts. It doe
 
 The ImGui **Criar com IA** panel exposes this endpoint through **Analisar projeto + testar engine**. The result is displayed in the editor; the button is disabled while the game is running or another AI job is active.
 
-When the combined check reports failed tests, the editor offers **Preparar proposta de correcao com IA**. This calls the existing guarded repair-preview flow, which reruns the allowlisted tests and may return a bounded source diff for review. The preview does not modify files; the separate **Aprovar correcao e retestar** action is still required to apply it.
+When the combined project check reports failed tests, the editor offers **Preparar proposta de correcao com IA**. This calls the guarded build-check flow, which rebuilds AIGE, reruns the allowlisted tests and may return a bounded source diff for review. The preview does not modify files; the separate **Aprovar correcao e retestar** action is still required to apply it.
 
 
 ### Construção de objetos compostos pela IA
