@@ -54,6 +54,42 @@ def test_build_and_run_uses_fixed_cmake_commands_then_runs_allowlisted_tests(tmp
     assert all(call[1]["timeout"] == main.BUILD_TIMEOUT_SECONDS for call in captured)
 
 
+def test_build_check_runs_ai_diagnosis_when_build_or_tests_fail(monkeypatch):
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 1,
+        "stdout": "C++ compile failed: missing member", "stderr": "Editor.cpp:42",
+        "build": {"status": "failed", "phase": "build"},
+        "test_summary": None,
+    })
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, code, out, err: {
+        "summary": "The Windows build failed during compilation.",
+        "likely_causes": ["A referenced member may not exist."],
+        "next_steps": ["Inspect the reported source location and verify the API."],
+        "needs_human_review": True,
+    })
+    response = client.post("/api/tests/build-check", json={"suite": "all"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["test_run"]["build"]["phase"] == "build"
+    assert body["diagnosis"]["summary"] == "The Windows build failed during compilation."
+
+
+def test_build_check_skips_ai_when_build_and_tests_pass(monkeypatch):
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "passed", "suite": request.suite, "exit_code": 0,
+        "stdout": "100% tests passed", "stderr": "",
+        "build": {"status": "passed"},
+        "test_summary": {"test_count": 10, "counts": {"passed": 10}},
+    })
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("Diagnosis should not run after a successful build and test run")
+    monkeypatch.setattr(main, "diagnose_test_result", should_not_run)
+    response = client.post("/api/tests/build-check", json={"suite": "all"})
+    assert response.status_code == 200, response.text
+    assert response.json()["diagnosis"] is None
+    assert response.json()["test_run"]["status"] == "passed"
+
+
 def test_build_and_run_stops_when_cmake_configuration_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "BASE", tmp_path)
     monkeypatch.setattr(main, "TEST_BUILD_DIR", tmp_path / "build")
