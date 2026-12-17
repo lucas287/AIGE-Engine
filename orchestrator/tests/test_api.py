@@ -512,14 +512,14 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     script = project / "Assets" / "Scripts" / "player_controller.lua"
     assert not script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    # The mock creator proposes a native scene as part of this plan. Until the
-    # editor bridge can create scenes, approval must be blocked atomically.
-    assert approved.status_code == 422
-    assert "Native scene creation is not yet supported" in approved.json()["detail"]
-    assert not script.exists()
-    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+    assert approved.status_code == 200, approved.text
+    assert script.exists()
+    bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
+    assert "CREATE_SCENE\t" in bridge
+    assert "CREATE_ENTITY\tPlayer" in bridge
+    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
     task = client.get(f"/api/tasks/{task_id}").json()
-    assert task["status"] == "planned"
+    assert task["status"] == "approved"
 
 
 def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
