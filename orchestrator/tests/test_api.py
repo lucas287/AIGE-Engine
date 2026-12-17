@@ -2511,6 +2511,36 @@ def test_composite_plan_reports_substantial_collider_overlaps_but_not_touching_p
     assert "rotation is not included" in warnings[0]["approximation"]
 
 
+def test_composite_plan_warns_when_minimum_collider_exceeds_visual_size(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a thin colliding support"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Support",
+        "parts": [
+            {"name": "ThinBar", "primitive": "cube", "scale": [0.04, 0.2, 0.04],
+             "collision": True},
+            {"name": "Decoration", "primitive": "cube", "scale": [0.04, 0.2, 0.04],
+             "position": [2, 0, 0], "collision": False},
+        ],
+    }]})
+    assert response.status_code == 200, response.text
+    warnings = response.json()["spatial_warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["code"] == "composite_collider_minimum_inflation"
+    assert warnings[0]["entities"] == ["Support_ThinBar"]
+    assert warnings[0]["axes"] == ["X", "Z"]
+    assert warnings[0]["visual_half_extents"] == [0.02, 0.02]
+    assert warnings[0]["collider_half_extent"] == 0.05
+
+
 def test_composite_plan_has_no_spatial_warnings_for_separated_colliders(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
