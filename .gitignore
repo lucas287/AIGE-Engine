@@ -28,3 +28,7 @@ Thumbs.db
 
 # Backups de reparos da IA (nao versionar)
 repair_backups/
+
+# Configuracao local do orquestrador (pode conter chaves)
+orchestrator/.env
+orchestrator/.venv/
