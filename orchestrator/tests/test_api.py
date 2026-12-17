@@ -2576,3 +2576,40 @@ def test_generated_plan_spatial_warnings_survive_approval_and_task_reload(tmp_pa
     after_approval = client.get(f"/api/tasks/{task_id}")
     assert after_approval.status_code == 200
     assert after_approval.json()["spatial_warnings"] == warnings
+
+
+
+def test_spatial_warnings_use_world_positions_and_ignore_decorative_parts(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Build two nearby structures"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {
+            "type": "create_composite", "name": "North", "position": [10, 0, 0],
+            "parts": [
+                {"name": "Wall", "primitive": "cube", "position": [0, 0, 0],
+                 "scale": [2, 2, 2], "collision": True},
+                {"name": "Decoration", "primitive": "sphere", "position": [0, 0, 0],
+                 "scale": [2, 2, 2], "collision": False},
+            ],
+        },
+        {
+            "type": "create_composite", "name": "South", "position": [11, 0, 0],
+            "parts": [{
+                "name": "Pillar", "primitive": "cube", "position": [0, 0, 0],
+                "scale": [2, 2, 2], "collision": True,
+            }],
+        },
+    ]})
+    assert response.status_code == 200, response.text
+    warnings = response.json()["spatial_warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["entities"] == ["North_Wall", "South_Pillar"]
+    assert warnings[0]["overlap_depth"] == [1.0, 2.0, 2.0]
+    assert "North_Decoration" not in warnings[0]["entities"]
