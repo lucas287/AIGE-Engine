@@ -45,6 +45,16 @@ int main() {
     expect(assets.size() >= 1 && assets.front().relativePath.generic_string() ==
            "Audio/theme.ogg", "asset entries are sorted by relative path");
 
+    bool uppercaseObjHasNormalizedExtension = false;
+    for (const auto& asset : assets) {
+        if (asset.relativePath.generic_string() == "Models/environment.OBJ") {
+            uppercaseObjHasNormalizedExtension = asset.type == aige::AssetType::Model &&
+                asset.extension == ".obj";
+        }
+    }
+    expect(uppercaseObjHasNormalizedExtension,
+           "uppercase OBJ extensions are normalized for editor selection");
+
     expect(aige::AssetRegistry::classify("mesh.GLB") == aige::AssetType::Model,
            "model extension classification is case insensitive");
     expect(aige::AssetRegistry::classify("image.PNG") == aige::AssetType::Texture,
