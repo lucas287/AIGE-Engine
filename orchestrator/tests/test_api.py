@@ -512,14 +512,14 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     script = project / "Assets" / "Scripts" / "player_controller.lua"
     assert not script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    assert approved.status_code == 200
-    generated_source = script.read_text(encoding="utf-8")
-    assert "physics.move_character" in generated_source
-    assert "physics.jump" in generated_source
-    assert "moveforward" in generated_source
-    bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
-    assert "CREATE_ENTITY\tPlayer" in bridge
-    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
+    # The mock creator proposes a native scene as part of this plan. Until the
+    # editor bridge can create scenes, approval must be blocked atomically.
+    assert approved.status_code == 422
+    assert "Native scene creation is not yet supported" in approved.json()["detail"]
+    assert not script.exists()
+    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+    task = client.get(f"/api/tasks/{task_id}").json()
+    assert task["status"] == "planned"
 
 
 def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
@@ -2763,3 +2763,25 @@ def test_composite_plan_warns_about_box_colliders_on_curved_primitives(tmp_path,
     assert all("box collider" in item["message"] for item in curved)
     assert all("Nature_Leaves" not in item["entities"] for item in curved)
     assert all("Nature_Wall" not in item["entities"] for item in curved)
+
+
+def test_approval_rejects_native_scene_creation_until_editor_bridge_supports_it(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma nova cena chamada Floresta"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_scene", "name": "Floresta"}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 422
+    assert "Native scene creation" in approved.json()["detail"]
+    assert not (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()
+    assert client.get(f"/api/tasks/{task_id}").json()["status"] == "planned"
