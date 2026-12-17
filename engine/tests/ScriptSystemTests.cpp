@@ -158,12 +158,14 @@ int main() {
           "integrated controller triggers a physics-backed jump with Space");
     gameplayPhysics.step(gameplayScene, 1.0f / 60.0f);
     const float airborneHeight = gameplayScene.transform(gameplayPlayer)->value.position.y;
+    const float airborneVelocity = integratedBody ? integratedBody->velocity.y : 0.0f;
     gameplayScripts.setKeyDown("Space", false);
     gameplayScripts.update(gameplayScene, 0.016f);
     gameplayScripts.setKeyDown("Space", true);
     gameplayScripts.update(gameplayScene, 0.016f);
     check(airborneHeight > 0.5f && integratedBody &&
-          std::abs(integratedBody->velocity.y - 7.0f) < 0.001f,
+          integratedBody->velocity.y <= airborneVelocity + 0.001f &&
+          integratedBody->velocity.y > 0.0f,
           "integrated controller cannot trigger a second jump while airborne");
     gameplayScripts.setKeyDown("Space", false);
     gameplayScripts.update(gameplayScene, 0.016f);
