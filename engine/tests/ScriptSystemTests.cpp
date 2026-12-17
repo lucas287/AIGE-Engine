@@ -49,6 +49,13 @@ int main() {
           "attach second independent Lua script");
 
     aige::ScriptSystem system;
+    std::string validationError;
+    check(system.validateSource("function OnStart() end\\nfunction OnUpdate(dt) end", validationError),
+          "validate a project Lua script without executing it");
+    check(validationError.empty(), "clear validation error for valid Lua source");
+    check(!system.validateSource("function OnStart(", validationError),
+          "reject malformed project Lua source before attaching it");
+    check(!validationError.empty(), "provide Lua syntax error details to the editor");
     check(system.start(scene, (root / "Assets").string()), "start script system");
     check(system.isRunning(), "system reports running");
     check(system.activeScriptCount() == 2, "two independent script instances created");
