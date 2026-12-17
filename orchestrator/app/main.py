@@ -77,7 +77,7 @@ def validate_lua_script_update(root: Path, action: PlannedAction, item: dict) ->
         raise ValueError("update_lua_script requires entity_id, script_path, and script_content")
     relative = Path(action.script_path)
     if (
-        relative.is_absolute() or relative.has_root_name() or relative.has_root_directory()
+        relative.is_absolute()
         or ".." in relative.parts or "." in relative.parts
         or "\\" in action.script_path or ":" in action.script_path
         or relative.suffix.lower() != ".lua"
