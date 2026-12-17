@@ -108,7 +108,7 @@ std::string formatJsonStringArray(const std::string& value) {
     size_t pos = 1;
     bool first = true;
     while (pos < value.size() - 1) {
-        pos = value.find_first_not_of(" \\t\\r\\n,", pos);
+        pos = value.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || pos >= value.size() - 1) break;
         if (value[pos] != '"') return value;
         std::string item;
@@ -116,7 +116,7 @@ std::string formatJsonStringArray(const std::string& value) {
         for (++pos; pos < value.size(); ++pos) {
             const char ch = value[pos];
             if (escaped) { item += ch; escaped = false; }
-            else if (ch == '\\\\') escaped = true;
+            else if (ch == '\\') escaped = true;
             else if (ch == '"') { ++pos; break; }
             else item += ch;
         }
