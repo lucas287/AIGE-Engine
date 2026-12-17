@@ -2010,7 +2010,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
                     assetEntries_.begin(), assetEntries_.end(),
                     [this](const AssetEntry& asset) {
                         return asset.type == AssetType::Model &&
-                            asset.relativePath.extension() == ".obj" &&
+                            asset.extension == ".obj" &&
                             asset.relativePath.generic_string() == selectedAssetPath_;
                     }
                 );
@@ -2159,7 +2159,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             const bool isSelectableModel = asset.type == AssetType::Model &&
-                asset.relativePath.extension() == ".obj";
+                asset.extension == ".obj";
             const bool isSelectableTexture = asset.type == AssetType::Texture;
             const bool isSelectableScript = asset.type == AssetType::Script &&
                 asset.relativePath.extension() == ".lua";
