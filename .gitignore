@@ -32,3 +32,10 @@ repair_backups/
 # Configuracao local do orquestrador (pode conter chaves)
 orchestrator/.env
 orchestrator/.venv/
+
+# Dados locais do orquestrador (tarefas, propostas e auditoria)
+/tasks/
+/audit.jsonl
+/orchestrator/.pytest_cache/
+**/__pycache__/
+*.py[cod]
