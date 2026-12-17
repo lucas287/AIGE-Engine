@@ -2032,10 +2032,10 @@ def test_generate_plan_can_propose_existing_lua_script_update(tmp_path, monkeypa
     monkeypatch.setattr(main, "WORKSPACE", workspace)
     monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
-    monkeypatch.setattr(main, "generate_actions", lambda *args: {"actions": [{
+    monkeypatch.setattr(main, "generate_actions", lambda *args: [{
         "type": "update_lua_script", "entity_id": "Player",
         "script_path": "Scripts/player.lua", "script_content": "return 2\n",
-    }]})
+    }])
     task_id = client.post("/api/tasks", json={
         "project": "demo", "instruction": "Increase player speed"
     }).json()["task_id"]
