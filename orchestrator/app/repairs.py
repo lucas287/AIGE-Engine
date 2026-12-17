@@ -13,6 +13,8 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
+from .providers import ProviderError, diagnose_test_result
 from typing import Literal
 
 router = APIRouter()
@@ -193,40 +195,71 @@ def _validate_edits(edits: object) -> list[dict]:
 
 @router.post("/api/repairs/check")
 def check_and_propose_repair(request: RepairCheckRequest):
-    """Run a fixed CTest suite and, only on failure, prepare a human-reviewed patch."""
+    """Run tests, explain failures, and prepare (but never apply) a bounded patch."""
     from .main import TestRunRequest, run_allowlisted_tests
     result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
     if result["status"] == "passed":
-        return {"test_run": result, "proposal": None}
+        _audit({"event": "ai_test_check_completed", "suite": request.suite, "status": "passed"})
+        return {"test_run": result, "diagnosis": None, "proposal": None}
+
+    diagnosis = None
+    try:
+        diagnosis = diagnose_test_result(
+            result["suite"], result["exit_code"], result["stdout"], result["stderr"]
+        )
+        required = {"summary", "likely_causes", "next_steps", "needs_human_review"}
+        if (
+            not isinstance(diagnosis, dict)
+            or set(diagnosis) != required
+            or not isinstance(diagnosis["summary"], str)
+            or not isinstance(diagnosis["likely_causes"], list)
+            or not all(isinstance(item, str) for item in diagnosis["likely_causes"])
+            or not isinstance(diagnosis["next_steps"], list)
+            or not all(isinstance(item, str) for item in diagnosis["next_steps"])
+            or not isinstance(diagnosis["needs_human_review"], bool)
+        ):
+            diagnosis = {"status": "unavailable", "message": "AI returned an invalid test diagnosis.", "needs_human_review": True}
+    except ProviderError as exc:
+        diagnosis = {"status": "unavailable", "message": str(exc), "needs_human_review": True}
+
     sources = _source_context()
     if not sources:
-        return {"test_run": result, "proposal": {"status": "unavailable", "message": "No engine source files found."}}
-    proposal = _generate_edits(request.suite, result["exit_code"], result["stdout"], result["stderr"], sources)
-    if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
-        raise HTTPException(status_code=502, detail="AI returned an invalid repair proposal")
-    edits = _validate_edits(proposal["edits"])
-    if not edits:
-        return {"test_run": result, "proposal": {"status": "no_safe_patch", "summary": proposal["summary"], "edits": []}}
-    repair_id = f"repair-{uuid4().hex}"
-    previews = [{
-        "path": edit["path"], "reason": edit["reason"],
-        "diff": "".join(difflib.unified_diff(
-            edit["old_text"].splitlines(keepends=True), edit["new_text"].splitlines(keepends=True),
-            fromfile=f"a/{edit['path']}", tofile=f"b/{edit['path']}"
-        ))
-    } for edit in edits]
-    record = {
-        "repair_id": repair_id, "status": "proposed", "suite": request.suite,
-        "summary": proposal["summary"], "edits": edits, "preview": previews,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    TASKS.mkdir(parents=True, exist_ok=True)
-    _repair_path(repair_id).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    _audit({"event": "repair_proposed", "repair_id": repair_id, "files": [e["path"] for e in edits]})
-    return {"test_run": result, "proposal": {
-        "repair_id": repair_id, "status": "proposed", "summary": record["summary"],
-        "preview": previews, "note": "Nothing has been changed. Explicit approval is required."
-    }}
+        proposal_result = {"status": "unavailable", "message": "No engine source files found."}
+    else:
+        proposal = _generate_edits(request.suite, result["exit_code"], result["stdout"], result["stderr"], sources)
+        if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
+            raise HTTPException(status_code=502, detail="AI returned an invalid repair proposal")
+        edits = _validate_edits(proposal["edits"])
+        if not edits:
+            proposal_result = {"status": "no_safe_patch", "summary": proposal["summary"], "edits": []}
+        else:
+            repair_id = f"repair-{uuid4().hex}"
+            previews = [{
+                "path": edit["path"], "reason": edit["reason"],
+                "diff": "".join(difflib.unified_diff(
+                    edit["old_text"].splitlines(keepends=True), edit["new_text"].splitlines(keepends=True),
+                    fromfile=f"a/{edit['path']}", tofile=f"b/{edit['path']}"
+                ))
+            } for edit in edits]
+            record = {
+                "repair_id": repair_id, "status": "proposed", "suite": request.suite,
+                "summary": proposal["summary"], "edits": edits, "preview": previews,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+            TASKS.mkdir(parents=True, exist_ok=True)
+            _repair_path(repair_id).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+            _audit({"event": "repair_proposed", "repair_id": repair_id, "files": [e["path"] for e in edits]})
+            proposal_result = {
+                "repair_id": repair_id, "status": "proposed", "summary": record["summary"],
+                "preview": previews, "note": "Nothing has been changed. Explicit approval is required."
+            }
+
+    _audit({
+        "event": "ai_test_check_completed", "suite": request.suite,
+        "status": "failed", "diagnosis_available": diagnosis.get("status") != "unavailable",
+        "proposal_status": proposal_result.get("status")
+    })
+    return {"test_run": result, "diagnosis": diagnosis, "proposal": proposal_result}
 
 
 @router.post("/api/repairs/propose")

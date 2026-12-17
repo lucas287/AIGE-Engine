@@ -91,6 +91,12 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
         "status": "failed", "suite": request.suite, "exit_code": 1,
         "stdout": "test failed", "stderr": ""
     })
+    monkeypatch.setattr(repairs, "diagnose_test_result", lambda *args: {
+        "summary": "A physics assertion failed.",
+        "likely_causes": ["Collision response regression."],
+        "next_steps": ["Inspect the collision test and movement resolution."],
+        "needs_human_review": True
+    })
     monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
         "summary": "Fix the failing assertion.",
         "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "test fix"}]
@@ -99,6 +105,8 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["test_run"]["status"] == "failed"
+    assert body["diagnosis"]["summary"] == "A physics assertion failed."
+    assert body["diagnosis"]["needs_human_review"] is True
     assert body["proposal"]["status"] == "proposed"
     assert target.read_text(encoding="utf-8") == "before"
 
@@ -112,6 +120,7 @@ def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
     response = client.post("/api/repairs/check", json={"suite": "all"})
     assert response.status_code == 200, response.text
     assert response.json()["test_run"]["status"] == "passed"
+    assert response.json()["diagnosis"] is None
     assert response.json()["proposal"] is None
 
 
