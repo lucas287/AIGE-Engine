@@ -28,6 +28,47 @@ def test_parse_ctest_results_handles_unrecognized_output_without_inventing_tests
     assert summary["complete"] is False
 
 
+def test_build_and_run_uses_fixed_cmake_commands_then_runs_allowlisted_tests(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "BASE", tmp_path)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", tmp_path / "engine" / "build")
+    monkeypatch.setattr(main.shutil, "which", lambda name: "cmake" if name == "cmake" else None)
+    captured = []
+
+    def fake_run(command, **kwargs):
+        captured.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stdout="build ok", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+        "status": "passed", "suite": request.suite, "exit_code": 0,
+        "stdout": "1/1 Test #1: aige_physics_tests .... Passed 0.01 sec",
+        "stderr": "", "test_summary": {"test_count": 1, "counts": {"passed": 1}},
+    })
+    response = client.post("/api/tests/build-and-run", json={"suite": "physics"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "passed"
+    assert body["build"]["status"] == "passed"
+    assert [call[0][1] for call in captured] == ["-S", "--build"]
+    assert all(call[1]["shell"] is False for call in captured)
+    assert all(call[1]["timeout"] == main.BUILD_TIMEOUT_SECONDS for call in captured)
+
+
+def test_build_and_run_stops_when_cmake_configuration_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "BASE", tmp_path)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", tmp_path / "build")
+    monkeypatch.setattr(main.shutil, "which", lambda name: "cmake" if name == "cmake" else None)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs:
+        SimpleNamespace(returncode=1, stdout="CMake configure failed", stderr="missing compiler"))
+    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: pytest.fail("tests must not run after a failed build"))
+    response = client.post("/api/tests/build-and-run", json={"suite": "all"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["build"]["phase"] == "configure"
+    assert "missing compiler" in body["stderr"]
+
+
 def test_gameplay_suite_is_allowlisted_and_selects_only_gameplay_tests(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     build_dir.mkdir()
