@@ -2683,6 +2683,8 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         std::string target;
         std::string name;
         std::string scriptPath;
+        std::filesystem::path stagedScriptFile;
+        std::filesystem::path scriptBackupFile;
         glm::vec3 position{};
         glm::vec3 rotation{};
         glm::vec3 scale{1.0f};
@@ -2848,8 +2850,10 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 action.lightIntensity < 0.0f || action.lightIntensity > 100.0f) {
                 rejectPlan("configuracao de luz direcional invalida."); return;
             }
-        } else if (fields[0] == "ATTACH_LUA_SCRIPT" && fields.size() == 3 &&
-                   validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
+        } else if ((fields[0] == "ATTACH_LUA_SCRIPT" || fields[0] == "UPDATE_LUA_SCRIPT") &&
+                   fields.size() == 3 && validLabel(fields[1]) &&
+                   !fields[2].empty() && fields[2].size() <= 240) {
+            const bool isUpdate = fields[0] == "UPDATE_LUA_SCRIPT";
             action.type = fields[0];
             action.target = fields[1];
             action.scriptPath = fields[2];
@@ -2874,11 +2878,41 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 rejectPlan("script Lua fora de Assets."); return;
             }
 
-            const auto scriptSize = std::filesystem::file_size(scriptFile, pathError);
+            std::filesystem::path sourceFile = scriptFile;
+            if (isUpdate) {
+                const auto aiRoot = currentProject_.rootPath() / ".aige" / "ai";
+                const auto stagedRoot = std::filesystem::weakly_canonical(aiRoot / "staged" / taskId, pathError);
+                if (pathError) { rejectPlan("pasta de atualizacao Lua preparada indisponivel."); return; }
+                auto stagedCursor = stagedRoot;
+                for (const auto& part : relative) {
+                    stagedCursor /= part;
+                    if (std::filesystem::is_symlink(stagedCursor, pathError) || pathError) {
+                        rejectPlan("arquivo Lua preparado contem caminho simbolico invalido."); return;
+                    }
+                }
+                sourceFile = std::filesystem::weakly_canonical(stagedRoot / relative, pathError);
+                if (pathError || !std::filesystem::is_regular_file(sourceFile, pathError) || pathError) {
+                    rejectPlan("arquivo Lua preparado nao encontrado."); return;
+                }
+                const auto stagedRelative = std::filesystem::relative(sourceFile, stagedRoot, pathError);
+                if (pathError || stagedRelative.empty() || stagedRelative.is_absolute() ||
+                    std::any_of(stagedRelative.begin(), stagedRelative.end(), [](const auto& part) { return part == ".."; })) {
+                    rejectPlan("arquivo Lua preparado fora da pasta permitida."); return;
+                }
+                action.stagedScriptFile = sourceFile;
+                action.scriptBackupFile = aiRoot / "backups" / taskId / relative;
+                const auto backupFile = std::filesystem::weakly_canonical(action.scriptBackupFile, pathError);
+                if (pathError || !std::filesystem::is_regular_file(backupFile, pathError) || pathError) {
+                    rejectPlan("backup do script Lua nao encontrado."); return;
+                }
+                action.scriptBackupFile = backupFile;
+            }
+
+            const auto scriptSize = std::filesystem::file_size(sourceFile, pathError);
             if (pathError || scriptSize == 0 || scriptSize > 256 * 1024) {
                 rejectPlan("script Lua vazio ou excede o limite de validacao (256 KB)."); return;
             }
-            std::ifstream scriptInput(scriptFile, std::ios::binary);
+            std::ifstream scriptInput(sourceFile, std::ios::binary);
             if (!scriptInput) { rejectPlan("nao foi possivel ler o script Lua."); return; }
             const std::string scriptSource((std::istreambuf_iterator<char>(scriptInput)),
                                            std::istreambuf_iterator<char>());
@@ -2991,12 +3025,41 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (!scene.setDirectionalLight(targets[action.target], light)) {
                 scene.restoreSnapshot(before); rejectPlan("luz direcional nao aplicada."); return;
             }
-        } else if (action.type == "ATTACH_LUA_SCRIPT") {
+        } else if (action.type == "ATTACH_LUA_SCRIPT" || action.type == "UPDATE_LUA_SCRIPT") {
             if (!scene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
                 scene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
             }
         }
     }
+
+    // Commit staged script updates only after every action and every Lua source passed validation.
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
+    for (const auto& action : actions) {
+        if (action.type != "UPDATE_LUA_SCRIPT") continue;
+        std::error_code updateError;
+        const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), updateError);
+        const auto destination = assetsRoot / std::filesystem::path(action.scriptPath);
+        if (updateError) {
+            scene.restoreSnapshot(before);
+            rejectPlan("pasta Assets indisponivel para aplicar a atualizacao Lua.");
+            return;
+        }
+        committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
+        if (!std::filesystem::copy_file(
+                action.stagedScriptFile, destination,
+                std::filesystem::copy_options::overwrite_existing, updateError) || updateError) {
+            for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
+                std::error_code restoreError;
+                std::filesystem::copy_file(it->second, it->first,
+                    std::filesystem::copy_options::overwrite_existing, restoreError);
+            }
+            scene.restoreSnapshot(before);
+            rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi preservada.");
+            return;
+        }
+        std::filesystem::remove(action.stagedScriptFile, updateError);
+    }
+
     if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
     sceneDirty_ = true;
     statusMessage_ = "IA aplicou " + std::to_string(actions.size()) +

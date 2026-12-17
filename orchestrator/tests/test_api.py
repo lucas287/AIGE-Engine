@@ -1961,11 +1961,14 @@ def test_approval_updates_lua_script_only_after_confirmation_and_keeps_backup(tm
 
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
-    assert script.read_text(encoding="utf-8") == new_content
+    # Approval stages the proposed source but never replaces the live asset.
+    assert script.read_text(encoding="utf-8") == old_content
     backup = project / ".aige" / "ai" / "backups" / task_id / "Scripts" / "player.lua"
+    staged = project / ".aige" / "ai" / "staged" / task_id / "Scripts" / "player.lua"
     assert backup.read_text(encoding="utf-8") == old_content
+    assert staged.read_text(encoding="utf-8") == new_content
     lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
-    assert lines[3] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
+    assert lines[3] == "UPDATE_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
 def test_update_lua_script_rejects_stale_snapshot_without_overwriting(tmp_path, monkeypatch):

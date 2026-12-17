@@ -1789,7 +1789,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                         or not script.parts or script.parts[0].casefold() != "scripts"):
                     raise HTTPException(status_code=422, detail="Updated Lua source or snapshot hash is invalid")
                 script_updates.append((script_path, content, expected_hash))
-                editor_actions.append(("ATTACH_LUA_SCRIPT", target, script_path))
+                editor_actions.append(("UPDATE_LUA_SCRIPT", target, script_path))
             else:
                 editor_actions.append(("ATTACH_LUA_SCRIPT", target, script_path))
         else:
@@ -1842,10 +1842,11 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             raise HTTPException(status_code=409, detail=f"Lua script changed after the proposal was created: {asset_path}")
         backup_root = resolved_ai_dir / "backups" / task_id
         backup_path = backup_root.joinpath(*relative.parts)
-        temporary_path = final_path.with_name(final_path.name + f".{task_id}.tmp")
-        if backup_path.exists() or temporary_path.exists():
-            raise HTTPException(status_code=409, detail="Lua update backup or temporary file already exists")
-        pending_updates.append((final_path, content.encode("utf-8"), old_bytes, backup_path, temporary_path))
+        staged_root = resolved_ai_dir / "staged" / task_id
+        staged_path = staged_root.joinpath(*relative.parts)
+        if backup_path.exists() or staged_path.exists():
+            raise HTTPException(status_code=409, detail="Lua update backup or staged file already exists")
+        pending_updates.append((final_path, content.encode("utf-8"), old_bytes, backup_path, staged_path))
 
     generated_files = []
     for action in editor_actions:
@@ -1889,20 +1890,21 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             with final_path.open("x", encoding="utf-8", newline="") as handle:
                 created_files.append(final_path)
                 handle.write(content)
-        for final_path, content_bytes, old_bytes, backup_path, temp_path in pending_updates:
+        for final_path, content_bytes, old_bytes, backup_path, staged_path in pending_updates:
             backup_path.parent.mkdir(parents=True, exist_ok=True)
-            if resolved_ai_dir not in backup_path.parent.resolve().parents:
-                raise HTTPException(status_code=400, detail="Lua backup path escapes the AI data directory")
+            staged_path.parent.mkdir(parents=True, exist_ok=True)
+            if (resolved_ai_dir not in backup_path.parent.resolve().parents
+                    or resolved_ai_dir not in staged_path.parent.resolve().parents):
+                raise HTTPException(status_code=400, detail="Lua backup or staging path escapes the AI data directory")
             with backup_path.open("xb") as backup_handle:
                 backup_handle.write(old_bytes)
                 backup_handle.flush()
                 os.fsync(backup_handle.fileno())
-            applied_updates.append((final_path, backup_path, temp_path))
-            with temp_path.open("xb") as temp_handle:
-                temp_handle.write(content_bytes)
-                temp_handle.flush()
-                os.fsync(temp_handle.fileno())
-            os.replace(temp_path, final_path)
+            applied_updates.append((backup_path, staged_path))
+            with staged_path.open("xb") as staged_handle:
+                staged_handle.write(content_bytes)
+                staged_handle.flush()
+                os.fsync(staged_handle.fileno())
 
         temporary_file.write_text(payload, encoding="utf-8")
         os.replace(temporary_file, plan_file)
@@ -1910,18 +1912,9 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         temporary_file.unlink(missing_ok=True)
         for created_path in created_files:
             created_path.unlink(missing_ok=True)
-        for final_path, backup_path, temp_path in reversed(applied_updates):
-            temp_path.unlink(missing_ok=True)
-            restore_path = final_path.with_name(final_path.name + f".{task_id}.restore.tmp")
-            try:
-                with restore_path.open("xb") as restore_handle:
-                    restore_handle.write(backup_path.read_bytes())
-                    restore_handle.flush()
-                    os.fsync(restore_handle.fileno())
-                os.replace(restore_path, final_path)
-            except Exception:
-                restore_path.unlink(missing_ok=True)
-                audit({"event": "lua_script_update_rollback_failed", "task_id": task_id, "path": str(final_path)})
+        for backup_path, staged_path in reversed(applied_updates):
+            backup_path.unlink(missing_ok=True)
+            staged_path.unlink(missing_ok=True)
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail="Could not publish approved plan and generated scripts") from exc
