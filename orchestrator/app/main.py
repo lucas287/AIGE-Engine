@@ -193,6 +193,40 @@ def generate_primitive_obj(primitive: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def find_composite_overlap_warnings(colliders: list[dict]) -> list[dict]:
+    """Report substantial overlaps between generated static composite colliders.
+
+    Bounds are conservative axis-aligned boxes derived from collider half-extents;
+    rotations are intentionally not applied, so warnings are advisory only.
+    """
+    warnings = []
+    for index, first in enumerate(colliders):
+        for second in colliders[index + 1:]:
+            overlaps = [
+                min(first["position"][axis] + first["half_extents"][axis],
+                    second["position"][axis] + second["half_extents"][axis])
+                - max(first["position"][axis] - first["half_extents"][axis],
+                      second["position"][axis] - second["half_extents"][axis])
+                for axis in range(3)
+            ]
+            substantial = all(
+                overlap > 0.25 * min(first["half_extents"][axis], second["half_extents"][axis])
+                for axis, overlap in enumerate(overlaps)
+            )
+            if substantial:
+                warnings.append({
+                    "code": "composite_static_colliders_overlap",
+                    "entities": [first["entity_id"], second["entity_id"]],
+                    "overlap_depth": [round(value, 4) for value in overlaps],
+                    "message": (
+                        f"Static colliders for {first['entity_id']} and {second['entity_id']} "
+                        "overlap substantially; check whether this is intentional."
+                    ),
+                    "approximation": "Axis-aligned bounds; rotation is not included.",
+                })
+    return warnings
+
+
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
     provider: Literal["mock", "openai"] = "mock"
@@ -1385,6 +1419,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
     validated = []
     normalized_actions = []
+    composite_colliders = []
     for action in request.actions:
         if action.type != "create_composite":
             normalized_actions.append(action)
@@ -1430,6 +1465,11 @@ def propose_plan(task_id: str, request: PlanRequest):
                     type="set_physics", entity_id=entity_name, half_extents=half_extents,
                     mass=1.0, restitution=0.0, use_gravity=False, is_static=True,
                 ))
+                composite_colliders.append({
+                    "entity_id": entity_name,
+                    "position": world_position,
+                    "half_extents": half_extents,
+                })
     if len(normalized_actions) > 100:
         raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 100 editor actions")
     for action in normalized_actions:
@@ -1507,6 +1547,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
     task["plan"] = validated
+    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders)
     task["provider"] = request.provider
     task["status"] = "planned"
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
