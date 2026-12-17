@@ -314,7 +314,10 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 4
+    assert sum(action["type"] == "create_entity" for action in plan) == 2
+    created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
+    assert "Main Camera" not in created_names
+    assert "Directional Light" not in created_names
     assert sum(action["type"] == "create_lua_script" for action in plan) == 2
     assert any(action["type"] == "set_physics" and action.get("is_static") is True for action in plan)
     assert any(action["type"] == "set_physics" and action.get("use_gravity") is True for action in plan)
