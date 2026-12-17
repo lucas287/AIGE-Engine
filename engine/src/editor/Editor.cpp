@@ -102,6 +102,43 @@ std::string readJsonValue(const std::string& json, const std::string& key) {
     return json.substr(valueStart, p - valueStart);
 }
 
+std::string formatJsonStringArray(const std::string& value) {
+    if (value.size() < 2 || value.front() != '[' || value.back() != ']') return value;
+    std::ostringstream out;
+    size_t pos = 1;
+    bool first = true;
+    while (pos < value.size() - 1) {
+        pos = value.find_first_not_of(" \\t\\r\\n,", pos);
+        if (pos == std::string::npos || pos >= value.size() - 1) break;
+        if (value[pos] != '"') return value;
+        std::string item;
+        bool escaped = false;
+        for (++pos; pos < value.size(); ++pos) {
+            const char ch = value[pos];
+            if (escaped) { item += ch; escaped = false; }
+            else if (ch == '\\\\') escaped = true;
+            else if (ch == '"') { ++pos; break; }
+            else item += ch;
+        }
+        if (!first) out << " e ";
+        out << item;
+        first = false;
+    }
+    return first ? "nenhum objeto identificado" : out.str();
+}
+
+std::string formatOverlapDepth(const std::string& value) {
+    if (value.size() < 2 || value.front() != '[' || value.back() != ']') return value;
+    std::string values = value.substr(1, value.size() - 2);
+    std::istringstream input(values);
+    double x = 0.0, y = 0.0, z = 0.0;
+    char comma1 = 0, comma2 = 0;
+    if (!(input >> x >> comma1 >> y >> comma2 >> z) || comma1 != ',' || comma2 != ',') return value;
+    std::ostringstream out;
+    out << "X=" << x << ", Y=" << y << ", Z=" << z;
+    return out.str();
+}
+
 std::string formatSpatialWarnings(const std::string& json) {
     const std::string warnings = readJsonValue(json, "spatial_warnings");
     if (warnings.empty()) return {};
