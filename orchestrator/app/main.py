@@ -1421,6 +1421,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     normalized_actions = []
     composite_colliders = []
     collider_size_warnings = []
+    primitive_collider_warnings = []
 
     # Every entity created by one plan must have a unique name. Composite parts
     # become ordinary scene entities named "<composite>_<part>", so validate
@@ -1499,6 +1500,17 @@ def propose_plan(task_id: str, request: PlanRequest):
                             "the engine enforces a 0.05 minimum half-extent."
                         ),
                         "approximation": "Visual half-extents are derived from primitive scale; rotation is not included.",
+                    })
+                if part.primitive in {"sphere", "cylinder", "cone"}:
+                    primitive_collider_warnings.append({
+                        "code": "composite_primitive_box_collider_approximation",
+                        "entities": [entity_name],
+                        "primitive": part.primitive,
+                        "message": (
+                            f"{part.primitive.title()} part {entity_name} uses a box collider; "
+                            "the collider can occupy space outside the curved visual surface."
+                        ),
+                        "approximation": "Static collision uses an axis-aligned box; curved primitive geometry is not represented.",
                     })
                 normalized_actions.append(PlannedAction(
                     type="set_physics", entity_id=entity_name, half_extents=half_extents,
@@ -1586,7 +1598,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
     task["plan"] = validated
-    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders) + collider_size_warnings
+    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders) + collider_size_warnings + primitive_collider_warnings
     task["provider"] = request.provider
     task["status"] = "planned"
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
