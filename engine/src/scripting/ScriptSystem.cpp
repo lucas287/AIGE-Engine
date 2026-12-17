@@ -54,6 +54,20 @@ ScriptSystem::~ScriptSystem() {
     stop();
 }
 
+bool ScriptSystem::validateSource(const std::string& source, std::string& error) const {
+    LuaRuntime validator;
+    if (!validator.initialize()) {
+        error = validator.lastError();
+        return false;
+    }
+    if (!validator.validateSource(source, "AIGE approved project script")) {
+        error = validator.lastError();
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory, PhysicsWorld* physicsWorld) {
     stop();
     lastError_.clear();
