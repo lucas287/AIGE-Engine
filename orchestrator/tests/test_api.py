@@ -2047,3 +2047,69 @@ def test_generate_plan_can_propose_existing_lua_script_update(tmp_path, monkeypa
     assert len(action["script_before_sha256"]) == 64
     assert "return 2" in action["script_diff"]
     assert script.read_text(encoding="utf-8") == "return 1\n"
+
+
+
+def test_project_lua_scripts_directory_is_passed_to_ctest(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    scripts = project / "Assets" / "Scripts"
+    scripts.mkdir(parents=True)
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout="100% tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_allowlisted_tests(main.TestRunRequest(
+        suite="gameplay", project_root=str(project)
+    ))
+    assert result["status"] == "passed"
+    assert captured["kwargs"]["env"]["AIGE_PROJECT_SCRIPTS_DIR"] == str(scripts.resolve())
+
+
+def test_project_root_must_stay_inside_configured_workspace(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+
+    response = client.post("/api/tests/run", json={
+        "suite": "all", "project_root": str(outside)
+    })
+    assert response.status_code == 400
+
+
+def test_ai_task_accepts_project_root_and_display_name_with_spaces(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "Assets" / "Scripts").mkdir(parents=True)
+    (workspace / "Assets" / "Scripts" / "player.lua").write_text("return 1\n", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "meu jogo", "project_root": str(workspace),
+        "instruction": "Ajuste o controle do jogador",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return 2\n",
+    }]})
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["plan"][0]["type"] == "update_lua_script"
