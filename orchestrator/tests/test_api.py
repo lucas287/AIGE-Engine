@@ -2471,9 +2471,9 @@ def test_generated_natural_environment_creates_tree_bush_and_rocks(tmp_path, mon
         encoding="utf-8"
     ).splitlines()
     assert handoff[2] == str(len(plan))
-    assert len([line for line in handoff if line.startswith("SET_MESH\\t")]) == 6
+    assert len([line for line in handoff if line.startswith("SET_MESH\t")]) == 6
     assert len(list((project / "Assets" / "AIGE_Generated").glob("*.obj"))) == 6
-    physics_lines = [line for line in handoff if line.startswith("SET_PHYSICS\\t")]
+    physics_lines = [line for line in handoff if line.startswith("SET_PHYSICS\t")]
     assert len(physics_lines) == 2
     assert any("OakTree_Trunk" in line for line in physics_lines)
     assert any("Boulder_Stone" in line for line in physics_lines)
