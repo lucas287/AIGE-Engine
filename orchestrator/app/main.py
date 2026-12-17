@@ -1743,13 +1743,16 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if task.get("status") != "planned" or not task.get("plan"):
         raise HTTPException(status_code=409, detail="Only a non-empty planned task can be approved")
 
-    # Scene labels remain planning metadata; supported editor actions are serialized below.
+    # Do not silently approve scene creation until the native editor handoff supports it.
     editor_actions = []
     script_updates = []
     for action in task["plan"]:
         action_type = action.get("type")
         if action_type == "create_scene":
-            continue
+            raise HTTPException(
+                status_code=422,
+                detail="Native scene creation is not yet supported by the editor bridge",
+            )
         if action_type == "create_entity":
             name = action.get("name", "")
             if (not isinstance(name, str) or not name or len(name) > 80 or
