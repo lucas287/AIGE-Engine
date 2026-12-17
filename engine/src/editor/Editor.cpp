@@ -3039,7 +3039,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         std::error_code updateError;
         const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), updateError);
         const auto destination = assetsRoot / std::filesystem::path(action.scriptPath);
-        if (updateError || !std::filesystem::copy_file(
+        if (updateError) {
+            scene.restoreSnapshot(before);
+            rejectPlan("pasta Assets indisponivel para aplicar a atualizacao Lua.");
+            return;
+        }
+        committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
+        if (!std::filesystem::copy_file(
                 action.stagedScriptFile, destination,
                 std::filesystem::copy_options::overwrite_existing, updateError) || updateError) {
             for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
@@ -3051,7 +3057,6 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi preservada.");
             return;
         }
-        committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
         std::filesystem::remove(action.stagedScriptFile, updateError);
     }
 
