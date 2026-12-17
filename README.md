@@ -23,6 +23,7 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - Sandboxed Lua gameplay scripts with input actions.
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
 - AI task planning, project context, validated action plans, explicit approval, and a local editor bridge.
+- Automated gameplay integration tests that run the production Lua character controller through ScriptSystem and PhysicsWorld, checking forward/backward input and grounded/airborne jumping without launching the graphical editor.
 
 ## AI composite blueprints
 
@@ -62,6 +63,10 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8765
 ```
 
 API keys belong in the local `.env` file and must never be committed. The orchestrator can use a mock provider for local flow testing or an OpenAI provider when configured with `OPENAI_API_KEY`.
+
+## Automated gameplay checks
+
+The orchestrator accepts `suite: "gameplay"` on the test and project-check endpoints. This runs only the preconfigured physics, Lua runtime, and script-system CTest targets. The script-system integration test loads the production `engine/scripts/character_controller.lua` and checks W/S movement plus grounded and airborne jump behavior against the physics world. It is a deterministic headless gameplay smoke test; it does not validate rendered visuals, GPU behavior, or every arbitrary game project.
 
 ## AI project diagnostics
 
