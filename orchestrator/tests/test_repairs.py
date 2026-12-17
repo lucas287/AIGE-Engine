@@ -87,7 +87,7 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
     monkeypatch.setattr(repairs, "BASE", tmp_path)
     monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
     monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
-    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
         "status": "failed", "suite": request.suite, "exit_code": 1,
         "stdout": "test failed", "stderr": ""
     })
@@ -112,7 +112,7 @@ def test_check_endpoint_runs_tests_and_returns_safe_proposal(tmp_path, monkeypat
 
 
 def test_check_endpoint_skips_ai_when_tests_pass(monkeypatch):
-    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
         "status": "passed", "suite": request.suite, "exit_code": 0,
         "stdout": "all passed", "stderr": ""
     })
@@ -254,7 +254,7 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
     assert approved.status_code == 200
     assert target.read_text(encoding="utf-8") == "after"
 
-    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
         "status": "failed", "suite": request.suite, "exit_code": 8,
         "stdout": "1/1 Test #1: aige_physics_tests ....***Failed 0.1 sec",
         "stderr": "", "test_summary": {"test_count": 1, "counts": {"passed": 0, "failed": 1},
@@ -298,7 +298,7 @@ def test_retest_stops_proposing_after_iteration_limit(tmp_path, monkeypatch):
         "repair_id": repair_id, "status": "applied", "suite": "physics",
         "iteration": repairs.MAX_REPAIR_ITERATIONS, "edits": [],
     }), encoding="utf-8")
-    monkeypatch.setattr(main, "run_allowlisted_tests", lambda request: {
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
         "status": "failed", "suite": request.suite, "exit_code": 1,
         "stdout": "failed", "stderr": "",
     })
