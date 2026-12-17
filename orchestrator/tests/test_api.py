@@ -2763,3 +2763,25 @@ def test_composite_plan_warns_about_box_colliders_on_curved_primitives(tmp_path,
     assert all("box collider" in item["message"] for item in curved)
     assert all("Nature_Leaves" not in item["entities"] for item in curved)
     assert all("Nature_Wall" not in item["entities"] for item in curved)
+
+
+def test_approval_rejects_native_scene_creation_until_editor_bridge_supports_it(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma nova cena chamada Floresta"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_scene", "name": "Floresta"}
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 422
+    assert "Native scene creation" in approved.json()["detail"]
+    assert not (workspace / "demo" / ".aige" / "ai" / "approved.plan").exists()
+    assert client.get(f"/api/tasks/{task_id}").json()["status"] == "planned"
