@@ -2383,11 +2383,11 @@ def test_generated_multi_structure_environment_expands_and_approves_all_meshes(t
         encoding="utf-8"
     ).splitlines()
     assert handoff[2] == "9"
-    assert "CREATE_ENTITY\\tCabana_Floor" in handoff
-    assert "CREATE_ENTITY\\tTorre_Beacon" in handoff
-    mesh_lines = [line for line in handoff if line.startswith("SET_MESH\\t")]
+    assert "CREATE_ENTITY\tCabana_Floor" in handoff
+    assert "CREATE_ENTITY\tTorre_Beacon" in handoff
+    mesh_lines = [line for line in handoff if line.startswith("SET_MESH\t")]
     assert len(mesh_lines) == 2
     assert len(list((project / "Assets" / "AIGE_Generated").glob("*.obj"))) == 2
-    transforms = [line for line in handoff if line.startswith("SET_TRANSFORM\\t")]
-    assert any(line.startswith("SET_TRANSFORM\\tCabana_Floor\\t-8.0\\t0.25\\t0.0") for line in transforms)
-    assert any(line.startswith("SET_TRANSFORM\\tTorre_Beacon\\t9.0\\t3.0\\t7.0") for line in transforms)
+    transforms = [line for line in handoff if line.startswith("SET_TRANSFORM\t")]
+    assert any(line.startswith("SET_TRANSFORM\tCabana_Floor\t-8.0\t0.25\t0.0") for line in transforms)
+    assert any(line.startswith("SET_TRANSFORM\tTorre_Beacon\t9.0\t3.0\t7.0") for line in transforms)
