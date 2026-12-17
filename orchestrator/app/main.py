@@ -1579,10 +1579,18 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     # Use the same normalization and safety validation as manually submitted plans.
     # In particular, expand create_composite into editor-supported primitive actions
     # before the plan can be approved and serialized to the local editor bridge.
-    return propose_plan(
-        task_id,
-        PlanRequest(actions=parsed_actions, provider=request.provider),
-    )
+    try:
+        return propose_plan(
+            task_id,
+            PlanRequest(actions=parsed_actions, provider=request.provider),
+        )
+    except HTTPException as exc:
+        if exc.status_code == 422:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Provider returned an invalid plan: {exc.detail}",
+            ) from exc
+        raise
 
 @app.get("/api/policy")
 def policy():
