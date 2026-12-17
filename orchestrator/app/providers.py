@@ -33,7 +33,7 @@ ACTION_SCHEMA = {
      "scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
      "base_color":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
      "roughness":{"type":"number"},"metallic":{"type":"number"}},
-    "required":["name","primitive","position","rotation","scale","base_color","roughness","metallic"]}},
+    "required":["name","primitive","position","rotation","scale","base_color","roughness","metallic"]}}},
   "required":["type","name","entity_id","position","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","half_extents","mass","restitution","use_gravity","is_static","parts"]}}},
  "required":["actions"]}
 
