@@ -186,6 +186,12 @@ std::string formatSpatialWarnings(const std::string& json) {
         if (!overlap.empty()) out << "Profundidade da sobreposicao (X, Y, Z): " << overlap << "\n";
         const std::string approximation = readJsonString(item, "approximation");
         if (!approximation.empty()) out << "Limite da verificacao: " << approximation << "\n";
+        const std::string axes = readJsonValue(item, "axes");
+        if (!axes.empty()) out << "Eixos afetados: " << formatJsonStringArray(axes) << "\n";
+        const std::string visualHalfExtents = readJsonValue(item, "visual_half_extents");
+        if (!visualHalfExtents.empty()) out << "Meia-extensao visual: " << visualHalfExtents << "\n";
+        const std::string colliderHalfExtent = readJsonValue(item, "collider_half_extent");
+        if (!colliderHalfExtent.empty()) out << "Meia-extensao do colisor: " << colliderHalfExtent << "\n";
         pos = warnings.find_first_not_of(" \t\r\n,", pos);
         if (pos == std::string::npos || warnings[pos] == ']') break;
     }
