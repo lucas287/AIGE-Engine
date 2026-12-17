@@ -82,7 +82,7 @@ The local orchestrator exposes `POST /api/tests/build-and-run` to configure the 
 - CTest is invoked as an argument list with `shell=False`, a 180-second timeout and captured output. The API does not accept executable names, shell commands or arbitrary test filters.
 - The build-and-run endpoint uses fixed CMake arguments, a 600-second timeout per build phase, and `shell=False`. It never installs dependencies or accepts executable names, build flags, shell commands, or arbitrary test filters.
 - Pass `project_root` as an absolute path inside `AIGE_WORKSPACE` to validate that project's Lua scripts during the `gameplay` or `all` suite.
-- When `Assets/Scripts` exists, `aige_script_system_tests` compiles each Lua file without executing it. The scan is bounded to 100 files, 256 KB per file and 8 MB total; symlinks are rejected.
+- When `Assets/Scripts` or the project-root `Scripts` folder exists, `aige_script_system_tests` compiles each Lua file without executing it. The scan is bounded to 100 files, 256 KB per file and 8 MB total; symlinks are rejected.
 
 Example:
 
