@@ -3305,6 +3305,15 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
             return;
         }
+        // Switching scenes must also tear down any runtime state owned by the old scene.
+        if (playModeEnabled_) stopPlayMode(scene);
+        scriptSystem_.stop();
+        if (nativeWindow_) SDL_SetWindowRelativeMouseMode(nativeWindow_, false);
+        playModeEnabled_ = false;
+        playModeSnapshot_.reset();
+        physicsWorld_.clear();
+        physicsSimulationEnabled_ = false;
+
         scene = std::move(generatedScene);
         currentScenePath_ = generatedScenePath.string();
         undoHistory_.clear();
