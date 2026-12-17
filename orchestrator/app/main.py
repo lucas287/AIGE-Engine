@@ -1749,11 +1749,17 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     for action in task["plan"]:
         action_type = action.get("type")
         if action_type == "create_scene":
-            raise HTTPException(
-                status_code=422,
-                detail="Native scene creation is not yet supported by the editor bridge",
-            )
-        if action_type == "create_entity":
+            scene_name = action.get("name", "")
+            if (not isinstance(scene_name, str) or not scene_name or len(scene_name) > 64 or
+                    any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-" for ch in scene_name) or
+                    scene_name.strip() != scene_name):
+                raise HTTPException(status_code=422, detail="Scene name may contain only letters, numbers, spaces, hyphens and underscores")
+            if sum(1 for item in task["plan"] if item.get("type") == "create_scene") > 1:
+                raise HTTPException(status_code=422, detail="A plan can create only one scene")
+            if any(item.get("type") == "update_lua_script" for item in task["plan"]):
+                raise HTTPException(status_code=422, detail="Scene creation cannot be combined with Lua script replacement")
+            editor_actions.append(("CREATE_SCENE", scene_name))
+        elif action_type == "create_entity":
             name = action.get("name", "")
             if (not isinstance(name, str) or not name or len(name) > 80 or
                     any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
