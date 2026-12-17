@@ -229,7 +229,8 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert "physics.jump" in player_script["script_content"]
     camera_script = next(action for action in plan
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Main Camera")
-    assert "entity.get_position_by_name('Player')" in camera_script["script_content"]
+    assert "PLAYER_NAME" in camera_script["script_content"]
+    assert "entity.get_position_by_name" in camera_script["script_content"]
     assert "not been executed" in body["note"]
 
 
@@ -412,7 +413,10 @@ def test_approval_generates_lua_script_under_assets_and_attaches_it(tmp_path, mo
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     script = project / "Assets" / "Scripts" / "player.lua"
-    assert script.read_text(encoding="utf-8").startswith("function OnUpdate(dt)")
+    generated_source = script.read_text(encoding="utf-8")
+    assert "physics.move_character" in generated_source
+    assert "physics.jump" in generated_source
+    assert "moveforward" in generated_source
     lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert lines[4] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
