@@ -1,8 +1,32 @@
 import json
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from app import main
 
 client = TestClient(main.app)
+
+def test_gameplay_suite_is_allowlisted_and_selects_only_gameplay_tests(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout="gameplay tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_allowlisted_tests(main.TestRunRequest(suite="gameplay"))
+    assert result["status"] == "passed"
+    assert captured["command"][-2:] == [
+        "-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"
+    ]
+    assert captured["kwargs"]["shell"] is False
+    assert captured["kwargs"]["timeout"] == main.TEST_TIMEOUT_SECONDS
+
 
 def test_health_and_policy():
     assert client.get("/health").json()["status"] == "ok"
