@@ -2228,3 +2228,48 @@ def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_
     ]})
     assert over_budget.status_code == 422
     assert "100 editor actions" in over_budget.text
+
+
+def test_environment_plan_expands_multiple_structures_at_distinct_world_origins(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um pequeno acampamento com cabana e torre"
+    }).json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {
+            "type": "create_composite", "name": "Cabana", "position": [-8, 0, 0],
+            "parts": [
+                {"name": "Floor", "primitive": "cube", "position": [0, 0.25, 0],
+                 "scale": [6, 0.5, 5], "collision": True},
+                {"name": "WallLeft", "primitive": "cube", "position": [-2.75, 1.5, 0],
+                 "scale": [0.5, 2.5, 5], "collision": True},
+            ],
+        },
+        {
+            "type": "create_composite", "name": "Torre", "position": [9, 0, 7],
+            "parts": [
+                {"name": "Base", "primitive": "cube", "position": [0, 0.5, 0],
+                 "scale": [3, 1, 3], "collision": True},
+                {"name": "Beacon", "primitive": "cone", "position": [0, 3, 0],
+                 "scale": [2, 2, 2], "collision": False},
+            ],
+        },
+    ]})
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    assert len(actions) == 19
+    assert len({item.get("name") for item in actions if item["type"] == "create_entity"}) == 4
+    transforms = {
+        item["entity_id"]: item["position"]
+        for item in actions if item["type"] == "set_transform"
+    }
+    assert transforms["Cabana_Floor"] == [-8.0, 0.25, 0.0]
+    assert transforms["Cabana_WallLeft"] == [-10.75, 1.5, 0.0]
+    assert transforms["Torre_Base"] == [9.0, 0.5, 7.0]
+    assert transforms["Torre_Beacon"] == [9.0, 3.0, 7.0]
+    assert sum(item["type"] == "set_physics" for item in actions) == 3
