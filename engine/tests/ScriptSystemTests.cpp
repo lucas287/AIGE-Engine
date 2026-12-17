@@ -50,7 +50,7 @@ int main() {
 
     aige::ScriptSystem system;
     std::string validationError;
-    check(system.validateSource("function OnStart() end\\nfunction OnUpdate(dt) end", validationError),
+    check(system.validateSource("function OnStart() end\nfunction OnUpdate(dt) end", validationError),
           "validate a project Lua script without executing it");
     check(validationError.empty(), "clear validation error for valid Lua source");
     check(!system.validateSource("function OnStart(", validationError),
