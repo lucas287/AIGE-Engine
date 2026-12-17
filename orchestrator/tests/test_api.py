@@ -5,6 +5,29 @@ from app import main
 
 client = TestClient(main.app)
 
+def test_parse_ctest_results_extracts_pass_fail_and_duration():
+    output = (
+        "1/3 Test #1: aige_scene_tests ..............   Passed 0.02 sec\n"
+        "2/3 Test #2: aige_physics_tests ............***Failed 0.10 sec\n"
+        "3/3 Test #3: aige_script_system_tests ......   Not Run 0.00 sec\n"
+    )
+    summary = main.parse_ctest_results(output)
+    assert summary["test_count"] == 3
+    assert summary["counts"] == {"passed": 1, "failed": 1, "not run": 1, "timeout": 0}
+    assert summary["test_cases"][0]["name"] == "aige_scene_tests"
+    assert summary["test_cases"][0]["duration_seconds"] == 0.02
+    assert summary["test_cases"][1]["status"] == "failed"
+    assert summary["test_cases"][2]["status"] == "not run"
+    assert summary["complete"] is True
+
+
+def test_parse_ctest_results_handles_unrecognized_output_without_inventing_tests():
+    summary = main.parse_ctest_results("No tests were found!!!\n")
+    assert summary["test_count"] == 0
+    assert summary["test_cases"] == []
+    assert summary["complete"] is False
+
+
 def test_gameplay_suite_is_allowlisted_and_selects_only_gameplay_tests(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     build_dir.mkdir()
