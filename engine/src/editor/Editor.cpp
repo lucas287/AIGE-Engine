@@ -3032,32 +3032,66 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         }
     }
 
-    // Commit staged script updates only after every action and every Lua source passed validation.
-    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
+    // Preflight every destination against the approval-time backup before changing any live asset.
+    const auto readBinaryFile = [](const std::filesystem::path& path, std::string& bytes) {
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream) return false;
+        bytes.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        return stream.good() || stream.eof();
+    };
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> pendingScriptUpdates;
     for (const auto& action : actions) {
         if (action.type != "UPDATE_LUA_SCRIPT") continue;
         std::error_code updateError;
         const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), updateError);
-        const auto destination = assetsRoot / std::filesystem::path(action.scriptPath);
         if (updateError) {
             scene.restoreSnapshot(before);
             rejectPlan("pasta Assets indisponivel para aplicar a atualizacao Lua.");
             return;
         }
-        committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
-        if (!std::filesystem::copy_file(
-                action.stagedScriptFile, destination,
-                std::filesystem::copy_options::overwrite_existing, updateError) || updateError) {
-            for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
-                std::error_code restoreError;
-                std::filesystem::copy_file(it->second, it->first,
-                    std::filesystem::copy_options::overwrite_existing, restoreError);
-            }
+        const auto destination = std::filesystem::weakly_canonical(
+            assetsRoot / std::filesystem::path(action.scriptPath), updateError);
+        if (updateError || !std::filesystem::is_regular_file(destination, updateError) || updateError) {
             scene.restoreSnapshot(before);
-            rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi preservada.");
+            rejectPlan("arquivo Lua original nao esta mais disponivel.");
             return;
         }
-        std::filesystem::remove(action.stagedScriptFile, updateError);
+        std::string originalBytes;
+        std::string approvedBytes;
+        if (!readBinaryFile(destination, originalBytes) ||
+            !readBinaryFile(action.scriptBackupFile, approvedBytes) ||
+            originalBytes != approvedBytes) {
+            scene.restoreSnapshot(before);
+            rejectPlan("script Lua foi alterado depois da aprovacao; atualizacao cancelada para preservar as mudancas.");
+            return;
+        }
+        pendingScriptUpdates.emplace_back(action.stagedScriptFile, destination);
+    }
+
+    // Commit with a same-volume Windows replace. If any replacement fails, restore prior files from backups.
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
+    for (const auto& action : actions) {
+        if (action.type != "UPDATE_LUA_SCRIPT") continue;
+        const auto destination = pendingScriptUpdates.front().second;
+        pendingScriptUpdates.erase(pendingScriptUpdates.begin());
+        if (!MoveFileExW(action.stagedScriptFile.c_str(), destination.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
+                const auto restoreTemp = it->first.parent_path() /
+                    (it->first.filename().wstring() + L"." + std::filesystem::path(taskId).wstring() + L".restore.tmp");
+                std::error_code restoreError;
+                std::filesystem::copy_file(it->second, restoreTemp,
+                    std::filesystem::copy_options::none, restoreError);
+                if (!restoreError) {
+                    MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                }
+            }
+            scene.restoreSnapshot(before);
+            rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi restaurada.");
+            return;
+        }
+        committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
     }
 
     if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
