@@ -227,7 +227,9 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 otherMin - playerMax < travel;
             const bool blockedBackward = travel < 0.0f && playerMin >= otherMax &&
                 playerMin - otherMax < -travel;
-            if (!blockedForward && !blockedBackward) continue;
+            const bool existingHorizontalOverlap =
+                playerMax > otherMin && playerMin < otherMax;
+            if (!blockedForward && !blockedBackward && !existingHorizontalOverlap) continue;
 
             // If grounded, try stepping onto a low obstacle. The step height
             // is measured from the character's feet to the obstacle's top.
