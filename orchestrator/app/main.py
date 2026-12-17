@@ -1402,16 +1402,18 @@ def propose_plan(task_id: str, request: PlanRequest):
             vectors = (part.position, part.rotation, part.scale, part.base_color)
             if any(len(vector) != 3 or any(not math.isfinite(v) for v in vector) for vector in vectors):
                 raise HTTPException(status_code=422, detail="Composite vectors must contain 3 finite numbers")
+            world_position = [base[index] + part.position[index] for index in range(3)]
             if (any(abs(v) > 100000 for v in part.position + part.rotation)
+                    or any(not math.isfinite(v) or abs(v) > 100000 for v in world_position)
                     or any(not 0.001 <= v <= 10000 for v in part.scale)
+                    or (part.collision and any(v > 2000.0 for v in part.scale))
                     or any(not 0.0 <= v <= 1.0 for v in part.base_color)
                     or not 0.04 <= part.roughness <= 1.0
                     or not 0.0 <= part.metallic <= 1.0):
-                raise HTTPException(status_code=422, detail="Composite part transform or material is outside supported ranges")
+                raise HTTPException(status_code=422, detail="Composite part transform, collider size, or material is outside supported ranges")
             entity_name = f"{action.name}_{part.name}"
             if len(entity_name) > 80:
                 raise HTTPException(status_code=422, detail="Composite part entity name is too long")
-            world_position = [base[index] + part.position[index] for index in range(3)]
             normalized_actions.extend([
                 PlannedAction(type="create_entity", name=entity_name),
                 PlannedAction(type="create_primitive", entity_id=entity_name, primitive=part.primitive),

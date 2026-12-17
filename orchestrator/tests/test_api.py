@@ -1590,6 +1590,22 @@ def test_composite_blueprint_rejects_duplicate_names_and_unsafe_values(tmp_path,
     }]})
     assert unsafe.status_code == 422
 
+    oversized_collider = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "HugeWall",
+        "parts": [{
+            "name": "Piece", "primitive": "cube", "scale": [2000.01, 1, 1],
+            "collision": True,
+        }]
+    }]})
+    assert oversized_collider.status_code == 422
+
+    overflowing_world_position = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Edge",
+        "position": [100000, 0, 0],
+        "parts": [{"name": "Piece", "primitive": "cube", "position": [1, 0, 0]}]
+    }]})
+    assert overflowing_world_position.status_code == 422
+
 
 def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
