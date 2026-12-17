@@ -280,10 +280,18 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
                 and action.get("entity_id") in player_names
                 for action in actions
             )
-            primary_camera_count = sum(
+            configures_primary_camera = any(
                 action.get("type") == "set_camera" and action.get("primary") is True
                 for action in actions
             )
+            disables_default_camera = any(
+                action.get("type") == "set_camera"
+                and action.get("entity_id") == "Main Camera"
+                and action.get("primary") is False
+                for action in actions
+            )
+            # The native editor seeds every new scene with a primary Main Camera.
+            has_primary_camera = configures_primary_camera or not disables_default_camera
             has_static_world_collider = any(
                 action.get("type") == "set_physics"
                 and action.get("is_static") is True
@@ -296,8 +304,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
                 missing.append("gravity-enabled dynamic player physics")
             if not has_player_script:
                 missing.append("player Lua controller")
-            if primary_camera_count != 1:
-                missing.append("exactly one primary camera")
+            if not has_primary_camera:
+                missing.append("a primary camera")
             if not has_static_world_collider:
                 missing.append("static world collider")
             checks.append({
