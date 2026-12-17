@@ -2262,7 +2262,7 @@ def test_environment_plan_expands_multiple_structures_at_distinct_world_origins(
     ]})
     assert planned.status_code == 200, planned.text
     actions = planned.json()["plan"]
-    assert len(actions) == 18
+    assert len(actions) == 19
     assert len({item.get("name") for item in actions if item["type"] == "create_entity"}) == 4
     transforms = {
         item["entity_id"]: item["position"]
