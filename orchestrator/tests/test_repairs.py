@@ -196,6 +196,21 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
     monkeypatch.setattr(repairs, "BASE", tmp_path)
     monkeypatch.setattr(repairs, "TASKS", tasks)
     monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    generated = {"count": 0}
+
+    def fake_generate_edits(*args):
+        generated["count"] += 1
+        if generated["count"] == 1:
+            return {
+                "summary": "Initial safe repair.",
+                "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "Apply first fix."}],
+            }
+        return {
+            "summary": "Complete the collision fix.",
+            "edits": [{"path": "Physics.cpp", "old_text": "after", "new_text": "fixed", "reason": "Address the remaining failing assertion."}],
+        }
+
+    monkeypatch.setattr(repairs, "_generate_edits", fake_generate_edits)
 
     first = client.post("/api/repairs/propose", json={
         "suite": "physics", "exit_code": 1, "stdout": "initial failure"
@@ -218,11 +233,6 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
         "next_steps": ["Inspect the remaining collision response."],
         "needs_human_review": True,
     })
-    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
-        "summary": "Complete the collision fix.",
-        "edits": [{"path": "Physics.cpp", "old_text": "after", "new_text": "fixed", "reason": "Address the remaining failing assertion."}],
-    })
-
     retested = client.post(f"/api/repairs/{first_id}/retest")
     assert retested.status_code == 200, retested.text
     body = retested.json()
