@@ -131,7 +131,7 @@ def _generate_edits(suite: str, exit_code: int, stdout: str, stderr: str, source
         "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         "messages": [
             {"role": "system", "content": (
-                "You are AIGE's C++ repair assistant. Diagnose the supplied failed CTest logs using only the supplied source. "
+                "You are AIGE's C++ repair assistant. Diagnose the supplied failed CTest or CMake build logs using only the supplied source. "
                 "Return at most five minimal exact-text edits. Each old_text must be a verbatim, unique substring of its file; "
                 "new_text replaces it. Do not propose new files, deletes, build scripts, workflow changes, shell commands, "
                 "dependency changes, credentials, or edits outside supplied engine C/C++ source. If evidence is insufficient, "
@@ -194,19 +194,17 @@ def _validate_edits(edits: object) -> list[dict]:
     return validated
 
 
-@router.post("/api/repairs/check")
-def check_and_propose_repair(request: RepairCheckRequest):
-    """Run tests, explain failures, and prepare (but never apply) a bounded patch."""
-    from .main import TestRunRequest, run_allowlisted_tests, structured_test_output
-    result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+def _diagnose_and_propose_repair(suite: str, result: dict) -> dict:
     if result["status"] == "passed":
-        _audit({"event": "ai_test_check_completed", "suite": request.suite, "status": "passed"})
+        _audit({"event": "ai_test_check_completed", "suite": suite, "status": "passed"})
         return {"test_run": result, "diagnosis": None, "proposal": None}
 
+    from .main import structured_test_output
     diagnosis = None
     try:
         diagnosis = diagnose_test_result(
-            result["suite"], result["exit_code"], structured_test_output(result), result["stderr"]
+            result["suite"], result["exit_code"],
+            structured_test_output(result), result["stderr"]
         )
         required = {"summary", "likely_causes", "next_steps", "needs_human_review"}
         if (
@@ -227,7 +225,9 @@ def check_and_propose_repair(request: RepairCheckRequest):
     if not sources:
         proposal_result = {"status": "unavailable", "message": "No engine source files found."}
     else:
-        proposal = _generate_edits(request.suite, result["exit_code"], structured_test_output(result), result["stderr"], sources)
+        proposal = _generate_edits(
+            suite, result["exit_code"], structured_test_output(result), result["stderr"], sources
+        )
         if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
             raise HTTPException(status_code=502, detail="AI returned an invalid repair proposal")
         edits = _validate_edits(proposal["edits"])
@@ -243,7 +243,7 @@ def check_and_propose_repair(request: RepairCheckRequest):
                 ))
             } for edit in edits]
             record = {
-                "repair_id": repair_id, "status": "proposed", "suite": request.suite, "iteration": 1,
+                "repair_id": repair_id, "status": "proposed", "suite": suite, "iteration": 1,
                 "summary": proposal["summary"], "edits": edits, "preview": previews,
                 "created_at": datetime.now(timezone.utc).isoformat()
             }
@@ -256,11 +256,27 @@ def check_and_propose_repair(request: RepairCheckRequest):
             }
 
     _audit({
-        "event": "ai_test_check_completed", "suite": request.suite,
+        "event": "ai_test_check_completed", "suite": suite,
         "status": "failed", "diagnosis_available": diagnosis.get("status") != "unavailable",
         "proposal_status": proposal_result.get("status")
     })
     return {"test_run": result, "diagnosis": diagnosis, "proposal": proposal_result}
+
+
+@router.post("/api/repairs/check")
+def check_and_propose_repair(request: RepairCheckRequest):
+    """Run the existing build and test suite, then diagnose failures and prepare a bounded proposal."""
+    from .main import TestRunRequest, run_allowlisted_tests
+    result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    return _diagnose_and_propose_repair(request.suite, result)
+
+
+@router.post("/api/repairs/build-check")
+def build_check_and_propose_repair(request: RepairCheckRequest):
+    """Configure/build AIGE, run tests, and prepare a safe proposal if compilation or tests fail."""
+    from .main import TestRunRequest, run_engine_build_and_tests
+    result = run_engine_build_and_tests(TestRunRequest(suite=request.suite))
+    return _diagnose_and_propose_repair(request.suite, result)
 
 
 @router.post("/api/repairs/propose")

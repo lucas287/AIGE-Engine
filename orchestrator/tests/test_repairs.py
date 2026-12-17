@@ -186,6 +186,39 @@ def test_repair_history_skips_corrupt_and_non_object_records(tmp_path, monkeypat
     assert body["items"][0]["repair_id"] == valid_id
 
 
+def test_build_check_endpoint_builds_then_prepares_safe_repair(tmp_path, monkeypatch):
+    source = tmp_path / "engine"
+    source.mkdir()
+    target = source / "Physics.cpp"
+    target.write_text("before", encoding="utf-8")
+    monkeypatch.setattr(repairs, "ENGINE_SOURCE", source)
+    monkeypatch.setattr(repairs, "BASE", tmp_path)
+    monkeypatch.setattr(repairs, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(repairs, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 2,
+        "stdout": "[build]\nC++ compilation failed", "stderr": "compiler error",
+        "build": {"status": "failed", "phase": "build"},
+    })
+    monkeypatch.setattr(repairs, "diagnose_test_result", lambda *args: {
+        "summary": "The C++ build failed.",
+        "likely_causes": ["A source compilation error."],
+        "next_steps": ["Inspect the compiler diagnostic."],
+        "needs_human_review": True,
+    })
+    monkeypatch.setattr(repairs, "_generate_edits", lambda *args: {
+        "summary": "Correct the compile error.",
+        "edits": [{"path": "Physics.cpp", "old_text": "before", "new_text": "after", "reason": "Fix the reported source issue."}],
+    })
+    response = client.post("/api/repairs/build-check", json={"suite": "all"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["test_run"]["build"]["phase"] == "build"
+    assert body["diagnosis"]["summary"] == "The C++ build failed."
+    assert body["proposal"]["status"] == "proposed"
+    assert target.read_text(encoding="utf-8") == "before"
+
+
 def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypatch):
     source = tmp_path / "engine"
     source.mkdir()

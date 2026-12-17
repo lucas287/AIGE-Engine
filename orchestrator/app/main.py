@@ -21,6 +21,7 @@ BASE = Path(__file__).resolve().parents[2]
 WORKSPACE = Path(os.getenv("AIGE_WORKSPACE", str(BASE / "projects"))).resolve()
 TEST_BUILD_DIR = Path(os.getenv("AIGE_ENGINE_BUILD_DIR", str(BASE / "engine" / "build"))).resolve()
 TEST_TIMEOUT_SECONDS = 180
+BUILD_TIMEOUT_SECONDS = 600
 TASKS = BASE / "tasks"
 AUDIT = BASE / "audit.jsonl"
 WORKSPACE.mkdir(parents=True, exist_ok=True)
@@ -1093,6 +1094,96 @@ def run_allowlisted_tests(request: TestRunRequest):
         "duration_seconds": result["duration_seconds"],
     })
     return result
+
+
+def run_engine_build_and_tests(request: TestRunRequest) -> dict:
+    """Configure and build only the fixed AIGE CMake project, then run an allowlisted CTest suite."""
+    cmake = shutil.which("cmake")
+    if not cmake:
+        raise HTTPException(status_code=503, detail="CMake was not found on PATH.")
+
+    engine_root = (BASE / "engine").resolve()
+    configure = [cmake, "-S", str(engine_root), "-B", str(TEST_BUILD_DIR)]
+    if os.name == "nt":
+        configure.extend(["-A", "x64"])
+    build = [
+        cmake, "--build", str(TEST_BUILD_DIR),
+        "--config", "Release", "--parallel", "4",
+    ]
+    phases = []
+    combined_stdout = []
+    combined_stderr = []
+    started = datetime.now(timezone.utc)
+
+    for phase, command in (("configure", configure), ("build", build)):
+        phase_started = datetime.now(timezone.utc)
+        try:
+            completed = subprocess.run(
+                command, cwd=str(BASE), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT_SECONDS,
+                check=False, shell=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            stdout = exc.stdout or ""
+            stderr = exc.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+            combined_stdout.append(f"[{phase}]\n{stdout[-20000:]}")
+            combined_stderr.append(f"[{phase}]\n{stderr[-20000:]}")
+            build_result = {
+                "status": "failed", "phase": phase, "exit_code": 124,
+                "timeout_seconds": BUILD_TIMEOUT_SECONDS,
+                "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
+                "phases": phases,
+            }
+            audit({"event": "engine_build_timed_out", "phase": phase, "suite": request.suite})
+            return {
+                "status": "failed", "suite": request.suite, "exit_code": 124,
+                "stdout": "\n".join(combined_stdout)[-20000:],
+                "stderr": "\n".join(combined_stderr)[-20000:],
+                "build": build_result, "test_summary": None,
+            }
+        combined_stdout.append(f"[{phase}]\n{completed.stdout[-20000:]}")
+        combined_stderr.append(f"[{phase}]\n{completed.stderr[-20000:]}")
+        phases.append({
+            "phase": phase, "status": "passed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
+            "duration_seconds": round((datetime.now(timezone.utc) - phase_started).total_seconds(), 3),
+        })
+        if completed.returncode != 0:
+            build_result = {
+                "status": "failed", "phase": phase, "exit_code": completed.returncode,
+                "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
+                "phases": phases,
+            }
+            audit({
+                "event": "engine_build_failed", "phase": phase, "suite": request.suite,
+                "exit_code": completed.returncode,
+            })
+            return {
+                "status": "failed", "suite": request.suite, "exit_code": completed.returncode,
+                "stdout": "\n".join(combined_stdout)[-20000:],
+                "stderr": "\n".join(combined_stderr)[-20000:],
+                "build": build_result, "test_summary": None,
+            }
+
+    build_result = {
+        "status": "passed",
+        "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
+        "phases": phases,
+    }
+    audit({"event": "engine_build_completed", "suite": request.suite, "status": "passed"})
+    test_result = run_allowlisted_tests(request)
+    test_result["build"] = build_result
+    return test_result
+
+
+@app.post("/api/tests/build-and-run")
+def build_and_run_tests(request: TestRunRequest):
+    """Run the fixed CMake configure/build pipeline followed by an allowlisted CTest suite."""
+    return run_engine_build_and_tests(request)
 
 
 @app.post("/api/tests/diagnose")
