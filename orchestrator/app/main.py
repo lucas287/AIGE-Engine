@@ -29,9 +29,22 @@ TASKS.mkdir(parents=True, exist_ok=True)
 IGNORED_DIRS = {".git", "build", "node_modules", ".venv", "__pycache__"}
 ALLOWED_CONTEXT_SUFFIXES = {".aige", ".scene", ".lua", ".obj", ".mtl", ".png", ".jpg", ".jpeg", ".cpp", ".hpp", ".h", ".json", ".md", ".txt"}
 
+class CompositePart(BaseModel):
+    name: str = Field(min_length=1, max_length=48, pattern=r"^[A-Za-z0-9_-]+$")
+    primitive: Literal["cube", "plane", "sphere", "cylinder", "cone"]
+    position: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    rotation: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    scale: list[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
+    base_color: list[float] = Field(default_factory=lambda: [0.7, 0.7, 0.7])
+    roughness: float = 0.7
+    metallic: float = 0.0
+    model_config = {"extra": "forbid"}
+
+
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
+    parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     rotation: list[float] | None = None
@@ -146,7 +159,7 @@ class ProjectDiagnosisRequest(BaseModel):
 
 
 class TestRunRequest(BaseModel):
-    suite: Literal["all", "physics"] = "all"
+    suite: Literal["all", "physics", "gameplay"] = "all"
 
 
 class ProjectCheckRequest(BaseModel):
@@ -155,7 +168,7 @@ class ProjectCheckRequest(BaseModel):
 
 
 class TestDiagnosisRequest(BaseModel):
-    suite: Literal["all", "physics"]
+    suite: Literal["all", "physics", "gameplay"]
     exit_code: int = Field(ge=0, le=255)
     stdout: str = Field(default="", max_length=20000)
     stderr: str = Field(default="", max_length=20000)
@@ -981,6 +994,8 @@ def run_allowlisted_tests(request: TestRunRequest):
     command = [ctest, "--test-dir", str(build_dir), "--output-on-failure"]
     if request.suite == "physics":
         command.extend(["-R", "^aige_physics_tests$"])
+    elif request.suite == "gameplay":
+        command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"])
 
     started = datetime.now(timezone.utc)
     try:
@@ -1149,7 +1164,45 @@ def get_task(task_id: str):
 def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
     validated = []
+    normalized_actions = []
     for action in request.actions:
+        if action.type != "create_composite":
+            normalized_actions.append(action)
+            continue
+        if (not action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", action.name)
+                or not action.parts or not 1 <= len(action.parts) <= 20):
+            raise HTTPException(status_code=422, detail="create_composite requires a safe name and 1 to 20 parts")
+        base = action.position or [0.0, 0.0, 0.0]
+        if len(base) != 3 or any(not math.isfinite(v) or abs(v) > 100000 for v in base):
+            raise HTTPException(status_code=422, detail="Composite origin must contain 3 bounded finite numbers")
+        part_names = [part.name.casefold() for part in action.parts]
+        if len(set(part_names)) != len(part_names):
+            raise HTTPException(status_code=422, detail="Composite part names must be unique")
+        for part in action.parts:
+            vectors = (part.position, part.rotation, part.scale, part.base_color)
+            if any(len(vector) != 3 or any(not math.isfinite(v) for v in vector) for vector in vectors):
+                raise HTTPException(status_code=422, detail="Composite vectors must contain 3 finite numbers")
+            if (any(abs(v) > 100000 for v in part.position + part.rotation)
+                    or any(not 0.001 <= v <= 10000 for v in part.scale)
+                    or any(not 0.0 <= v <= 1.0 for v in part.base_color)
+                    or not 0.04 <= part.roughness <= 1.0
+                    or not 0.0 <= part.metallic <= 1.0):
+                raise HTTPException(status_code=422, detail="Composite part transform or material is outside supported ranges")
+            entity_name = f"{action.name}_{part.name}"
+            if len(entity_name) > 80:
+                raise HTTPException(status_code=422, detail="Composite part entity name is too long")
+            world_position = [base[index] + part.position[index] for index in range(3)]
+            normalized_actions.extend([
+                PlannedAction(type="create_entity", name=entity_name),
+                PlannedAction(type="create_primitive", entity_id=entity_name, primitive=part.primitive),
+                PlannedAction(type="set_transform", entity_id=entity_name, position=world_position,
+                              rotation=part.rotation, scale=part.scale),
+                PlannedAction(type="set_material", entity_id=entity_name, base_color=part.base_color,
+                              roughness=part.roughness, metallic=part.metallic),
+            ])
+    if len(normalized_actions) > 100:
+        raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 100 editor actions")
+    for action in normalized_actions:
         item = action.model_dump(exclude_none=True)
         if action.type in {"create_scene", "create_entity"} and not action.name:
             raise HTTPException(status_code=422, detail=f"{action.type} requires name")

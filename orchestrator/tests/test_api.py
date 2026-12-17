@@ -1,8 +1,32 @@
 import json
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from app import main
 
 client = TestClient(main.app)
+
+def test_gameplay_suite_is_allowlisted_and_selects_only_gameplay_tests(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout="gameplay tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_allowlisted_tests(main.TestRunRequest(suite="gameplay"))
+    assert result["status"] == "passed"
+    assert captured["command"][-2:] == [
+        "-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"
+    ]
+    assert captured["kwargs"]["shell"] is False
+    assert captured["kwargs"]["timeout"] == main.TEST_TIMEOUT_SECONDS
+
 
 def test_health_and_policy():
     assert client.get("/health").json()["status"] == "ok"
@@ -1329,6 +1353,80 @@ def test_primitive_plan_rejects_unknown_primitive(tmp_path, monkeypatch):
     ]})
     assert response.status_code == 422
 
+
+
+
+def test_composite_blueprint_expands_to_editable_entities_and_approved_assets(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma pequena casa de madeira"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Casa",
+        "position": [10, 0, 5],
+        "parts": [
+            {"name": "Base", "primitive": "cube", "position": [0, 0.5, 0],
+             "scale": [4, 1, 4], "base_color": [0.45, 0.25, 0.12],
+             "roughness": 0.9, "metallic": 0.0},
+            {"name": "Telhado", "primitive": "cone", "position": [0, 2, 0],
+             "rotation": [0, 0, 0], "scale": [3, 1.5, 3],
+             "base_color": [0.55, 0.08, 0.06], "roughness": 0.7, "metallic": 0.0}
+        ]
+    }]})
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    assert len(actions) == 8
+    assert [item["type"] for item in actions].count("create_entity") == 2
+    assert [item["type"] for item in actions].count("create_primitive") == 2
+    assert actions[2]["position"] == [10.0, 0.5, 5.0]
+    assert actions[6]["position"] == [10.0, 2.0, 5.0]
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[2] == "8"
+    assert "CREATE_ENTITY\tCasa_Base" in lines
+    assert "CREATE_ENTITY\tCasa_Telhado" in lines
+    assert len([line for line in lines if line.startswith("SET_MESH\t")]) == 2
+    assert len([line for line in lines if line.startswith("SET_TRANSFORM\t")]) == 2
+    assert len([line for line in lines if line.startswith("SET_MATERIAL\t")]) == 2
+    generated = list((project / "Assets" / "AIGE_Generated").glob("*.obj"))
+    assert len(generated) == 2
+    assert {path.read_text(encoding="utf-8").splitlines()[0] for path in generated} == {
+        "o AIGE_cube", "o AIGE_cone"
+    }
+
+
+def test_composite_blueprint_rejects_duplicate_names_and_unsafe_values(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um objeto composto"
+    }).json()["task_id"]
+    duplicate = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Prop",
+        "parts": [
+            {"name": "Piece", "primitive": "cube"},
+            {"name": "piece", "primitive": "sphere"}
+        ]
+    }]})
+    assert duplicate.status_code == 422
+
+    unsafe = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Prop",
+        "parts": [{"name": "Piece", "primitive": "cube", "scale": [0, 1, 1]}]
+    }]})
+    assert unsafe.status_code == 422
 
 
 def test_approved_composite_house_uses_multiple_primitives_and_transforms(tmp_path, monkeypatch):

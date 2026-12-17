@@ -1,5 +1,8 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
+
+#include <cmath>
 
 #include <filesystem>
 #include <fstream>
@@ -82,6 +85,75 @@ int main() {
     const auto invalid = scene.createEntity("Traversal Script");
     check(!scene.setScript(invalid, aige::ScriptComponent{"../outside.lua", true}),
           "scene rejects traversal script path");
+
+
+    // End-to-end gameplay smoke test: the real reusable controller, input,
+    // ScriptSystem, and collision-aware physics all run together without a window.
+    const auto gameplayRoot = root / "gameplay";
+    const auto gameplayAssets = gameplayRoot / "Assets";
+    std::filesystem::create_directories(gameplayAssets, error);
+    const auto controllerSource = std::filesystem::path(AIGE_SOURCE_DIR) /
+        "engine" / "scripts" / "character_controller.lua";
+    std::filesystem::copy_file(controllerSource, gameplayAssets / "character_controller.lua",
+        std::filesystem::copy_options::overwrite_existing, error);
+    check(!error, "copy the production character controller into the gameplay test project");
+
+    aige::Scene gameplayScene;
+    const auto gameplayFloor = gameplayScene.createEntity("Floor");
+    const auto gameplayPlayer = gameplayScene.createEntity("Player");
+    gameplayScene.transform(gameplayFloor)->value.position = {0.0f, -0.5f, 0.0f};
+    gameplayScene.transform(gameplayPlayer)->value.position = {0.0f, 0.5f, 0.0f};
+    aige::RigidBody gameplayFloorBody;
+    gameplayFloorBody.isStatic = true;
+    gameplayFloorBody.useGravity = false;
+    aige::RigidBody gameplayPlayerBody;
+    gameplayPlayerBody.useGravity = false;
+    aige::PhysicsWorld gameplayPhysics;
+    check(gameplayPhysics.addBoxBody(gameplayFloor, {{5.0f, 0.5f, 5.0f}}, gameplayFloorBody) &&
+          gameplayPhysics.addBoxBody(gameplayPlayer, {{0.5f, 0.5f, 0.5f}}, gameplayPlayerBody),
+          "create floor and player physics bodies for the integrated gameplay test");
+    aige::PhysicsComponent floorComponent;
+    floorComponent.body.isStatic = true;
+    floorComponent.body.useGravity = false;
+    aige::PhysicsComponent playerComponent;
+    playerComponent.body.useGravity = false;
+    check(gameplayScene.setPhysics(gameplayFloor, floorComponent) &&
+          gameplayScene.setPhysics(gameplayPlayer, playerComponent) &&
+          gameplayScene.setScript(gameplayPlayer, aige::ScriptComponent{"character_controller.lua", true}),
+          "attach persistent physics and the production Lua controller to the player");
+
+    aige::ScriptSystem gameplayScripts;
+    check(gameplayScripts.start(gameplayScene, gameplayAssets.string(), &gameplayPhysics),
+          "start the real player controller through ScriptSystem with physics bound");
+    gameplayScripts.setKeyDown("W", true);
+    gameplayScripts.update(gameplayScene, 0.1f);
+    const auto* gameplayTransform = gameplayScene.transform(gameplayPlayer);
+    check(gameplayTransform && std::abs(gameplayTransform->value.position.z + 0.5f) < 0.002f,
+          "integrated controller moves forward on W along negative Z");
+    gameplayScripts.setKeyDown("W", false);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    gameplayScripts.setKeyDown("S", true);
+    gameplayScripts.update(gameplayScene, 0.1f);
+    check(gameplayTransform && std::abs(gameplayTransform->value.position.z) < 0.003f,
+          "integrated controller moves backward on S and returns to its start");
+    gameplayScripts.setKeyDown("S", false);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    gameplayScripts.setKeyDown("Space", true);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    const auto* integratedBody = gameplayPhysics.rigidBody(gameplayPlayer);
+    check(integratedBody && std::abs(integratedBody->velocity.y - 7.0f) < 0.001f,
+          "integrated controller triggers a physics-backed jump with Space");
+    gameplayPhysics.step(gameplayScene, 1.0f / 60.0f);
+    const float airborneHeight = gameplayScene.transform(gameplayPlayer)->value.position.y;
+    gameplayScripts.setKeyDown("Space", false);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    gameplayScripts.setKeyDown("Space", true);
+    gameplayScripts.update(gameplayScene, 0.016f);
+    check(airborneHeight > 0.5f && integratedBody &&
+          std::abs(integratedBody->velocity.y - 7.0f) < 0.001f,
+          "integrated controller cannot trigger a second jump while airborne");
+    gameplayScripts.stop();
+    std::filesystem::remove_all(gameplayRoot, error);
 
     std::filesystem::remove_all(root, error);
     if (failures != 0) {

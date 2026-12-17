@@ -162,6 +162,7 @@ if(BUILD_TESTING)
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
     )
+    target_compile_definitions(aige_script_system_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
     target_link_libraries(aige_script_system_tests PRIVATE "${LUA_LIBRARY}")
 
     add_executable(aige_lua_runtime_tests

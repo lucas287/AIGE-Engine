@@ -15,12 +15,21 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - Dockable editor with viewport, hierarchy, inspector, console, and asset browser.
 - Entity creation, selection, duplication, deletion, transforms, undo and redo.
 - Project and scene creation, save/load, and versioned scene serialization.
-- OBJ meshes, image textures, and editable material properties.\n- AI-generated procedural OBJ primitives: cube, plane, sphere, cylinder, and cone, usable as building blocks for composite props and environments.
+- OBJ meshes, image textures, and editable material properties.
+- AI-generated procedural OBJ primitives: cube, plane, sphere, cylinder, and cone, usable as building blocks for composite props and environments.
+- AI composite blueprints: one reviewed plan action can describe up to 20 named parts with local offsets, rotation, scale, and material; the orchestrator expands it into independent editable entities and generated meshes.
 - Directional light and camera components.
 - Basic rigid-body physics, character movement, jumping, and static ramp support.
 - Sandboxed Lua gameplay scripts with input actions.
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
 - AI task planning, project context, validated action plans, explicit approval, and a local editor bridge.
+- Automated gameplay integration tests that run the production Lua character controller through ScriptSystem and PhysicsWorld, checking forward/backward input and grounded/airborne jumping without launching the graphical editor.
+
+## AI composite blueprints
+
+The planner can describe a multi-part prop with one `create_composite` action instead of manually emitting every entity, primitive, transform, and material action. A blueprint contains a safe object name, an optional world-space origin, and 1–20 uniquely named parts. Each part selects an allowlisted primitive (cube, plane, sphere, cylinder, or cone), a local position offset, rotation in radians, positive scale, and bounded material values.
+
+The orchestrator expands the blueprint into the existing editor action format. Parts remain independent scene entities (there is no parent/child hierarchy yet), so each can be selected and edited separately. Generated meshes and scene changes are still only staged after explicit approval; the blueprint itself does not execute or modify the project when proposed.
 
 ## Third-person camera example
 The reusable script at `engine/scripts/third_person_camera.lua` provides a mouse-orbit camera that smoothly follows an entity named `Player`.
@@ -54,6 +63,10 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8765
 ```
 
 API keys belong in the local `.env` file and must never be committed. The orchestrator can use a mock provider for local flow testing or an OpenAI provider when configured with `OPENAI_API_KEY`.
+
+## Automated gameplay checks
+
+The orchestrator accepts `suite: "gameplay"` on the test and project-check endpoints. This runs only the preconfigured physics, Lua runtime, and script-system CTest targets. The script-system integration test loads the production `engine/scripts/character_controller.lua` and checks W/S movement plus grounded and airborne jump behavior against the physics world. It is a deterministic headless gameplay smoke test; it does not validate rendered visuals, GPU behavior, or every arbitrary game project.
 
 ## AI project diagnostics
 
