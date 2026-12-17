@@ -28,7 +28,7 @@ int main() {
     check(runtime.initialize(), "initialize Lua runtime");
     check(runtime.isInitialized(), "runtime reports initialized state");
     check(runtime.initialize(), "initialization is idempotent");
-    check(runtime.validateSource("validation_side_effect = true\\nfunction OnStart() end\\nfunction OnUpdate(dt) end", "valid-project-script"),
+    check(runtime.validateSource("validation_side_effect = true\nfunction OnStart() end\nfunction OnUpdate(dt) end", "valid-project-script"),
           "validate Lua syntax without executing the script");
     check(runtime.executeString("assert(validation_side_effect == nil)"),
           "Lua validation does not execute source or mutate runtime globals");
