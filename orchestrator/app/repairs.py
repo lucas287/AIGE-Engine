@@ -196,7 +196,7 @@ def _validate_edits(edits: object) -> list[dict]:
 @router.post("/api/repairs/check")
 def check_and_propose_repair(request: RepairCheckRequest):
     """Run tests, explain failures, and prepare (but never apply) a bounded patch."""
-    from .main import TestRunRequest, run_allowlisted_tests
+    from .main import TestRunRequest, run_allowlisted_tests, structured_test_output
     result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
     if result["status"] == "passed":
         _audit({"event": "ai_test_check_completed", "suite": request.suite, "status": "passed"})
@@ -205,7 +205,7 @@ def check_and_propose_repair(request: RepairCheckRequest):
     diagnosis = None
     try:
         diagnosis = diagnose_test_result(
-            result["suite"], result["exit_code"], result["stdout"], result["stderr"]
+            result["suite"], result["exit_code"], structured_test_output(result), result["stderr"]
         )
         required = {"summary", "likely_causes", "next_steps", "needs_human_review"}
         if (
@@ -226,7 +226,7 @@ def check_and_propose_repair(request: RepairCheckRequest):
     if not sources:
         proposal_result = {"status": "unavailable", "message": "No engine source files found."}
     else:
-        proposal = _generate_edits(request.suite, result["exit_code"], result["stdout"], result["stderr"], sources)
+        proposal = _generate_edits(request.suite, result["exit_code"], structured_test_output(result), result["stderr"], sources)
         if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
             raise HTTPException(status_code=502, detail="AI returned an invalid repair proposal")
         edits = _validate_edits(proposal["edits"])
