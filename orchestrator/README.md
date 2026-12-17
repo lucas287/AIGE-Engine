@@ -19,7 +19,9 @@ The service and editor must see the same project files on the same machine.
 
 ## Start on Windows
 
-From a terminal in the `orchestrator` folder:
+The simplest option is to run `orchestrator\\start_windows.bat`. On first run it creates a local Python environment and copies `.env.example` to `.env`, then stops so you can edit the workspace path and API key. Run the script again to install dependencies and start the local service. Keep its terminal window open while using the editor's AI panel.
+
+From a terminal in the `orchestrator` folder, the manual equivalent is:
 
 ```powershell
 py -m venv .venv
