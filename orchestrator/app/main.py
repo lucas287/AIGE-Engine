@@ -1900,11 +1900,11 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 backup_handle.write(old_bytes)
                 backup_handle.flush()
                 os.fsync(backup_handle.fileno())
+            applied_updates.append((backup_path, staged_path))
             with staged_path.open("xb") as staged_handle:
                 staged_handle.write(content_bytes)
                 staged_handle.flush()
                 os.fsync(staged_handle.fileno())
-            applied_updates.append((backup_path, staged_path))
 
         temporary_file.write_text(payload, encoding="utf-8")
         os.replace(temporary_file, plan_file)
