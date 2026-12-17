@@ -487,7 +487,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "moveforward" in generated_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     assert "CREATE_ENTITY\tPlayer" in bridge
-    assert "CREATE_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
+    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
 
 
 def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
