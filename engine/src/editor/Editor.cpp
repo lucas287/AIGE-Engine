@@ -102,6 +102,64 @@ std::string readJsonValue(const std::string& json, const std::string& key) {
     return json.substr(valueStart, p - valueStart);
 }
 
+std::string formatSpatialWarnings(const std::string& json) {
+    const std::string warnings = readJsonValue(json, "spatial_warnings");
+    if (warnings.empty()) return {};
+
+    std::ostringstream out;
+    const size_t arrayStart = warnings.find('[');
+    if (arrayStart == std::string::npos) return "Avisos espaciais em formato invalido.";
+
+    size_t pos = arrayStart + 1;
+    int count = 0;
+    while (pos < warnings.size()) {
+        pos = warnings.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || warnings[pos] == ']') break;
+        if (warnings[pos] != '{') return "Avisos espaciais em formato invalido.";
+
+        const size_t objectStart = pos;
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+        for (; pos < warnings.size(); ++pos) {
+            const char ch = warnings[pos];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+            } else {
+                if (ch == '"') inString = true;
+                else if (ch == '{') ++depth;
+                else if (ch == '}') {
+                    --depth;
+                    if (depth == 0) { ++pos; break; }
+                }
+            }
+        }
+        if (depth != 0) return "Avisos espaciais incompletos ou invalidos.";
+
+        const std::string item = warnings.substr(objectStart, pos - objectStart);
+        ++count;
+        out << "\n[ATENCAO] " << readJsonString(item, "code") << "\n";
+        const std::string message = readJsonString(item, "message");
+        if (!message.empty()) out << message << "\n";
+        const std::string entities = readJsonValue(item, "entities");
+        if (!entities.empty()) out << "Objetos envolvidos: " << entities << "\n";
+        const std::string overlap = readJsonValue(item, "overlap_depth");
+        if (!overlap.empty()) out << "Profundidade da sobreposicao (X, Y, Z): " << overlap << "\n";
+        const std::string approximation = readJsonString(item, "approximation");
+        if (!approximation.empty()) out << "Limite da verificacao: " << approximation << "\n";
+        pos = warnings.find_first_not_of(" \t\r\n,", pos);
+        if (pos == std::string::npos || warnings[pos] == ']') break;
+    }
+
+    if (count == 0) return "Nenhuma sobreposicao significativa entre colisores estaticos foi detectada.";
+    std::ostringstream summary;
+    summary << count << " aviso(s) espacial(is) encontrado(s). Revise antes de aprovar a construcao.\n"
+            << out.str();
+    return summary.str();
+}
+
 std::string formatProjectCheck(const std::string& json) {
     if (json.rfind("Orquestrador HTTP", 0) == 0) return json;
     std::ostringstream out;
@@ -1985,6 +2043,14 @@ void Editor::drawAiPanel() {
             ImGui::BeginChild("AIPlanPreview", ImVec2(0, 120), true);
             ImGui::TextWrapped("%s", aiPlanPreview_.c_str());
             ImGui::EndChild();
+            const std::string spatialPreview = formatSpatialWarnings(aiPlanPreview_);
+            if (!spatialPreview.empty()) {
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "VALIDACAO ESPACIAL DA CONSTRUCAO");
+                ImGui::BeginChild("AISpatialWarnings", ImVec2(0, 105), true);
+                ImGui::TextWrapped("%s", spatialPreview.c_str());
+                ImGui::EndChild();
+            }
             if (!aiPlanApproved_) {
                 ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
                 if (ImGui::Button("Aprovar e aplicar na cena", ImVec2(-1.0f, 0.0f))) {
