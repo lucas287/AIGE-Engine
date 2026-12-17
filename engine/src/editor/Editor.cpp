@@ -421,7 +421,7 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
     HINTERNET session = WinHttpOpen(L"AIGE-Editor/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { error = "Nao foi possivel iniciar WinHTTP."; return false; }
-    WinHttpSetTimeouts(session, 3000, 3000, 5000, 120000);
+    WinHttpSetTimeouts(session, 3000, 3000, 5000, 1500000);
     HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", 8765, 0);
     if (!connection) {
         error = "Orquestrador nao encontrado em 127.0.0.1:8765.";
