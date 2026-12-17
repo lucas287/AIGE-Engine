@@ -6,14 +6,14 @@ The orchestrator is the local AI planning service for AIGE. It proposes bounded 
 
 - Python 3.10+
 - AIGE built and running on the same computer
-- An OpenAI API key only if you want AI-generated plans (the mock provider works without a key)
+- An OpenAI API key for AI-generated plans, diagnoses and repair proposals (the mock provider works for basic plan tests without a key)
 
 ## Configure the workspace
 
 The service and editor must see the same project files on the same machine.
 
 1. Copy `.env.example` to `.env`.
-2. Set `AIGE_WORKSPACE` to the **absolute path of the folder that contains your AIGE projects**. For example, if your project is `C:\\AIGEProjects\\MeuJogo`, set the workspace to `C:\\AIGEProjects`.
+2. Set `AIGE_WORKSPACE` to the **absolute path of the folder that contains your AIGE projects**, or to the project root itself. For example, if your project is `C:\\AIGEProjects\\MeuJogo`, set the workspace to `C:\\AIGEProjects`; if `C:\\AIGEProjects` is itself the project root, that same path is valid.
 3. If using OpenAI, set `OPENAI_API_KEY` in `.env`. Never commit this file or share the key.
 4. Open that same project folder in the AIGE editor.
 
@@ -36,8 +36,8 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 
 ## First safe test
 
-1. Create/open a project in AIGE and make sure the orchestrator workspace points to its parent folder.
-2. Create a task with `POST /api/tasks`, supplying the project folder name and a short instruction.
+1. Create/open a project in AIGE and make sure its root is the workspace itself or is inside `AIGE_WORKSPACE`.
+2. Create a task with `POST /api/tasks`, supplying a display name, the absolute `project_root` and a short instruction. Display names may contain spaces.
 3. Generate a proposal with `POST /api/tasks/{task_id}/generate-plan` and provider `mock` first.
 4. Inspect the returned plan. Approval is a separate, explicit request: `POST /api/tasks/{task_id}/approve` with `{"confirm": true}`.
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor. An `update_lua_script` action can replace an existing UTF-8 Lua file under `Assets/Scripts` (up to 16 KB): the planner captures its SHA-256 snapshot and a unified diff, approval rejects stale or symlinked files, and the original bytes are backed up under `.aige/ai/backups/<task_id>` before the editor reattaches the updated script.
@@ -81,6 +81,8 @@ The local orchestrator exposes `POST /api/tests/build-and-run` to configure the 
 - The build directory defaults to `<AIGE repository>/engine/build`; override it with `AIGE_ENGINE_BUILD_DIR` if needed.
 - CTest is invoked as an argument list with `shell=False`, a 180-second timeout and captured output. The API does not accept executable names, shell commands or arbitrary test filters.
 - The build-and-run endpoint uses fixed CMake arguments, a 600-second timeout per build phase, and `shell=False`. It never installs dependencies or accepts executable names, build flags, shell commands, or arbitrary test filters.
+- Pass `project_root` as an absolute path inside `AIGE_WORKSPACE` to validate that project's Lua scripts during the `gameplay` or `all` suite.
+- When `Assets/Scripts` or the project-root `Scripts` folder exists, `aige_script_system_tests` compiles each Lua file without executing it. The scan is bounded to 100 files, 256 KB per file and 8 MB total; symlinks are rejected.
 
 Example:
 

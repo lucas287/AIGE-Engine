@@ -203,20 +203,24 @@ class ApprovalRequest(BaseModel):
     confirm: bool = False
 
 class TaskRequest(BaseModel):
-    project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    project: str = Field(min_length=1, max_length=128)
+    project_root: str | None = Field(default=None, max_length=1024)
     instruction: str = Field(min_length=1, max_length=8000)
 
 
 class ProjectDiagnosisRequest(BaseModel):
+    project_root: str | None = Field(default=None, max_length=1024)
     question: str = Field(default="Analise os problemas e riscos deste projeto.", min_length=1, max_length=2000)
 
 
 class TestRunRequest(BaseModel):
     suite: Literal["all", "physics", "gameplay"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
 
 
 class ProjectCheckRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
     question: str = Field(default="Analise o projeto e verifique os testes automatizados da engine.", min_length=1, max_length=2000)
 
 
@@ -231,6 +235,29 @@ def project_path(name: str) -> Path:
     if path == WORKSPACE or WORKSPACE not in path.parents:
         raise HTTPException(status_code=400, detail="Invalid project path")
     return path
+
+def resolve_project_root(project_root: str) -> Path:
+    candidate = Path(project_root)
+    if not candidate.is_absolute():
+        raise HTTPException(status_code=400, detail="Project root must be an absolute path")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Project root was not found") from exc
+    workspace = WORKSPACE.resolve()
+    if resolved != workspace and workspace not in resolved.parents:
+        raise HTTPException(status_code=400, detail="Project root must stay inside AIGE_WORKSPACE")
+    if not resolved.is_dir():
+        raise HTTPException(status_code=404, detail="Project root is not a directory")
+    return resolved
+
+
+def task_project_root(task: dict) -> Path:
+    project_root = task.get("project_root")
+    if isinstance(project_root, str) and project_root:
+        return resolve_project_root(project_root)
+    return project_path(task["project"])
+
 
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
@@ -927,7 +954,7 @@ def diagnose_project(project: str):
 @app.post("/api/projects/{project}/diagnose/ai")
 def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
     """Ask the configured model to explain bounded project evidence; read-only."""
-    root = project_path(project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     inspected = inspect_project_files(root)
@@ -987,11 +1014,13 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
     """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
     # Reuse the validated project diagnosis path; it never executes project code.
     project_result = diagnose_project_with_ai(
-        project, ProjectDiagnosisRequest(question=request.question)
+        project, ProjectDiagnosisRequest(question=request.question, project_root=request.project_root)
     )
 
     # Only the preconfigured CTest suite can run. The project itself is never launched.
-    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    test_result = run_allowlisted_tests(
+        TestRunRequest(suite=request.suite, project_root=request.project_root)
+    )
     test_diagnosis = None
     if test_result["status"] != "passed":
         try:
@@ -1094,6 +1123,12 @@ def run_allowlisted_tests(request: TestRunRequest):
     elif request.suite == "gameplay":
         command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"])
 
+    env = os.environ.copy()
+    env.pop("AIGE_PROJECT_SCRIPTS_DIR", None)
+    env.pop("AIGE_PROJECT_ROOT", None)
+    if request.project_root:
+        env["AIGE_PROJECT_ROOT"] = str(resolve_project_root(request.project_root))
+
     started = datetime.now(timezone.utc)
     try:
         completed = subprocess.run(
@@ -1106,6 +1141,7 @@ def run_allowlisted_tests(request: TestRunRequest):
             timeout=TEST_TIMEOUT_SECONDS,
             check=False,
             shell=False,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout or ""
@@ -1298,7 +1334,7 @@ def run_and_diagnose_tests(request: TestRunRequest):
 
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
-    root = project_path(request.project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(request.project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     task_id = f"task-{uuid4().hex}"
@@ -1306,6 +1342,7 @@ def create_task(request: TaskRequest):
     task = {
         "task_id": task_id,
         "project": request.project,
+        "project_root": str(root),
         "instruction": request.instruction.strip(),
         "status": "queued",
         "created_at": now,
@@ -1323,7 +1360,7 @@ def create_task(request: TaskRequest):
 def get_task(task_id: str):
     task = read_task(task_id)
     if task.get("status") == "approved":
-        root = project_path(task["project"])
+        root = task_project_root(task)
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -1462,7 +1499,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
         if action.type == "update_lua_script":
             try:
-                validate_lua_script_update(project_path(task["project"]), action, item)
+                validate_lua_script_update(task_project_root(task), action, item)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
@@ -1480,7 +1517,7 @@ def propose_plan(task_id: str, request: PlanRequest):
 @app.post("/api/tasks/{task_id}/generate-plan")
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
-    root = project_path(task["project"])
+    root = task_project_root(task)
     inspected = inspect_project_files(root)
     add_structured_scene_summaries(inspected["files"])
     context = []
@@ -1798,7 +1835,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if not editor_actions:
         raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
 
-    root = project_path(task["project"])
+    root = task_project_root(task)
     aige_dir = root / ".aige"
     resolved_aige_dir = aige_dir.resolve()
     if root not in resolved_aige_dir.parents:
