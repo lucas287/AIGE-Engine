@@ -1611,10 +1611,13 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         raise HTTPException(status_code=503,detail=str(exc)) from exc
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=502,detail=f"Provider returned an invalid plan: {exc}") from exc
-    for item in validated:
-        if item.get("type") == "update_lua_script":
-            action = PlannedAction.model_validate(item)
-            validate_lua_script_update(root, action, item)
+    try:
+        for item in validated:
+            if item.get("type") == "update_lua_script":
+                action = PlannedAction.model_validate(item)
+                validate_lua_script_update(root, action, item)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=f"Provider returned an invalid Lua update: {exc}") from exc
     task["plan"]=validated
     task["provider"]=request.provider
     task["status"]="planned"
