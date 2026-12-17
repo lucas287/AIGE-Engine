@@ -290,11 +290,62 @@ std::string formatRepairCheck(const std::string& json) {
         }
     }
 
-    const std::string diagnosis = readJsonValue(json, "diagnosis");
-    const std::string diagnosisSummary = readJsonString(diagnosis, "summary");
-    if (!diagnosisSummary.empty()) out << "\nANALISE DA IA: " << diagnosisSummary << "\n";
     std::string proposal = readJsonValue(json, "proposal");
     if (proposal.empty()) proposal = readJsonValue(json, "next_proposal");
+    const std::string preview = readJsonValue(proposal, "preview");
+    const size_t previewArray = preview.find('[');
+    if (previewArray != std::string::npos) {
+        out << "\nALTERACOES PROPOSTAS (revisar antes de aprovar):\n";
+        size_t pos = previewArray + 1;
+        int shown = 0;
+        while (pos < preview.size() && shown < 20) {
+            pos = preview.find_first_not_of(" \t\r\n,", pos);
+            if (pos == std::string::npos || preview[pos] == ']') break;
+            if (preview[pos] != '{') break;
+            const size_t objectStart = pos;
+            int depth = 0;
+            bool inString = false;
+            bool escaped = false;
+            size_t end = pos;
+            for (; end < preview.size(); ++end) {
+                const char ch = preview[end];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (ch == '\\') escaped = true;
+                    else if (ch == '"') inString = false;
+                } else {
+                    if (ch == '"') inString = true;
+                    else if (ch == '{') ++depth;
+                    else if (ch == '}' && --depth == 0) { ++end; break; }
+                }
+            }
+            if (depth != 0 || end > preview.size()) break;
+            const std::string item = preview.substr(objectStart, end - objectStart);
+            out << "\nArquivo: " << readJsonString(item, "path") << "\n";
+            const std::string reason = readJsonString(item, "reason");
+            if (!reason.empty()) out << "Motivo: " << reason << "\n";
+            std::string diff = readJsonString(item, "diff");
+            if (diff.size() > 12000) {
+                diff.resize(12000);
+                diff += "\n[diff truncado na visualizacao]";
+            }
+            if (!diff.empty()) out << diff << "\n";
+            ++shown;
+            pos = end;
+        }
+    }
+
+    const std::string iteration = readJsonValue(json, "iteration");
+    const std::string maxIterations = readJsonValue(json, "max_iterations");
+    if (!iteration.empty() && !maxIterations.empty()) {
+        out << "\nTentativa de reparo: " << iteration << " de " << maxIterations << "\n";
+    }
+
+    const std::string diagnosis = readJsonValue(json, "diagnosis");
+    const std::string diagnosisSummary = readJsonString(diagnosis, "summary");
+    const std::string diagnosisMessage = readJsonString(diagnosis, "message");
+    if (!diagnosisSummary.empty()) out << "\nANALISE DA IA: " << diagnosisSummary << "\n";
+    else if (!diagnosisMessage.empty()) out << "\nANALISE DA IA: " << diagnosisMessage << "\n";
     const std::string proposalStatus = readJsonString(proposal, "status");
     if (!proposalStatus.empty()) out << "\nPROPOSTA DE CORRECAO: " << proposalStatus << "\n";
     const std::string proposalSummary = readJsonString(proposal, "summary");
@@ -370,7 +421,7 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
     HINTERNET session = WinHttpOpen(L"AIGE-Editor/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { error = "Nao foi possivel iniciar WinHTTP."; return false; }
-    WinHttpSetTimeouts(session, 3000, 3000, 5000, 120000);
+    WinHttpSetTimeouts(session, 3000, 3000, 5000, 1500000);
     HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", 8765, 0);
     if (!connection) {
         error = "Orquestrador nao encontrado em 127.0.0.1:8765.";
@@ -1887,7 +1938,16 @@ void Editor::drawAiPanel() {
                         } else if (readJsonString(nextProposal, "status") == "no_safe_patch") {
                             aiRepairStatus_ = "Os testes ainda falharam, mas a IA não encontrou uma correção segura. É necessária análise manual.";
                         } else {
-                            aiRepairStatus_ = "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                            const std::string iteration = readJsonValue(result, "iteration");
+                            const std::string maxIterations = readJsonValue(result, "max_iterations");
+                            const std::string proposalStatus = readJsonString(nextProposal, "status");
+                            if (!iteration.empty() && iteration == maxIterations) {
+                                aiRepairStatus_ = "Limite de " + maxIterations + " tentativas atingido. A correcao precisa de revisao manual.";
+                            } else if (proposalStatus == "unavailable") {
+                                aiRepairStatus_ = "Os testes ainda falharam, mas a IA nao conseguiu preparar outra proposta. Revise manualmente.";
+                            } else {
+                                aiRepairStatus_ = "Correção aplicada, mas os testes ainda falharam. Revise o resultado.";
+                            }
                         }
                     }
                 }
