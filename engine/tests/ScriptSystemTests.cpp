@@ -36,14 +36,14 @@ void validateProjectLuaScripts() {
     std::error_code error;
     const auto root = std::filesystem::weakly_canonical(configured, error);
     if (error || !std::filesystem::is_directory(root, error) || error) {
-        std::cerr << "FAIL: project Lua scripts directory is unavailable: " << configured << '\\n';
+        std::cerr << "FAIL: project Lua scripts directory is unavailable: " << configured << '\n';
         ++failures;
         return;
     }
 
     aige::LuaRuntime validator;
     if (!validator.initialize()) {
-        std::cerr << "FAIL: could not initialize project Lua syntax validator.\\n";
+        std::cerr << "FAIL: could not initialize project Lua syntax validator.\n";
         ++failures;
         return;
     }
@@ -55,13 +55,13 @@ void validateProjectLuaScripts() {
     const std::filesystem::recursive_directory_iterator end;
     for (; it != end; it.increment(error)) {
         if (error) {
-            std::cerr << "FAIL: error while scanning project Lua scripts: " << error.message() << '\\n';
+            std::cerr << "FAIL: error while scanning project Lua scripts: " << error.message() << '\n';
             ++failures;
             error.clear();
             continue;
         }
         if (it->is_symlink(error)) {
-            std::cerr << "FAIL: symlink found in project Lua scripts: " << it->path() << '\\n';
+            std::cerr << "FAIL: symlink found in project Lua scripts: " << it->path() << '\n';
             ++failures;
             if (it->is_directory(error)) it.disable_recursion_pending();
             error.clear();
@@ -76,20 +76,20 @@ void validateProjectLuaScripts() {
             [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (extension != ".lua") continue;
         if (++checked > 100) {
-            std::cerr << "FAIL: project contains more than 100 Lua scripts; validation limit exceeded.\\n";
+            std::cerr << "FAIL: project contains more than 100 Lua scripts; validation limit exceeded.\n";
             ++failures;
             break;
         }
         const auto size = it->file_size(error);
         if (error || size > 16384) {
-            std::cerr << "FAIL: project Lua script exceeds the 16 KB validation limit: " << it->path() << '\\n';
+            std::cerr << "FAIL: project Lua script exceeds the 16 KB validation limit: " << it->path() << '\n';
             ++failures;
             error.clear();
             continue;
         }
         std::ifstream input(it->path(), std::ios::binary);
         if (!input) {
-            std::cerr << "FAIL: could not read project Lua script: " << it->path() << '\\n';
+            std::cerr << "FAIL: could not read project Lua script: " << it->path() << '\n';
             ++failures;
             continue;
         }
@@ -98,13 +98,13 @@ void validateProjectLuaScripts() {
         };
         if (!validator.validateSource(source, it->path().string())) {
             std::cerr << "FAIL: Lua syntax error in " << it->path()
-                      << ": " << validator.lastError() << '\\n';
+                      << ": " << validator.lastError() << '\n';
             ++failures;
         } else {
-            std::cout << "[PASS] project Lua syntax: " << it->path() << '\\n';
+            std::cout << "[PASS] project Lua syntax: " << it->path() << '\n';
         }
     }
-    if (checked == 0) std::cout << "[PASS] no project Lua scripts to validate.\\n";
+    if (checked == 0) std::cout << "[PASS] no project Lua scripts to validate.\n";
 }
 }
 
