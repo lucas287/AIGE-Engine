@@ -183,6 +183,81 @@ std::string formatProjectCheck(const std::string& json) {
     return out.str();
 }
 
+std::string formatRepairCheck(const std::string& json) {
+    if (json.rfind("Orquestrador HTTP", 0) == 0) return json;
+    const std::string testRun = readJsonValue(json, "test_run");
+    if (testRun.empty()) return json.substr(0, 12000);
+
+    std::ostringstream out;
+    const std::string status = readJsonString(testRun, "status");
+    const std::string suite = readJsonString(testRun, "suite");
+    out << "RESULTADO DOS TESTES: "
+        << (status == "passed" ? "APROVADOS" : status == "failed" ? "FALHARAM" : "INDEFINIDO")
+        << "\nSuite: " << suite
+        << " | codigo de saida: " << readJsonValue(testRun, "exit_code")
+        << " | duracao: " << readJsonValue(testRun, "duration_seconds") << " s\n";
+
+    const std::string summary = readJsonValue(testRun, "test_summary");
+    const std::string counts = readJsonValue(summary, "counts");
+    if (!counts.empty()) {
+        out << "Aprovados: " << readJsonValue(counts, "passed")
+            << " | Falhas: " << readJsonValue(counts, "failed")
+            << " | Nao executados: " << readJsonValue(counts, "not run")
+            << " | Timeouts: " << readJsonValue(counts, "timeout") << "\n";
+    }
+
+    const std::string cases = readJsonValue(summary, "test_cases");
+    const size_t arrayStart = cases.find('[');
+    if (arrayStart != std::string::npos) {
+        size_t pos = arrayStart + 1;
+        int shown = 0;
+        while (pos < cases.size() && shown < 30) {
+            pos = cases.find_first_not_of(" \t\r\n,", pos);
+            if (pos == std::string::npos || cases[pos] == ']') break;
+            if (cases[pos] != '{') break;
+            const size_t objectStart = pos;
+            int depth = 0;
+            bool inString = false;
+            bool escaped = false;
+            size_t end = pos;
+            for (; end < cases.size(); ++end) {
+                const char ch = cases[end];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (ch == '\\') escaped = true;
+                    else if (ch == '"') inString = false;
+                } else {
+                    if (ch == '"') inString = true;
+                    else if (ch == '{') ++depth;
+                    else if (ch == '}' && --depth == 0) { ++end; break; }
+                }
+            }
+            if (depth != 0 || end > cases.size()) break;
+            const std::string item = cases.substr(objectStart, end - objectStart);
+            const std::string name = readJsonString(item, "name");
+            const std::string testStatus = readJsonString(item, "status");
+            out << " - " << (name.empty() ? "Teste sem nome" : name)
+                << ": " << (testStatus.empty() ? "status desconhecido" : testStatus);
+            const std::string duration = readJsonValue(item, "duration_seconds");
+            if (!duration.empty() && duration != "null") out << " (" << duration << " s)";
+            out << "\n";
+            ++shown;
+            pos = end;
+        }
+    }
+
+    const std::string diagnosis = readJsonValue(json, "diagnosis");
+    const std::string diagnosisSummary = readJsonString(diagnosis, "summary");
+    if (!diagnosisSummary.empty()) out << "\nANALISE DA IA: " << diagnosisSummary << "\n";
+    const std::string proposal = readJsonValue(json, "proposal");
+    const std::string proposalStatus = readJsonString(proposal, "status");
+    if (!proposalStatus.empty()) out << "\nPROPOSTA DE CORRECAO: " << proposalStatus << "\n";
+    const std::string proposalSummary = readJsonString(proposal, "summary");
+    if (!proposalSummary.empty()) out << proposalSummary << "\n";
+    out << "\nNenhum arquivo e alterado sem aprovacao explicita.";
+    return out.str();
+}
+
 std::string formatRepairHistory(const std::string& json) {
     const size_t itemsKey = json.find("\"items\"");
     if (itemsKey == std::string::npos) return "Resposta do historico invalida.";
@@ -1721,7 +1796,7 @@ void Editor::drawAiPanel() {
             } else if (aiJobKind_ == 4) {
                 const std::string repairProposal = readJsonValue(result, "proposal");
                 aiRepairId_ = readJsonString(repairProposal, "repair_id");
-                aiRepairPreview_ = result;
+                aiRepairPreview_ = formatRepairCheck(result);
                 aiRepairApproved_ = false;
                 if (!aiRepairId_.empty()) {
                     aiRepairStatus_ = "Falha encontrada. A IA preparou uma proposta; revise antes de aprovar.";
