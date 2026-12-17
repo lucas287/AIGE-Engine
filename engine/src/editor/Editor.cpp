@@ -180,6 +180,8 @@ std::string formatSpatialWarnings(const std::string& json) {
         out << "\n[ATENCAO] " << readJsonString(item, "code") << "\n";
         const std::string message = readJsonString(item, "message");
         if (!message.empty()) out << message << "\n";
+        const std::string primitive = readJsonString(item, "primitive");
+        if (!primitive.empty()) out << "Forma geometrica: " << primitive << "\n";
         const std::string entities = readJsonValue(item, "entities");
         if (!entities.empty()) out << "Objetos envolvidos: " << entities << "\n";
         const std::string overlap = readJsonValue(item, "overlap_depth");
