@@ -2776,7 +2776,8 @@ def test_approval_rejects_native_scene_creation_until_editor_bridge_supports_it(
         "project": "demo", "instruction": "Crie uma nova cena chamada Floresta"
     }).json()["task_id"]
     planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
-        {"type": "create_scene", "name": "Floresta"}
+        {"type": "create_scene", "name": "Floresta"},
+        {"type": "create_entity", "name": "Arvore"}
     ]})
     assert planned.status_code == 200, planned.text
 
