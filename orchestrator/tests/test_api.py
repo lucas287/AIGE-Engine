@@ -2784,6 +2784,6 @@ def test_approval_serializes_native_scene_creation_for_editor_bridge(tmp_path, m
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     bridge = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
-    assert "CREATE_SCENE\\tFloresta" in bridge
-    assert "CREATE_ENTITY\\tArvore" in bridge
+    assert "CREATE_SCENE\tFloresta" in bridge
+    assert "CREATE_ENTITY\tArvore" in bridge
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
