@@ -259,28 +259,6 @@ def task_project_root(task: dict) -> Path:
     return project_path(task["project"])
 
 
-def resolve_project_scripts_dir(project_root: str | None) -> Path | None:
-    if not project_root:
-        return None
-    root = resolve_project_root(project_root)
-    assets = root / "Assets"
-    if not assets.exists():
-        return None
-    if not assets.is_dir():
-        raise HTTPException(status_code=400, detail="Project Assets path is not a directory")
-    assets_root = assets.resolve(strict=True)
-    if root not in assets_root.parents:
-        raise HTTPException(status_code=400, detail="Project Assets path escapes the project")
-    scripts = assets_root / "Scripts"
-    if not scripts.exists():
-        return None
-    if not scripts.is_dir():
-        raise HTTPException(status_code=400, detail="Project Assets/Scripts path is not a directory")
-    scripts_root = scripts.resolve(strict=True)
-    if assets_root not in scripts_root.parents:
-        raise HTTPException(status_code=400, detail="Project scripts path escapes Assets")
-    return scripts_root
-
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
     record = {"time": datetime.now(timezone.utc).isoformat(), **event}
@@ -1147,9 +1125,9 @@ def run_allowlisted_tests(request: TestRunRequest):
 
     env = os.environ.copy()
     env.pop("AIGE_PROJECT_SCRIPTS_DIR", None)
-    project_scripts_dir = resolve_project_scripts_dir(request.project_root)
-    if project_scripts_dir is not None:
-        env["AIGE_PROJECT_SCRIPTS_DIR"] = str(project_scripts_dir)
+    env.pop("AIGE_PROJECT_ROOT", None)
+    if request.project_root:
+        env["AIGE_PROJECT_ROOT"] = str(resolve_project_root(request.project_root))
 
     started = datetime.now(timezone.utc)
     try:
