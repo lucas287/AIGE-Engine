@@ -1909,3 +1909,114 @@ def test_scene_repair_restore_rejects_second_restore(tmp_path, monkeypatch):
         json={"confirm": True},
     )
     assert second.status_code == 409
+
+
+
+def test_update_lua_script_requires_existing_file_and_shows_diff(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    old_content = "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend\n"
+    new_content = "function OnUpdate(dt)\n  entity.translate(0, 0, dt * 2)\nend\n"
+    script.write_text(old_content, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Increase player movement speed"
+    }).json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": new_content,
+    }]})
+    assert planned.status_code == 200, planned.text
+    action = planned.json()["plan"][0]
+    assert len(action["script_before_sha256"]) == 64
+    assert "entity.translate(0, 0, dt * 2)" in action["script_diff"]
+    assert script.read_text(encoding="utf-8") == old_content
+
+
+def test_approval_updates_lua_script_only_after_confirmation_and_keeps_backup(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    old_content = "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend\n"
+    new_content = "function OnUpdate(dt)\n  entity.translate(0, 0, dt * 2)\nend\n"
+    script.write_text(old_content, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player movement"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": new_content,
+    }]})
+    assert planned.status_code == 200, planned.text
+    assert script.read_text(encoding="utf-8") == old_content
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert script.read_text(encoding="utf-8") == new_content
+    backup = project / ".aige" / "ai" / "backups" / task_id / "Scripts" / "player.lua"
+    assert backup.read_text(encoding="utf-8") == old_content
+    lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
+
+
+def test_update_lua_script_rejects_stale_snapshot_without_overwriting(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    script.write_text("original", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Change player script"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "new content",
+    }]})
+    assert planned.status_code == 200, planned.text
+    script.write_text("external edit", encoding="utf-8")
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 409
+    assert script.read_text(encoding="utf-8") == "external edit"
+    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+
+
+def test_update_lua_script_rejects_traversal_and_symlink_escape(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    scripts = project / "Assets" / "Scripts"
+    scripts.mkdir(parents=True)
+    outside = tmp_path / "outside.lua"
+    outside.write_text("keep", encoding="utf-8")
+    link = scripts / "link.lua"
+    link.symlink_to(outside)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update script"
+    }).json()["task_id"]
+
+    traversal = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/../outside.lua", "script_content": "changed",
+    }]})
+    assert traversal.status_code == 422
+    symlink = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/link.lua", "script_content": "changed",
+    }]})
+    assert symlink.status_code == 422
+    assert outside.read_text(encoding="utf-8") == "keep"
