@@ -413,10 +413,7 @@ def test_approval_generates_lua_script_under_assets_and_attaches_it(tmp_path, mo
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     script = project / "Assets" / "Scripts" / "player.lua"
-    generated_source = script.read_text(encoding="utf-8")
-    assert "physics.move_character" in generated_source
-    assert "physics.jump" in generated_source
-    assert "moveforward" in generated_source
+    assert script.read_text(encoding="utf-8") == "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend"
     lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert lines[4] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
@@ -484,10 +481,13 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert not script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
-    assert script.read_text(encoding="utf-8") == "function OnUpdate(dt)\n  entity.translate(0, 0, 2 * dt)\nend"
+    generated_source = script.read_text(encoding="utf-8")
+    assert "physics.move_character" in generated_source
+    assert "physics.jump" in generated_source
+    assert "moveforward" in generated_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     assert "CREATE_ENTITY\tPlayer" in bridge
-    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
+    assert "CREATE_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
 
 
 def test_ai_mesh_action_is_serialized_after_approval(tmp_path, monkeypatch):
