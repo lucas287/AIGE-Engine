@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
-from app import main
+from app import main, providers
 
 client = TestClient(main.app)
 
@@ -2164,3 +2164,30 @@ def test_generate_plan_can_propose_existing_lua_script_update(tmp_path, monkeypa
     assert len(action["script_before_sha256"]) == 64
     assert "return 2" in action["script_diff"]
     assert script.read_text(encoding="utf-8") == "return 1\n"
+
+
+def test_openai_planner_prompt_guides_structural_buildings_and_static_collision(monkeypatch):
+    captured = {}
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": json.dumps({"actions": []})}}]}
+
+    def fake_post(url, **kwargs):
+        captured["payload"] = kwargs["json"]
+        return FakeResponse()
+
+    monkeypatch.setattr(providers.httpx, "post", fake_post)
+    result = providers.generate_actions("Crie uma casa explorável com porta, janelas e telhado.", [], "openai")
+
+    assert result == []
+    system_prompt = captured["payload"]["messages"][0]["content"]
+    assert "walkable floor" in system_prompt
+    assert "real doorway" in system_prompt
+    assert "omitting wall pieces" in system_prompt
+    assert "collision=true" in system_prompt
+    assert "100-action limit" in system_prompt
