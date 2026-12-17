@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import json
 import math
+import hashlib
+import difflib
 import os
 import re
 import shutil
@@ -43,7 +45,7 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -69,6 +71,56 @@ class PlannedAction(BaseModel):
     use_gravity: bool | None = None
     is_static: bool | None = None
     model_config = {"extra": "forbid"}
+
+def validate_lua_script_update(root: Path, action: PlannedAction, item: dict) -> None:
+    if not action.entity_id or not action.script_path or not action.script_content:
+        raise ValueError("update_lua_script requires entity_id, script_path, and script_content")
+    relative = Path(action.script_path)
+    if (
+        relative.is_absolute() or relative.has_root_name() or relative.has_root_directory()
+        or ".." in relative.parts or "." in relative.parts
+        or "\\" in action.script_path or ":" in action.script_path
+        or relative.suffix.lower() != ".lua"
+        or not relative.parts or relative.parts[0].casefold() != "scripts"
+    ):
+        raise ValueError("Updated Lua script path must be a safe relative path inside Assets/Scripts")
+    if (
+        chr(0) in action.script_content
+        or not action.script_content.strip()
+        or len(action.script_content.encode("utf-8")) > 16384
+    ):
+        raise ValueError("Updated Lua source must be non-empty text up to 16 KB")
+
+    assets_root = (root / "Assets").resolve()
+    if root.resolve() not in assets_root.parents:
+        raise ValueError("Assets directory escapes the project")
+    candidate = assets_root.joinpath(*relative.parts)
+    cursor = assets_root
+    for part in relative.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError("Updated Lua script path cannot contain symlinks")
+    if not candidate.is_file():
+        raise ValueError("Updated Lua script must already exist inside Assets/Scripts")
+    resolved = candidate.resolve(strict=True)
+    if assets_root not in resolved.parents:
+        raise ValueError("Updated Lua script resolves outside Assets")
+    raw = resolved.read_bytes()
+    if len(raw) > 16384:
+        raise ValueError("Existing Lua script exceeds the 16 KB update limit")
+    try:
+        old_content = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Existing Lua script must be UTF-8 text") from exc
+
+    item["script_before_sha256"] = hashlib.sha256(raw).hexdigest()
+    item["script_diff"] = "".join(difflib.unified_diff(
+        old_content.splitlines(keepends=True),
+        action.script_content.splitlines(keepends=True),
+        fromfile=f"a/Assets/{action.script_path}",
+        tofile=f"b/Assets/{action.script_path}",
+    ))[:32768]
+
 
 def generate_primitive_obj(primitive: str) -> str:
     """Return a small deterministic OBJ mesh for an allowlisted primitive."""
@@ -1408,6 +1460,11 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="Generated script path must be a safe relative .lua path inside Assets")
             if chr(0) in action.script_content or not action.script_content.strip():
                 raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
+        if action.type == "update_lua_script":
+            try:
+                validate_lua_script_update(project_path(task["project"]), action, item)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
     task["plan"] = validated
     task["provider"] = request.provider
@@ -1554,6 +1611,10 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         raise HTTPException(status_code=503,detail=str(exc)) from exc
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=502,detail=f"Provider returned an invalid plan: {exc}") from exc
+    for item in validated:
+        if item.get("type") == "update_lua_script":
+            action = PlannedAction.model_validate(item)
+            validate_lua_script_update(root, action, item)
     task["plan"]=validated
     task["provider"]=request.provider
     task["status"]="planned"
