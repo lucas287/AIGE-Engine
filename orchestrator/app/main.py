@@ -942,7 +942,7 @@ def diagnose_project_structure(files: list[dict], relationships: dict) -> dict:
 @app.get("/api/projects/{project}/diagnose")
 def diagnose_project(project: str):
     """Find deterministic scene/resource problems without running or modifying the project."""
-    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
+    root = project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     inspected = inspect_project_files(root)
@@ -975,7 +975,7 @@ def diagnose_project(project: str):
 @app.post("/api/projects/{project}/diagnose/ai")
 def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
     """Ask the configured model to explain bounded project evidence; read-only."""
-    root = project_path(project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     inspected = inspect_project_files(root)
@@ -1035,11 +1035,13 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
     """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
     # Reuse the validated project diagnosis path; it never executes project code.
     project_result = diagnose_project_with_ai(
-        project, ProjectDiagnosisRequest(question=request.question)
+        project, ProjectDiagnosisRequest(question=request.question, project_root=request.project_root)
     )
 
     # Only the preconfigured CTest suite can run. The project itself is never launched.
-    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    test_result = run_allowlisted_tests(
+        TestRunRequest(suite=request.suite, project_root=request.project_root)
+    )
     test_diagnosis = None
     if test_result["status"] != "passed":
         try:
