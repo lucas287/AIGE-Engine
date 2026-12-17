@@ -2020,3 +2020,30 @@ def test_update_lua_script_rejects_traversal_and_symlink_escape(tmp_path, monkey
     }]})
     assert symlink.status_code == 422
     assert outside.read_text(encoding="utf-8") == "keep"
+
+
+
+def test_generate_plan_can_propose_existing_lua_script_update(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    script.write_text("return 1\n", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda *args: {"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return 2\n",
+    }]})
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Increase player speed"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"})
+    assert response.status_code == 200, response.text
+    action = response.json()["plan"][0]
+    assert action["type"] == "update_lua_script"
+    assert len(action["script_before_sha256"]) == 64
+    assert "return 2" in action["script_diff"]
+    assert script.read_text(encoding="utf-8") == "return 1\n"
