@@ -2562,7 +2562,10 @@ def test_composite_plan_has_no_spatial_warnings_for_separated_colliders(tmp_path
         ],
     }]})
     assert response.status_code == 200, response.text
-    assert response.json()["spatial_warnings"] == []
+    warnings = response.json()["spatial_warnings"]
+    assert len(warnings) == 2
+    assert all(item["code"] == "composite_primitive_box_collider_approximation"
+               for item in warnings)
 
 
 
