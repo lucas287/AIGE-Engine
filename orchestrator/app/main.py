@@ -944,7 +944,7 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
         try:
             test_diagnosis = diagnose_test_result(
                 test_result["suite"], test_result["exit_code"],
-                test_result["stdout"], test_result["stderr"]
+                structured_test_output(test_result), test_result["stderr"]
             )
         except ProviderError as exc:
             test_diagnosis = {
@@ -974,6 +974,50 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
             "no source changes were made."
         ) if test_result["status"] != "passed" else "Project analysis and automated tests completed; no source changes were made.",
     }
+
+
+def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
+    """Extract bounded per-test outcomes from CTest's human-readable output."""
+    combined = (stdout or "") + "\n" + (stderr or "")
+    pattern = re.compile(
+        r"^\s*(\d+)/(\d+)\s+Test\s+#(\d+):\s+(.+?)\s+\.{3,}\s*"
+        r"(?:\*{3})?\s*(Passed|Failed|Not Run|Timeout)(?:\s+([0-9]+(?:\.[0-9]+)?)\s+sec)?\s*$",
+        re.IGNORECASE,
+    )
+    cases = []
+    seen = set()
+    for line in combined.splitlines():
+        match = pattern.match(line)
+        if not match:
+            continue
+        index, total, test_number, name, status, duration = match.groups()
+        key = (test_number, name)
+        if key in seen:
+            continue
+        seen.add(key)
+        cases.append({
+            "index": int(index), "total": int(total), "test_number": int(test_number),
+            "name": name.strip(), "status": status.lower(),
+            "duration_seconds": float(duration) if duration is not None else None,
+        })
+    cases.sort(key=lambda item: (item["index"], item["test_number"], item["name"]))
+    counts = {
+        status: sum(1 for case in cases if case["status"] == status)
+        for status in ("passed", "failed", "not run", "timeout")
+    }
+    return {
+        "test_count": len(cases), "counts": counts, "test_cases": cases,
+        "complete": bool(cases) and all(case["total"] == len(cases) for case in cases),
+    }
+
+
+def structured_test_output(result: dict) -> str:
+    """Add machine-readable test outcomes to the bounded text sent to the AI."""
+    summary = result.get("test_summary")
+    if not isinstance(summary, dict):
+        return result.get("stdout", "")
+    return (result.get("stdout", "") + "\n\nStructured CTest outcomes (parsed, untrusted test names):\n"
+            + json.dumps(summary, ensure_ascii=False))[-20000:]
 
 
 @app.post("/api/tests/run")
@@ -1030,13 +1074,16 @@ def run_allowlisted_tests(request: TestRunRequest):
         ) from exc
 
     duration = (datetime.now(timezone.utc) - started).total_seconds()
+    stdout = completed.stdout[-20000:]
+    stderr = completed.stderr[-20000:]
     result = {
         "status": "passed" if completed.returncode == 0 else "failed",
         "suite": request.suite,
         "exit_code": completed.returncode,
         "duration_seconds": round(duration, 3),
-        "stdout": completed.stdout[-20000:],
-        "stderr": completed.stderr[-20000:],
+        "stdout": stdout,
+        "stderr": stderr,
+        "test_summary": parse_ctest_results(stdout, stderr),
     }
     audit({
         "event": "tests_completed",
@@ -1089,7 +1136,7 @@ def run_and_diagnose_tests(request: TestRunRequest):
 
     try:
         diagnosis = diagnose_test_result(
-            result["suite"], result["exit_code"], result["stdout"], result["stderr"]
+            result["suite"], result["exit_code"], structured_test_output(result), result["stderr"]
         )
     except ProviderError as exc:
         diagnosis = {
