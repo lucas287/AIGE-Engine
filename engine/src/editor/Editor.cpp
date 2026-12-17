@@ -6,6 +6,8 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/common.hpp>
 #include <string>
+#include <array>
+#include <vector>
 #include <algorithm>
 #include <iterator>
 #include <cctype>
@@ -34,6 +36,99 @@
 namespace aige {
 
 namespace {
+bool writeAiPrimitiveObj(const std::filesystem::path& path, const std::string& primitive) {
+    std::vector<glm::vec3> vertices;
+    std::vector<std::array<unsigned int, 3>> triangles;
+    const auto addTriangle = [&](unsigned int a, unsigned int b, unsigned int c) {
+        triangles.push_back({a, b, c});
+    };
+
+    if (primitive == "cube") {
+        vertices = {
+            {-0.5f,-0.5f,-0.5f}, {0.5f,-0.5f,-0.5f},
+            {0.5f,0.5f,-0.5f}, {-0.5f,0.5f,-0.5f},
+            {-0.5f,-0.5f,0.5f}, {0.5f,-0.5f,0.5f},
+            {0.5f,0.5f,0.5f}, {-0.5f,0.5f,0.5f}
+        };
+        const unsigned int faces[][3] = {
+            {1,3,2},{1,4,3},{5,6,7},{5,7,8},
+            {1,5,8},{1,8,4},{2,3,7},{2,7,6},
+            {4,8,7},{4,7,3},{1,2,6},{1,6,5}
+        };
+        for (const auto& face : faces) addTriangle(face[0], face[1], face[2]);
+    } else if (primitive == "plane") {
+        vertices = {{-0.5f,0.0f,-0.5f},{0.5f,0.0f,-0.5f},
+                    {0.5f,0.0f,0.5f},{-0.5f,0.0f,0.5f}};
+        addTriangle(1, 3, 2);
+        addTriangle(1, 4, 3);
+    } else if (primitive == "sphere") {
+        constexpr unsigned int rings = 8;
+        constexpr unsigned int segments = 16;
+        for (unsigned int ring = 0; ring <= rings; ++ring) {
+            const float theta = glm::pi<float>() * static_cast<float>(ring) / rings;
+            for (unsigned int segment = 0; segment <= segments; ++segment) {
+                const float phi = glm::two_pi<float>() * static_cast<float>(segment) / segments;
+                vertices.emplace_back(0.5f * std::sin(theta) * std::cos(phi),
+                                      0.5f * std::cos(theta),
+                                      0.5f * std::sin(theta) * std::sin(phi));
+            }
+        }
+        for (unsigned int ring = 0; ring < rings; ++ring) {
+            for (unsigned int segment = 0; segment < segments; ++segment) {
+                const unsigned int a = ring * (segments + 1) + segment + 1;
+                const unsigned int b = a + segments + 1;
+                addTriangle(a, b, a + 1);
+                addTriangle(a + 1, b, b + 1);
+            }
+        }
+    } else if (primitive == "cylinder" || primitive == "cone") {
+        constexpr unsigned int segments = 16;
+        for (unsigned int i = 0; i < segments; ++i) {
+            const float angle = glm::two_pi<float>() * static_cast<float>(i) / segments;
+            vertices.emplace_back(0.5f * std::cos(angle), -0.5f, 0.5f * std::sin(angle));
+        }
+        if (primitive == "cylinder") {
+            for (unsigned int i = 0; i < segments; ++i) {
+                const float angle = glm::two_pi<float>() * static_cast<float>(i) / segments;
+                vertices.emplace_back(0.5f * std::cos(angle), 0.5f, 0.5f * std::sin(angle));
+            }
+            vertices.emplace_back(0.0f, -0.5f, 0.0f);
+            vertices.emplace_back(0.0f, 0.5f, 0.0f);
+            const unsigned int bottomCenter = 2 * segments + 1;
+            const unsigned int topCenter = bottomCenter + 1;
+            for (unsigned int i = 0; i < segments; ++i) {
+                const unsigned int next = (i + 1) % segments;
+                const unsigned int lowerA = i + 1, lowerB = next + 1;
+                const unsigned int upperA = segments + i + 1, upperB = segments + next + 1;
+                addTriangle(lowerA, upperA, upperB);
+                addTriangle(lowerA, upperB, lowerB);
+                addTriangle(bottomCenter, lowerB, lowerA);
+                addTriangle(topCenter, upperA, upperB);
+            }
+        } else {
+            vertices.emplace_back(0.0f, 0.5f, 0.0f);
+            vertices.emplace_back(0.0f, -0.5f, 0.0f);
+            const unsigned int apex = segments + 1, bottomCenter = segments + 2;
+            for (unsigned int i = 0; i < segments; ++i) {
+                const unsigned int next = (i + 1) % segments;
+                addTriangle(i + 1, apex, next + 1);
+                addTriangle(bottomCenter, next + 1, i + 1);
+            }
+        }
+    } else {
+        return false;
+    }
+
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) return false;
+    output << "# AIGE AI-generated primitive: " << primitive << '\n';
+    for (const auto& vertex : vertices)
+        output << "v " << vertex.x << ' ' << vertex.y << ' ' << vertex.z << '\n';
+    for (const auto& face : triangles)
+        output << "f " << face[0] << ' ' << face[1] << ' ' << face[2] << '\n';
+    output.flush();
+    return output.good();
+}
 std::string escapeJson(const std::string& value) {
     std::string out;
     for (unsigned char ch : value) {
@@ -2762,6 +2857,26 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0)) {
                 rejectPlan("escala precisa ser positiva."); return;
             }
+        } else if (fields[0] == "CREATE_PRIMITIVE" && fields.size() == 4 &&
+                   validLabel(fields[1]) &&
+                   (fields[2] == "cube" || fields[2] == "plane" || fields[2] == "sphere" ||
+                    fields[2] == "cylinder" || fields[2] == "cone") &&
+                   !fields[3].empty() && fields[3].size() <= 240) {
+            action.type = fields[0];
+            action.target = fields[1];
+            action.primitive = fields[2];
+            action.scriptPath = fields[3];
+            const std::filesystem::path relative(action.scriptPath);
+            if (relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() ||
+                relative.extension() != ".obj" || relative.begin() == relative.end() ||
+                *relative.begin() != "AIGE_Generated") {
+                rejectPlan("caminho do primitivo gerado invalido."); return;
+            }
+            for (const auto& part : relative) {
+                if (part == "." || part == "..") {
+                    rejectPlan("caminho do primitivo gerado invalido."); return;
+                }
+            }
         } else if (fields[0] == "SET_MESH" && fields.size() == 3 &&
                    validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
             action.type = fields[0];
@@ -2952,6 +3067,16 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     }
 
     const SceneSnapshot before = scene.createSnapshot();
+    struct GeneratedPrimitiveCleanup {
+        std::vector<std::filesystem::path> files;
+        bool keep{false};
+        ~GeneratedPrimitiveCleanup() {
+            if (!keep) for (const auto& file : files) {
+                std::error_code ignored;
+                std::filesystem::remove(file, ignored);
+            }
+        }
+    } generatedPrimitiveCleanup;
     pushUndo(scene);
     EntityId lastCreated = InvalidEntity;
     for (const auto& action : actions) {
@@ -2962,6 +3087,45 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 rejectPlan("nao foi possivel criar todos os objetos."); return;
             }
             targets[action.name] = lastCreated;
+        } else if (action.type == "CREATE_PRIMITIVE") {
+            std::error_code primitiveError;
+            const auto assetsRoot = std::filesystem::weakly_canonical(
+                currentProject_.assetsPath(), primitiveError);
+            if (primitiveError) {
+                scene.restoreSnapshot(before);
+                rejectPlan("pasta Assets indisponivel para gerar primitivo.");
+                return;
+            }
+            const auto relative = std::filesystem::path(action.scriptPath);
+            const auto primitiveDirectory = assetsRoot / relative.parent_path();
+            std::filesystem::create_directories(primitiveDirectory, primitiveError);
+            if (primitiveError) {
+                scene.restoreSnapshot(before);
+                rejectPlan("nao foi possivel criar a pasta de modelos gerados.");
+                return;
+            }
+            const auto canonicalDirectory = std::filesystem::weakly_canonical(
+                primitiveDirectory, primitiveError);
+            if (primitiveError || canonicalDirectory == assetsRoot ||
+                std::mismatch(assetsRoot.begin(), assetsRoot.end(),
+                              canonicalDirectory.begin(), canonicalDirectory.end()).first != assetsRoot.end()) {
+                scene.restoreSnapshot(before);
+                rejectPlan("pasta de modelos gerados fora de Assets.");
+                return;
+            }
+            const auto meshFile = canonicalDirectory / relative.filename();
+            if (std::filesystem::exists(meshFile, primitiveError) || primitiveError ||
+                !writeAiPrimitiveObj(meshFile, action.primitive)) {
+                scene.restoreSnapshot(before);
+                rejectPlan("nao foi possivel gerar o modelo primitivo.");
+                return;
+            }
+            generatedPrimitiveCleanup.files.push_back(meshFile);
+            if (!scene.setMesh(targets[action.target], action.scriptPath)) {
+                scene.restoreSnapshot(before);
+                rejectPlan("modelo primitivo nao aplicado.");
+                return;
+            }
         } else if (action.type == "SET_TRANSFORM") {
             TransformComponent* transform = scene.transform(targets[action.target]);
             if (!transform) { scene.restoreSnapshot(before); rejectPlan("transformacao nao aplicada."); return; }
@@ -3094,6 +3258,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
     }
 
+    generatedPrimitiveCleanup.keep = true;
     if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
     sceneDirty_ = true;
     statusMessage_ = "IA aplicou " + std::to_string(actions.size()) +
