@@ -2326,3 +2326,68 @@ def test_generate_plan_expands_composite_before_editor_approval(tmp_path, monkey
     assert handoff[4].startswith("SET_MESH\tCabana_Floor\tAIGE_Generated/")
     assert handoff[5].startswith("SET_TRANSFORM\tCabana_Floor\t-5.0\t0.25\t2.0")
     assert handoff[7].startswith("SET_PHYSICS\tCabana_Floor\t")
+
+
+def test_generated_multi_structure_environment_expands_and_approves_all_meshes(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {
+            "type": "create_composite",
+            "name": "Cabana",
+            "position": [-8, 0, 0],
+            "parts": [{
+                "name": "Floor", "primitive": "cube",
+                "position": [0, 0.25, 0], "rotation": [0, 0, 0],
+                "scale": [6, 0.5, 5], "base_color": [0.3, 0.25, 0.15],
+                "roughness": 0.9, "metallic": 0.0, "collision": True,
+            }],
+        },
+        {
+            "type": "create_composite",
+            "name": "Torre",
+            "position": [9, 0, 7],
+            "parts": [{
+                "name": "Beacon", "primitive": "cone",
+                "position": [0, 3, 0], "rotation": [0, 0, 0],
+                "scale": [2, 3, 2], "base_color": [0.7, 0.35, 0.1],
+                "roughness": 0.6, "metallic": 0.1, "collision": False,
+            }],
+        },
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um pequeno acampamento com cabana e torre"
+    }).json()["task_id"]
+
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert generated.status_code == 200, generated.text
+    plan = generated.json()["plan"]
+    assert len(plan) == 9
+    assert [item["name"] for item in plan if item["type"] == "create_entity"] == [
+        "Cabana_Floor", "Torre_Beacon"
+    ]
+    assert sum(item["type"] == "set_physics" for item in plan) == 1
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["editor_action_count"] == 9
+    handoff = (project / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert handoff[2] == "9"
+    assert "CREATE_ENTITY\\tCabana_Floor" in handoff
+    assert "CREATE_ENTITY\\tTorre_Beacon" in handoff
+    mesh_lines = [line for line in handoff if line.startswith("SET_MESH\\t")]
+    assert len(mesh_lines) == 2
+    assert len(list((project / "Assets" / "AIGE_Generated").glob("*.obj"))) == 2
+    transforms = [line for line in handoff if line.startswith("SET_TRANSFORM\\t")]
+    assert any(line.startswith("SET_TRANSFORM\\tCabana_Floor\\t-8.0\\t0.25\\t0.0") for line in transforms)
+    assert any(line.startswith("SET_TRANSFORM\\tTorre_Beacon\\t9.0\\t3.0\\t7.0") for line in transforms)
