@@ -2477,3 +2477,59 @@ def test_generated_natural_environment_creates_tree_bush_and_rocks(tmp_path, mon
     assert len(physics_lines) == 2
     assert any("OakTree_Trunk" in line for line in physics_lines)
     assert any("Boulder_Stone" in line for line in physics_lines)
+
+
+
+def test_composite_plan_reports_substantial_collider_overlaps_but_not_touching_parts(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Build a structure with connected blocks"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Structure",
+        "parts": [
+            {"name": "A", "primitive": "cube", "position": [0, 0, 0],
+             "scale": [2, 2, 2], "collision": True},
+            {"name": "B", "primitive": "cube", "position": [0.5, 0, 0],
+             "scale": [2, 2, 2], "collision": True},
+            {"name": "Touching", "primitive": "cube", "position": [4, 0, 0],
+             "scale": [2, 2, 2], "collision": True},
+        ],
+    }]})
+    assert response.status_code == 200, response.text
+    warnings = response.json()["spatial_warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["code"] == "composite_static_colliders_overlap"
+    assert warnings[0]["entities"] == ["Structure_A", "Structure_B"]
+    assert warnings[0]["overlap_depth"] == [1.5, 2.0, 2.0]
+    assert "rotation is not included" in warnings[0]["approximation"]
+
+
+def test_composite_plan_has_no_spatial_warnings_for_separated_colliders(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Place two separate rocks"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Rocks",
+        "parts": [
+            {"name": "Left", "primitive": "sphere", "position": [-3, 0, 0],
+             "scale": [1, 1, 1], "collision": True},
+            {"name": "Right", "primitive": "sphere", "position": [3, 0, 0],
+             "scale": [1, 1, 1], "collision": True},
+        ],
+    }]})
+    assert response.status_code == 200, response.text
+    assert response.json()["spatial_warnings"] == []
