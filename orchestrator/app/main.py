@@ -41,6 +41,7 @@ class CompositePart(BaseModel):
     base_color: list[float] = Field(default_factory=lambda: [0.7, 0.7, 0.7])
     roughness: float = 0.7
     metallic: float = 0.0
+    collision: bool = False
     model_config = {"extra": "forbid"}
 
 
@@ -1419,6 +1420,14 @@ def propose_plan(task_id: str, request: PlanRequest):
                 PlannedAction(type="set_material", entity_id=entity_name, base_color=part.base_color,
                               roughness=part.roughness, metallic=part.metallic),
             ])
+            if part.collision:
+                # Composite collision is deliberately static and bounded. Use the part's
+                # primitive dimensions as a box collider; thin dimensions get a safe minimum.
+                half_extents = [max(0.05, value * 0.5) for value in part.scale]
+                normalized_actions.append(PlannedAction(
+                    type="set_physics", entity_id=entity_name, half_extents=half_extents,
+                    mass=1.0, restitution=0.0, use_gravity=False, is_static=True,
+                ))
     if len(normalized_actions) > 100:
         raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 100 editor actions")
     for action in normalized_actions:
