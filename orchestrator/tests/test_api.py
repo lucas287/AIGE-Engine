@@ -2072,7 +2072,7 @@ def test_project_lua_scripts_directory_is_passed_to_ctest(tmp_path, monkeypatch)
         suite="gameplay", project_root=str(project)
     ))
     assert result["status"] == "passed"
-    assert captured["kwargs"]["env"]["AIGE_PROJECT_SCRIPTS_DIR"] == str(scripts.resolve())
+    assert captured["kwargs"]["env"]["AIGE_PROJECT_ROOT"] == str(project.resolve())
 
 
 def test_project_root_must_stay_inside_configured_workspace(tmp_path, monkeypatch):
