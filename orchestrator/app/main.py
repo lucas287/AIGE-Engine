@@ -981,7 +981,7 @@ def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
     combined = (stdout or "") + "\n" + (stderr or "")
     pattern = re.compile(
         r"^\s*(\d+)/(\d+)\s+Test\s+#(\d+):\s+(.+?)\s+\.\.\.\s+"
-        r"(Passed|Failed|Not Run|Timeout)(?:\s+([0-9]+(?:\.[0-9]+)?)\s+sec)?\s*$",
+        r"(?:\\*{3})?\\s*(Passed|Failed|Not Run|Timeout)(?:\s+([0-9]+(?:\.[0-9]+)?)\s+sec)?\s*$",
         re.IGNORECASE,
     )
     cases = []
