@@ -28,6 +28,7 @@ MAX_CONTEXT_FILES = 40
 MAX_CONTEXT_BYTES = 80000
 MAX_EDITS = 5
 MAX_PATCH_BYTES = 30000
+MAX_REPAIR_ITERATIONS = 3
 
 
 class RepairCheckRequest(BaseModel):
@@ -242,7 +243,7 @@ def check_and_propose_repair(request: RepairCheckRequest):
                 ))
             } for edit in edits]
             record = {
-                "repair_id": repair_id, "status": "proposed", "suite": request.suite,
+                "repair_id": repair_id, "status": "proposed", "suite": request.suite, "iteration": 1,
                 "summary": proposal["summary"], "edits": edits, "preview": previews,
                 "created_at": datetime.now(timezone.utc).isoformat()
             }
@@ -285,7 +286,7 @@ def propose_repair(request: RepairProposalRequest):
             ))
         })
     record = {
-        "repair_id": repair_id, "status": "proposed", "suite": request.suite,
+        "repair_id": repair_id, "status": "proposed", "suite": request.suite, "iteration": 1,
         "summary": result["summary"], "edits": edits, "preview": previews,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
@@ -395,11 +396,90 @@ def retest_repair(repair_id: str):
     record = _read_repair(repair_id)
     if record.get("status") != "applied":
         raise HTTPException(status_code=409, detail="Apply an approved repair before retesting")
-    from .main import TestRunRequest, run_allowlisted_tests
+    from .main import TestRunRequest, run_allowlisted_tests, structured_test_output
     result = run_allowlisted_tests(TestRunRequest(suite=record["suite"]))
     record["last_test_result"] = result
     record["status"] = "validated" if result["status"] == "passed" else "tests_failed"
     record["retested_at"] = datetime.now(timezone.utc).isoformat()
     _repair_path(repair_id).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    diagnosis = None
+    next_proposal = None
+    iteration = record.get("iteration", 1)
+    if result["status"] != "passed" and isinstance(iteration, int) and iteration < MAX_REPAIR_ITERATIONS:
+        try:
+            diagnosis = diagnose_test_result(
+                result["suite"], result["exit_code"],
+                structured_test_output(result), result["stderr"]
+            )
+        except ProviderError as exc:
+            diagnosis = {
+                "status": "unavailable", "message": str(exc),
+                "needs_human_review": True,
+            }
+
+        try:
+            sources = _source_context()
+            if sources:
+                proposal = _generate_edits(
+                    record["suite"], result["exit_code"],
+                    structured_test_output(result), result["stderr"], sources
+                )
+                if set(proposal) != {"summary", "edits"} or not isinstance(proposal["summary"], str):
+                    raise HTTPException(status_code=502, detail="AI returned an invalid follow-up repair proposal")
+                edits = _validate_edits(proposal["edits"])
+                if edits:
+                    next_id = f"repair-{uuid4().hex}"
+                    previews = [{
+                        "path": edit["path"], "reason": edit["reason"],
+                        "diff": "".join(difflib.unified_diff(
+                            edit["old_text"].splitlines(keepends=True),
+                            edit["new_text"].splitlines(keepends=True),
+                            fromfile=f"a/{edit['path']}", tofile=f"b/{edit['path']}"
+                        ))
+                    } for edit in edits]
+                    next_record = {
+                        "repair_id": next_id, "status": "proposed",
+                        "suite": record["suite"], "iteration": iteration + 1,
+                        "parent_repair_id": repair_id, "summary": proposal["summary"],
+                        "edits": edits, "preview": previews,
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    TASKS.mkdir(parents=True, exist_ok=True)
+                    _repair_path(next_id).write_text(
+                        json.dumps(next_record, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+                    next_proposal = {
+                        "repair_id": next_id, "status": "proposed",
+                        "iteration": iteration + 1, "summary": next_record["summary"],
+                        "preview": previews,
+                        "note": "A nova proposta nao foi aplicada; ela exige aprovacao explicita.",
+                    }
+                    _audit({
+                        "event": "repair_followup_proposed", "repair_id": next_id,
+                        "parent_repair_id": repair_id, "iteration": iteration + 1,
+                    })
+                else:
+                    next_proposal = {
+                        "status": "no_safe_patch", "summary": proposal["summary"],
+                        "note": "A IA nao encontrou uma alteracao segura para propor.",
+                    }
+            else:
+                next_proposal = {"status": "unavailable", "message": "No engine source files found."}
+        except HTTPException as exc:
+            next_proposal = {
+                "status": "unavailable", "message": str(exc.detail),
+                "needs_human_review": True,
+            }
+    elif result["status"] != "passed":
+        _audit({
+            "event": "repair_retry_limit_reached", "repair_id": repair_id,
+            "iteration": iteration, "limit": MAX_REPAIR_ITERATIONS,
+        })
+
     _audit({"event": "repair_retested", "repair_id": repair_id, "status": result["status"], "exit_code": result["exit_code"]})
-    return {"repair_id": repair_id, "status": record["status"], "test_run": result}
+    return {
+        "repair_id": repair_id, "status": record["status"], "test_run": result,
+        "diagnosis": diagnosis, "next_proposal": next_proposal,
+        "iteration": iteration, "max_iterations": MAX_REPAIR_ITERATIONS,
+    }
