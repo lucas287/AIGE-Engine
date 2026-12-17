@@ -2643,3 +2643,49 @@ def test_spatial_warnings_use_world_positions_and_ignore_decorative_parts(tmp_pa
     assert warnings[0]["entities"] == ["North_Wall", "South_Pillar"]
     assert warnings[0]["overlap_depth"] == [1.0, 2.0, 2.0]
     assert "North_Decoration" not in warnings[0]["entities"]
+
+
+
+def test_plan_rejects_duplicate_entity_names_across_composites(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create two structures"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_composite", "name": "Gate", "parts": [
+            {"name": "Post", "primitive": "cube", "position": [0, 0, 0],
+             "scale": [1, 2, 1], "collision": True},
+        ]},
+        {"type": "create_composite", "name": "gate", "parts": [
+            {"name": "POST", "primitive": "cube", "position": [3, 0, 0],
+             "scale": [1, 2, 1], "collision": True},
+        ]},
+    ]})
+    assert response.status_code == 422
+    assert "duplicate entity name" in response.json()["detail"].lower()
+
+
+def test_plan_rejects_entity_name_conflicting_with_composite_part(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a gate"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_composite", "name": "Gate", "parts": [
+            {"name": "Post", "primitive": "cube", "position": [0, 0, 0],
+             "scale": [1, 2, 1], "collision": True},
+        ]},
+        {"type": "create_entity", "name": "gate_post"},
+    ]})
+    assert response.status_code == 422
+    assert "duplicate entity name" in response.json()["detail"].lower()
