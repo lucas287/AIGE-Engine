@@ -1,6 +1,5 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/scripting/LuaRuntime.hpp"
-#include "aige/scripting/LuaRuntime.hpp"
 #include "aige/scene/Scene.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/core/Log.hpp"
