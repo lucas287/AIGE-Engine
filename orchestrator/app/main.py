@@ -250,6 +250,74 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
          "status": "warning" if "composite_collider_minimum_inflation" in warning_codes else "passed",
          "message": "One or more colliders exceed thin visual parts due to the engine minimum." if "composite_collider_minimum_inflation" in warning_codes else "No minimum collider inflation warning was detected."},
     ]
+    # A newly created scene that explicitly includes a player should be a usable
+    # starting point, not merely a collection of entities. These are structural
+    # checks only; runtime behavior is still covered by engine tests.
+    if any(action.get("type") == "create_scene" for action in actions):
+        player_names = {
+            action.get("name")
+            for action in actions
+            if action.get("type") == "create_entity"
+            and isinstance(action.get("name"), str)
+            and any(token in action["name"].casefold()
+                    for token in ("player", "character", "jogador"))
+        }
+        if player_names:
+            has_player_mesh = any(
+                action.get("type") in {"create_primitive", "set_mesh"}
+                and action.get("entity_id") in player_names
+                for action in actions
+            )
+            has_player_physics = any(
+                action.get("type") == "set_physics"
+                and action.get("entity_id") in player_names
+                and action.get("is_static") is False
+                and action.get("use_gravity") is True
+                for action in actions
+            )
+            has_player_script = any(
+                action.get("type") in {"create_lua_script", "attach_lua_script"}
+                and action.get("entity_id") in player_names
+                for action in actions
+            )
+            configures_primary_camera = any(
+                action.get("type") == "set_camera" and action.get("primary") is True
+                for action in actions
+            )
+            disables_default_camera = any(
+                action.get("type") == "set_camera"
+                and action.get("entity_id") == "Main Camera"
+                and action.get("primary") is False
+                for action in actions
+            )
+            # The native editor seeds every new scene with a primary Main Camera.
+            has_primary_camera = configures_primary_camera or not disables_default_camera
+            has_static_world_collider = any(
+                action.get("type") == "set_physics"
+                and action.get("is_static") is True
+                for action in actions
+            )
+            missing = []
+            if not has_player_mesh:
+                missing.append("visible player mesh")
+            if not has_player_physics:
+                missing.append("gravity-enabled dynamic player physics")
+            if not has_player_script:
+                missing.append("player Lua controller")
+            if not has_primary_camera:
+                missing.append("a primary camera")
+            if not has_static_world_collider:
+                missing.append("static world collider")
+            checks.append({
+                "code": "playable_scene_structure",
+                "status": "warning" if missing else "passed",
+                "message": (
+                    "Missing playable setup: " + ", ".join(missing) + "."
+                    if missing else
+                    "Player mesh, dynamic physics, Lua controller, primary camera, and static world collider are present."
+                ),
+            })
+
     warning_count = sum(check["status"] == "warning" for check in checks)
     return {
         "status": "review_required" if warning_count else "checks_passed",
@@ -259,8 +327,9 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
         "checks": checks,
         "spatial_warnings": spatial_warnings,
         "scope": (
-            "Deterministic plan and collider checks only. This report does not assess "
-            "visual fidelity, artistic quality, navigation, or actual runtime behavior."
+            "Deterministic plan, collider, and optional playable-scene structure checks only. "
+            "This report does not assess visual fidelity, artistic quality, navigation, "
+            "or actual runtime behavior."
         ),
     }
 
