@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -26,7 +27,8 @@ public:
     static bool scan(
         const std::filesystem::path& assetsDirectory,
         std::vector<AssetEntry>& output,
-        std::string* error = nullptr
+        std::string* error = nullptr,
+        std::size_t maxEntries = 10000
     );
 
     // Copies one supported file into the Assets root without overwriting existing files.
