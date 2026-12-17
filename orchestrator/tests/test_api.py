@@ -216,7 +216,21 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert response.status_code==200
     body=response.json()
     assert body["provider"]=="mock" and body["status"]=="planned"
-    assert [a["type"] for a in body["plan"]]==["create_scene","create_entity","create_lua_script"]
+    plan = body["plan"]
+    assert plan[0]["type"] == "create_scene"
+    assert sum(action["type"] == "create_entity" for action in plan) == 4
+    assert sum(action["type"] == "create_lua_script" for action in plan) == 2
+    assert any(action["type"] == "set_physics" and action.get("is_static") is True for action in plan)
+    assert any(action["type"] == "set_physics" and action.get("use_gravity") is True for action in plan)
+    assert any(action["type"] == "set_camera" and action.get("primary") is True for action in plan)
+    player_script = next(action for action in plan
+                         if action["type"] == "create_lua_script" and action["entity_id"] == "Player")
+    assert "physics.move_character" in player_script["script_content"]
+    assert "physics.jump" in player_script["script_content"]
+    camera_script = next(action for action in plan
+                         if action["type"] == "create_lua_script" and action["entity_id"] == "Main Camera")
+    assert "PLAYER_NAME" in camera_script["script_content"]
+    assert "entity.get_position_by_name" in camera_script["script_content"]
     assert "not been executed" in body["note"]
 
 
@@ -399,7 +413,7 @@ def test_approval_generates_lua_script_under_assets_and_attaches_it(tmp_path, mo
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     script = project / "Assets" / "Scripts" / "player.lua"
-    assert script.read_text(encoding="utf-8").startswith("function OnUpdate(dt)")
+    assert script.read_text(encoding="utf-8") == "function OnUpdate(dt)\n  entity.translate(0, 0, dt)\nend"
     lines = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert lines[4] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
@@ -467,7 +481,10 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert not script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
-    assert script.read_text(encoding="utf-8") == "function OnUpdate(dt)\n  entity.translate(0, 0, 2 * dt)\nend"
+    generated_source = script.read_text(encoding="utf-8")
+    assert "physics.move_character" in generated_source
+    assert "physics.jump" in generated_source
+    assert "moveforward" in generated_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     assert "CREATE_ENTITY\tPlayer" in bridge
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
