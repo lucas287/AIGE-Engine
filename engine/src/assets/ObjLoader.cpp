@@ -15,6 +15,7 @@ namespace {
 constexpr std::size_t MaxPositions = 1'000'000;
 constexpr std::size_t MaxTexcoords = 1'000'000;
 constexpr std::size_t MaxFaceVertices = 100'000;
+constexpr std::size_t MaxIndices = 3'000'000; // One million triangles per imported mesh.
 
 bool parseIndex(std::string_view token, std::size_t count, std::uint32_t& output) {
     if (token.empty()) return false;
@@ -155,6 +156,11 @@ bool ObjLoader::load(const std::filesystem::path& file, ObjMeshData& output,
             if (face.size() < 3) {
                 setError(error, "Face com menos de 3 vertices na linha " +
                                 std::to_string(lineNumber) + ".");
+                return false;
+            }
+            const std::size_t addedIndices = (face.size() - 2) * 3;
+            if (addedIndices > MaxIndices - parsed.indices.size()) {
+                setError(error, "A malha OBJ excede o limite de triangulos.");
                 return false;
             }
             for (std::size_t i = 1; i + 1 < face.size(); ++i) {
