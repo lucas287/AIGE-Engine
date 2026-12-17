@@ -2907,7 +2907,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         const auto fields = splitTabs(line);
         if (fields.empty()) { rejectPlan("acao vazia."); return; }
         ApprovedAction action;
-        if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && validLabel(fields[1])) {
+        if (fields[0] == "CREATE_SCENE" && fields.size() == 2 && validLabel(fields[1]) &&
+            actions.empty() && std::all_of(fields[1].begin(), fields[1].end(), [](unsigned char ch) {
+                return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                       (ch >= '0' && ch <= '9') || ch == ' ' || ch == '-' || ch == '_';
+            })) {
+            action.type = fields[0];
+            action.name = fields[1];
+        } else if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && validLabel(fields[1])) {
             action.type = fields[0];
             action.name = fields[1];
         } else if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 && validLabel(fields[1])) {
@@ -3098,15 +3105,43 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     }
     if (actions.size() != actionCount) { rejectPlan("quantidade de acoes nao corresponde ao arquivo."); return; }
 
+    const bool createsScene = !actions.empty() && actions.front().type == "CREATE_SCENE";
+    Scene generatedScene;
+    std::filesystem::path generatedScenePath;
+    Scene* workingScene = &scene;
+    if (createsScene) {
+        const std::filesystem::path projectRoot = currentProject_.rootPath();
+        const std::filesystem::path scenesDirectory = projectRoot / "Scenes";
+        std::error_code sceneError;
+        std::filesystem::create_directories(scenesDirectory, sceneError);
+        if (sceneError) { rejectPlan("nao foi possivel preparar a pasta Scenes."); return; }
+        const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, sceneError);
+        if (sceneError) { rejectPlan("pasta do projeto indisponivel."); return; }
+        const auto canonicalScenes = std::filesystem::weakly_canonical(scenesDirectory, sceneError);
+        if (sceneError || canonicalScenes == canonicalRoot ||
+            std::mismatch(canonicalRoot.begin(), canonicalRoot.end(),
+                          canonicalScenes.begin(), canonicalScenes.end()).first != canonicalRoot.end()) {
+            rejectPlan("pasta Scenes fora do projeto."); return;
+        }
+        generatedScenePath = canonicalScenes / (actions.front().name + ".aige");
+        if (std::filesystem::exists(generatedScenePath, sceneError) || sceneError) {
+            rejectPlan("a cena de destino ja existe ou nao pode ser verificada."); return;
+        }
+        addDefaultSceneRig(generatedScene);
+        workingScene = &generatedScene;
+    }
+    Scene& activeScene = *workingScene;
+
     std::unordered_map<std::string, EntityId> targets;
     std::vector<std::string> plannedNames;
-    for (const EntityId id : scene.entities()) {
-        if (const NameComponent* entityName = scene.name(id)) {
+    for (const EntityId id : activeScene.entities()) {
+        if (const NameComponent* entityName = activeScene.name(id)) {
             if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
             else targets.emplace(entityName->value, id);
         }
     }
     for (const auto& action : actions) {
+        if (action.type == "CREATE_SCENE") continue;
         if (action.type == "CREATE_ENTITY") {
             if (targets.contains(action.name)) { rejectPlan("nome de objeto duplicado ou ambiguo."); return; }
             targets.emplace(action.name, InvalidEntity);
@@ -3120,39 +3155,40 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         }
     }
 
-    const SceneSnapshot before = scene.createSnapshot();
-    pushUndo(scene);
+    const SceneSnapshot before = activeScene.createSnapshot();
+    if (!createsScene) pushUndo(activeScene);
     EntityId lastCreated = InvalidEntity;
     for (const auto& action : actions) {
+        if (action.type == "CREATE_SCENE") continue;
         if (action.type == "CREATE_ENTITY") {
-            lastCreated = scene.createEntity(action.name);
+            lastCreated = activeScene.createEntity(action.name);
             if (lastCreated == InvalidEntity) {
-                scene.restoreSnapshot(before);
+                activeScene.restoreSnapshot(before);
                 rejectPlan("nao foi possivel criar todos os objetos."); return;
             }
             targets[action.name] = lastCreated;
         } else if (action.type == "SET_TRANSFORM") {
-            TransformComponent* transform = scene.transform(targets[action.target]);
-            if (!transform) { scene.restoreSnapshot(before); rejectPlan("transformacao nao aplicada."); return; }
+            TransformComponent* transform = activeScene.transform(targets[action.target]);
+            if (!transform) { activeScene.restoreSnapshot(before); rejectPlan("transformacao nao aplicada."); return; }
             if (action.hasPosition) transform->value.position = action.position;
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
             if (action.hasScale) transform->value.scale = action.scale;
         } else if (action.type == "SET_MESH") {
-            if (!scene.setMesh(targets[action.target], action.scriptPath)) {
-                scene.restoreSnapshot(before); rejectPlan("modelo OBJ nao aplicado."); return;
+            if (!activeScene.setMesh(targets[action.target], action.scriptPath)) {
+                activeScene.restoreSnapshot(before); rejectPlan("modelo OBJ nao aplicado."); return;
             }
         } else if (action.type == "SET_MATERIAL") {
-            MaterialComponent material = scene.material(targets[action.target])
-                ? *scene.material(targets[action.target]) : MaterialComponent{};
+            MaterialComponent material = activeScene.material(targets[action.target])
+                ? *activeScene.material(targets[action.target]) : MaterialComponent{};
             material.baseColor = action.baseColor;
             material.roughness = action.roughness;
             material.metallic = action.metallic;
-            if (!scene.setMaterial(targets[action.target], material)) {
-                scene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
+            if (!activeScene.setMaterial(targets[action.target], material)) {
+                activeScene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
             }
         } else if (action.type == "SET_PHYSICS") {
-            PhysicsComponent physics = scene.physics(targets[action.target])
-                ? *scene.physics(targets[action.target]) : PhysicsComponent{};
+            PhysicsComponent physics = activeScene.physics(targets[action.target])
+                ? *activeScene.physics(targets[action.target]) : PhysicsComponent{};
             physics.collider.halfExtents = action.physicsHalfExtents;
             physics.body.mass = action.physicsMass;
             physics.body.restitution = action.physicsRestitution;
@@ -3160,43 +3196,43 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             physics.body.useGravity = action.physicsUseGravity;
             physics.body.isStatic = action.physicsIsStatic;
             physics.isRamp = false;
-            if (!scene.setPhysics(targets[action.target], physics)) {
-                scene.restoreSnapshot(before); rejectPlan("corpo fisico nao aplicado."); return;
+            if (!activeScene.setPhysics(targets[action.target], physics)) {
+                activeScene.restoreSnapshot(before); rejectPlan("corpo fisico nao aplicado."); return;
             }
         } else if (action.type == "SET_CAMERA") {
-            CameraComponent camera = scene.camera(targets[action.target])
-                ? *scene.camera(targets[action.target]) : CameraComponent{};
+            CameraComponent camera = activeScene.camera(targets[action.target])
+                ? *activeScene.camera(targets[action.target]) : CameraComponent{};
             camera.verticalFovDegrees = action.fovDegrees;
             camera.nearPlane = action.nearPlane;
             camera.farPlane = action.farPlane;
             camera.primary = action.primaryCamera;
-            if (!scene.setCamera(targets[action.target], camera)) {
-                scene.restoreSnapshot(before); rejectPlan("camera nao aplicada."); return;
+            if (!activeScene.setCamera(targets[action.target], camera)) {
+                activeScene.restoreSnapshot(before); rejectPlan("camera nao aplicada."); return;
             }
             if (camera.primary) {
-                for (const EntityId id : scene.entities()) {
+                for (const EntityId id : activeScene.entities()) {
                     if (id == targets[action.target]) continue;
-                    const CameraComponent* other = scene.camera(id);
+                    const CameraComponent* other = activeScene.camera(id);
                     if (other && other->primary) {
                         CameraComponent nonPrimary = *other;
                         nonPrimary.primary = false;
-                        if (!scene.setCamera(id, nonPrimary)) {
-                            scene.restoreSnapshot(before); rejectPlan("nao foi possivel definir a camera principal."); return;
+                        if (!activeScene.setCamera(id, nonPrimary)) {
+                            activeScene.restoreSnapshot(before); rejectPlan("nao foi possivel definir a camera principal."); return;
                         }
                     }
                 }
             }
         } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
-            DirectionalLightComponent light = scene.directionalLight(targets[action.target])
-                ? *scene.directionalLight(targets[action.target]) : DirectionalLightComponent{};
+            DirectionalLightComponent light = activeScene.directionalLight(targets[action.target])
+                ? *activeScene.directionalLight(targets[action.target]) : DirectionalLightComponent{};
             light.color = action.lightColor;
             light.intensity = action.lightIntensity;
-            if (!scene.setDirectionalLight(targets[action.target], light)) {
-                scene.restoreSnapshot(before); rejectPlan("luz direcional nao aplicada."); return;
+            if (!activeScene.setDirectionalLight(targets[action.target], light)) {
+                activeScene.restoreSnapshot(before); rejectPlan("luz direcional nao aplicada."); return;
             }
         } else if (action.type == "ATTACH_LUA_SCRIPT" || action.type == "UPDATE_LUA_SCRIPT") {
-            if (!scene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
-                scene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
+            if (!activeScene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
+                activeScene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
             }
         }
     }
@@ -3214,14 +3250,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         std::error_code updateError;
         const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), updateError);
         if (updateError) {
-            scene.restoreSnapshot(before);
+            activeScene.restoreSnapshot(before);
             rejectPlan("pasta Assets indisponivel para aplicar a atualizacao Lua.");
             return;
         }
         const auto destination = std::filesystem::weakly_canonical(
             assetsRoot / std::filesystem::path(action.scriptPath), updateError);
         if (updateError || !std::filesystem::is_regular_file(destination, updateError) || updateError) {
-            scene.restoreSnapshot(before);
+            activeScene.restoreSnapshot(before);
             rejectPlan("arquivo Lua original nao esta mais disponivel.");
             return;
         }
@@ -3230,7 +3266,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         if (!readBinaryFile(destination, originalBytes) ||
             !readBinaryFile(action.scriptBackupFile, approvedBytes) ||
             originalBytes != approvedBytes) {
-            scene.restoreSnapshot(before);
+            activeScene.restoreSnapshot(before);
             rejectPlan("script Lua foi alterado depois da aprovacao; atualizacao cancelada para preservar as mudancas.");
             return;
         }
@@ -3256,17 +3292,34 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
                 }
             }
-            scene.restoreSnapshot(before);
+            activeScene.restoreSnapshot(before);
             rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi restaurada.");
             return;
         }
         committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
     }
 
-    if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
-    sceneDirty_ = true;
-    statusMessage_ = "IA aplicou " + std::to_string(actions.size()) +
-        " acao(oes) aprovadas na cena. Tarefa: " + taskId;
+    if (createsScene) {
+        if (!activeScene.saveToFile(generatedScenePath.string())) {
+            activeScene.restoreSnapshot(before);
+            rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
+            return;
+        }
+        scene = std::move(generatedScene);
+        currentScenePath_ = generatedScenePath.string();
+        undoHistory_.clear();
+        redoHistory_.clear();
+        sceneDirty_ = false;
+        selectedEntity_ = lastCreated;
+    } else {
+        if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
+        sceneDirty_ = true;
+    }
+    statusMessage_ = createsScene
+        ? "IA criou e abriu a cena " + generatedScenePath.filename().string() + " com " +
+            std::to_string(actions.size() - 1) + " acao(oes) de construcao. Tarefa: " + taskId
+        : "IA aplicou " + std::to_string(actions.size()) +
+            " acao(oes) aprovadas na cena. Tarefa: " + taskId;
     std::filesystem::remove(processingPath, filesystemError);
 
     const std::filesystem::path resultPath =
