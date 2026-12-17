@@ -1138,7 +1138,7 @@ def run_engine_build_and_tests(request: TestRunRequest) -> dict:
                 "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
                 "phases": phases,
             }
-            _audit({"event": "engine_build_timed_out", "phase": phase, "suite": request.suite})
+            audit({"event": "engine_build_timed_out", "phase": phase, "suite": request.suite})
             return {
                 "status": "failed", "suite": request.suite, "exit_code": 124,
                 "stdout": "\n".join(combined_stdout)[-20000:],
@@ -1158,7 +1158,7 @@ def run_engine_build_and_tests(request: TestRunRequest) -> dict:
                 "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
                 "phases": phases,
             }
-            _audit({
+            audit({
                 "event": "engine_build_failed", "phase": phase, "suite": request.suite,
                 "exit_code": completed.returncode,
             })
@@ -1174,7 +1174,7 @@ def run_engine_build_and_tests(request: TestRunRequest) -> dict:
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 3),
         "phases": phases,
     }
-    _audit({"event": "engine_build_completed", "suite": request.suite, "status": "passed"})
+    audit({"event": "engine_build_completed", "suite": request.suite, "status": "passed"})
     test_result = run_allowlisted_tests(request)
     test_result["build"] = build_result
     return test_result
