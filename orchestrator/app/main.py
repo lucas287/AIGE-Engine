@@ -255,7 +255,7 @@ def task_project_root(task: dict) -> Path:
     project_root = task.get("project_root")
     if isinstance(project_root, str) and project_root:
         return resolve_project_root(project_root)
-    return task_project_root(task)
+    return project_path(task["project"])
 
 
 def resolve_project_scripts_dir(project_root: str | None) -> Path | None:
