@@ -1,5 +1,8 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/scene/Scene.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
+
+#include <cmath>
 
 #include <filesystem>
 #include <fstream>
