@@ -2395,3 +2395,85 @@ def test_generated_multi_structure_environment_expands_and_approves_all_meshes(t
     transforms = [line for line in handoff if line.startswith("SET_TRANSFORM\t")]
     assert any(line.startswith("SET_TRANSFORM\tCabana_Floor\t-8.0\t0.25\t0.0") for line in transforms)
     assert any(line.startswith("SET_TRANSFORM\tTorre_Beacon\t9.0\t3.0\t7.0") for line in transforms)
+
+
+def test_generated_natural_environment_creates_tree_bush_and_rocks(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Assets").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {
+            "type": "create_composite", "name": "OakTree", "position": [-4, 0, 3],
+            "parts": [
+                {"name": "Trunk", "primitive": "cylinder", "position": [0, 1.5, 0],
+                 "rotation": [0, 0, 0], "scale": [0.45, 3, 0.45],
+                 "base_color": [0.25, 0.12, 0.05], "roughness": 0.95,
+                 "metallic": 0.0, "collision": True},
+                {"name": "Canopy", "primitive": "cone", "position": [0, 4, 0],
+                 "rotation": [0, 0, 0], "scale": [2.2, 2.5, 2.2],
+                 "base_color": [0.12, 0.35, 0.1], "roughness": 0.9,
+                 "metallic": 0.0, "collision": False},
+                {"name": "UpperCanopy", "primitive": "sphere", "position": [0, 5, 0],
+                 "rotation": [0, 0, 0], "scale": [1.3, 1.3, 1.3],
+                 "base_color": [0.18, 0.42, 0.12], "roughness": 0.9,
+                 "metallic": 0.0, "collision": False},
+            ],
+        },
+        {
+            "type": "create_composite", "name": "Bush", "position": [3, 0, 5],
+            "parts": [
+                {"name": "Left", "primitive": "sphere", "position": [-0.45, 0.55, 0],
+                 "rotation": [0, 0, 0], "scale": [0.9, 0.8, 0.9],
+                 "base_color": [0.16, 0.32, 0.08], "roughness": 1.0,
+                 "metallic": 0.0, "collision": False},
+                {"name": "Right", "primitive": "sphere", "position": [0.45, 0.55, 0.1],
+                 "rotation": [0, 0, 0], "scale": [0.9, 0.75, 0.9],
+                 "base_color": [0.2, 0.38, 0.1], "roughness": 1.0,
+                 "metallic": 0.0, "collision": False},
+            ],
+        },
+        {
+            "type": "create_composite", "name": "Boulder", "position": [7, 0, -2],
+            "parts": [
+                {"name": "Stone", "primitive": "sphere", "position": [0, 0.65, 0],
+                 "rotation": [0.1, 0.3, 0], "scale": [1.8, 1.1, 1.4],
+                 "base_color": [0.34, 0.32, 0.29], "roughness": 0.98,
+                 "metallic": 0.0, "collision": True},
+            ],
+        },
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma área natural com árvore, arbusto e rocha"
+    }).json()["task_id"]
+
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+    assert generated.status_code == 200, generated.text
+    plan = generated.json()["plan"]
+    created = [item["name"] for item in plan if item["type"] == "create_entity"]
+    assert created == [
+        "OakTree_Trunk", "OakTree_Canopy", "OakTree_UpperCanopy",
+        "Bush_Left", "Bush_Right", "Boulder_Stone",
+    ]
+    assert len(plan) == 6 * 4 + 2
+    assert sum(item["type"] == "set_physics" for item in plan) == 2
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["editor_action_count"] == len(plan)
+    handoff = (project / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert handoff[2] == str(len(plan))
+    assert len([line for line in handoff if line.startswith("SET_MESH\\t")]) == 6
+    assert len(list((project / "Assets" / "AIGE_Generated").glob("*.obj"))) == 6
+    physics_lines = [line for line in handoff if line.startswith("SET_PHYSICS\\t")]
+    assert len(physics_lines) == 2
+    assert any("OakTree_Trunk" in line for line in physics_lines)
+    assert any("Boulder_Stone" in line for line in physics_lines)
