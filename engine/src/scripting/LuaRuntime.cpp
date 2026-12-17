@@ -609,6 +609,27 @@ bool LuaRuntime::callFunction(const std::string& functionName, float argument) {
     return true;
 }
 
+bool LuaRuntime::validateSource(const std::string& source, const std::string& chunkName) {
+    if (!state_) {
+        lastError_ = "Lua runtime is not initialized.";
+        return false;
+    }
+    const int stackTop = lua_gettop(state_);
+    const int status = luaL_loadbufferx(
+        state_, source.data(), source.size(), chunkName.c_str(), "t"
+    );
+    if (status != LUA_OK) {
+        const char* message = lua_tostring(state_, -1);
+        lastError_ = message ? message : "Lua source contains a syntax error.";
+        lua_settop(state_, stackTop);
+        return false;
+    }
+    lua_settop(state_, stackTop);
+    lastError_.clear();
+    return true;
+}
+
+
 bool LuaRuntime::executeString(const std::string& source, const std::string& chunkName) {
     if (!state_) {
         lastError_ = "Lua runtime is not initialized.";
