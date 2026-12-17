@@ -197,6 +197,50 @@ std::string formatRepairCheck(const std::string& json) {
         << " | codigo de saida: " << readJsonValue(testRun, "exit_code")
         << " | duracao: " << readJsonValue(testRun, "duration_seconds") << " s\n";
 
+    const std::string build = readJsonValue(testRun, "build");
+    if (!build.empty()) {
+        const std::string buildStatus = readJsonString(build, "status");
+        out << "BUILD: "
+            << (buildStatus == "passed" ? "APROVADO" : buildStatus == "failed" ? "FALHOU" : "INDEFINIDO");
+        const std::string failedPhase = readJsonString(build, "phase");
+        if (!failedPhase.empty()) out << " | etapa: " << failedPhase;
+        const std::string buildDuration = readJsonValue(build, "duration_seconds");
+        if (!buildDuration.empty()) out << " | duracao: " << buildDuration << " s";
+        out << "\n";
+        const std::string phases = readJsonValue(build, "phases");
+        const size_t phaseArray = phases.find('[');
+        if (phaseArray != std::string::npos) {
+            size_t pos = phaseArray + 1;
+            while (pos < phases.size()) {
+                pos = phases.find_first_not_of(" \t\r\n,", pos);
+                if (pos == std::string::npos || phases[pos] == ']') break;
+                if (phases[pos] != '{') break;
+                const size_t objectStart = pos;
+                int depth = 0;
+                bool inString = false;
+                bool escaped = false;
+                size_t end = pos;
+                for (; end < phases.size(); ++end) {
+                    const char ch = phases[end];
+                    if (inString) {
+                        if (escaped) escaped = false;
+                        else if (ch == '\\') escaped = true;
+                        else if (ch == '"') inString = false;
+                    } else {
+                        if (ch == '"') inString = true;
+                        else if (ch == '{') ++depth;
+                        else if (ch == '}' && --depth == 0) { ++end; break; }
+                    }
+                }
+                if (depth != 0 || end > phases.size()) break;
+                const std::string item = phases.substr(objectStart, end - objectStart);
+                out << " - " << readJsonString(item, "phase") << ": "
+                    << readJsonString(item, "status") << "\n";
+                pos = end;
+            }
+        }
+    }
+
     const std::string summary = readJsonValue(testRun, "test_summary");
     const std::string counts = readJsonValue(summary, "counts");
     if (!counts.empty()) {
@@ -1923,13 +1967,13 @@ void Editor::drawAiPanel() {
     }
     ImGui::Separator();
     ImGui::Text("TESTES E CORRECOES DE CODIGO");
-    ImGui::TextWrapped("Execute os testes da engine. Se houver falha, a IA pode propor uma alteracao limitada em C/C++.");
+    ImGui::TextWrapped("Compile a engine, execute os testes automatizados e, se houver falha, prepare uma proposta limitada de correcao em C/C++.");
     ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid());
-    if (ImGui::Button("Executar testes e analisar falhas", ImVec2(-1.0f, 0.0f))) {
+    if (ImGui::Button("Compilar, testar e analisar falhas", ImVec2(-1.0f, 0.0f))) {
         aiRepairId_.clear();
         aiRepairPreview_.clear();
         aiRepairApproved_ = false;
-        aiRepairStatus_ = "Executando testes e analisando o resultado...";
+        aiRepairStatus_ = "Compilando a engine, executando testes e analisando o resultado...";
         aiJobKind_ = 4;
         aiJob_ = std::async(std::launch::async, []() {
             std::string response, error;
