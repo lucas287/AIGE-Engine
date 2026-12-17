@@ -2273,3 +2273,56 @@ def test_environment_plan_expands_multiple_structures_at_distinct_world_origins(
     assert transforms["Torre_Base"] == [9.0, 0.5, 7.0]
     assert transforms["Torre_Beacon"] == [9.0, 3.0, 7.0]
     assert sum(item["type"] == "set_physics" for item in actions) == 3
+
+
+def test_generate_plan_expands_composite_before_editor_approval(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {
+            "type": "create_composite",
+            "name": "Cabana",
+            "position": [-5, 0, 2],
+            "parts": [{
+                "name": "Floor",
+                "primitive": "cube",
+                "position": [0, 0.25, 0],
+                "rotation": [0, 0, 0],
+                "scale": [6, 0.5, 5],
+                "base_color": [0.2, 0.3, 0.15],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "collision": True,
+            }],
+        }
+    ])
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma cabana"
+    }).json()["task_id"]
+
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "openai"}
+    )
+    assert generated.status_code == 200, generated.text
+    plan = generated.json()["plan"]
+    assert [action["type"] for action in plan] == [
+        "create_entity", "create_primitive", "set_transform",
+        "set_material", "set_physics",
+    ]
+    assert plan[2]["position"] == [-5.0, 0.25, 2.0]
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+    handoff = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert handoff[2] == "5"
+    assert handoff[3] == "CREATE_ENTITY\\tCabana_Floor"
+    assert handoff[4].startswith("SET_MESH\\tCabana_Floor\\tAIGE_Generated/")
+    assert handoff[5].startswith("SET_TRANSFORM\\tCabana_Floor\\t-5.0\\t0.25\\t2.0")
+    assert handoff[7].startswith("SET_PHYSICS\\tCabana_Floor\\t")
