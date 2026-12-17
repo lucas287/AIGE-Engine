@@ -34,6 +34,10 @@ The planner can describe a multi-part prop with one `create_composite` action in
 
 The orchestrator expands the blueprint into the existing editor action format. Parts remain independent scene entities (there is no parent/child hierarchy yet), so each can be selected and edited separately. Generated meshes and scene changes are still only staged after explicit approval; the blueprint itself does not execute or modify the project when proposed.
 
+## AI composite spatial checks
+
+Before a generated composite plan is approved, the orchestrator reports substantial overlaps between its generated static colliders. The check compares conservative axis-aligned bounds from collider sizes and world positions; it ignores rotation and is advisory, not a reason to reject a plan. Intentional intersections (such as joined building pieces) may be reported and should be reviewed; merely touching faces are not flagged. Warnings are included as `spatial_warnings` on the proposed task and do not alter the generated scene.
+
 ## Third-person camera example
 The reusable script at `engine/scripts/third_person_camera.lua` provides a mouse-orbit camera that smoothly follows an entity named `Player`.
 
