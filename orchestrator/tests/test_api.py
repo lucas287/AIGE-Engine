@@ -2689,3 +2689,42 @@ def test_plan_rejects_entity_name_conflicting_with_composite_part(tmp_path, monk
     ]})
     assert response.status_code == 422
     assert "duplicate entity name" in response.json()["detail"].lower()
+
+
+
+def test_composite_plan_warns_about_box_colliders_on_curved_primitives(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create collidable rocks and trees"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite",
+        "name": "Nature",
+        "parts": [
+            {"name": "Rock", "primitive": "sphere", "scale": [2, 2, 2], "collision": True},
+            {"name": "Trunk", "primitive": "cylinder", "position": [4, 0, 0],
+             "scale": [0.5, 3, 0.5], "collision": True},
+            {"name": "Canopy", "primitive": "cone", "position": [8, 0, 0],
+             "scale": [2, 3, 2], "collision": True},
+            {"name": "Leaves", "primitive": "sphere", "position": [12, 0, 0],
+             "scale": [2, 2, 2], "collision": False},
+            {"name": "Wall", "primitive": "cube", "position": [16, 0, 0],
+             "scale": [2, 2, 2], "collision": True},
+        ],
+    }]})
+    assert response.status_code == 200, response.text
+    warnings = response.json()["spatial_warnings"]
+    curved = [item for item in warnings
+              if item["code"] == "composite_primitive_box_collider_approximation"]
+    assert [item["entities"] for item in curved] == [
+        ["Nature_Rock"], ["Nature_Trunk"], ["Nature_Canopy"]
+    ]
+    assert [item["primitive"] for item in curved] == ["sphere", "cylinder", "cone"]
+    assert all("box collider" in item["message"] for item in curved)
+    assert all("Nature_Leaves" not in item["entities"] for item in curved)
+    assert all("Nature_Wall" not in item["entities"] for item in curved)
