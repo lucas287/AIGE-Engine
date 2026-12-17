@@ -412,8 +412,8 @@ def retest_repair(repair_id: str):
     record = _read_repair(repair_id)
     if record.get("status") != "applied":
         raise HTTPException(status_code=409, detail="Apply an approved repair before retesting")
-    from .main import TestRunRequest, run_allowlisted_tests, structured_test_output
-    result = run_allowlisted_tests(TestRunRequest(suite=record["suite"]))
+    from .main import TestRunRequest, run_engine_build_and_tests, structured_test_output
+    result = run_engine_build_and_tests(TestRunRequest(suite=record["suite"]))
     record["last_test_result"] = result
     record["status"] = "validated" if result["status"] == "passed" else "tests_failed"
     record["retested_at"] = datetime.now(timezone.utc).isoformat()
