@@ -24,6 +24,7 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - Sandboxed Lua gameplay scripts with input actions.
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
 - AI task planning, project context, validated action plans, explicit approval, and a local editor bridge.
+- A starter-game generation flow that can assemble a playable third-person setup in the open scene: floor and collision, player mesh and physics, movement/jump Lua, primary orbit camera, and directional light. The mock provider supplies this bounded example for testing without an API key; the OpenAI provider plans from the user's request and inspected project context.
 - Automated gameplay integration tests that run the production Lua character controller through ScriptSystem and PhysicsWorld, checking W/S movement, solid-wall blocking, grounded/airborne jumping, gravity, and landing without launching the graphical editor.
 - One-call AI build-and-test diagnosis endpoint: the orchestrator runs the fixed CMake configure/build pipeline, executes an allowlisted CTest suite, and sends bounded failure output to the AI for a structured diagnosis without applying code changes.
 
