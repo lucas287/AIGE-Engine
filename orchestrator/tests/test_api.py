@@ -5,6 +5,38 @@ from app import main, providers
 
 client = TestClient(main.app)
 
+def test_construction_report_summarizes_plan_and_spatial_warnings():
+    actions = [
+        {"type": "create_entity", "name": "Tree_Trunk"},
+        {"type": "create_primitive", "entity_id": "Tree_Trunk", "primitive": "cylinder"},
+        {"type": "set_physics", "entity_id": "Tree_Trunk"},
+    ]
+    warnings = [{
+        "code": "composite_primitive_box_collider_approximation",
+        "entities": ["Tree_Trunk"],
+        "primitive": "cylinder",
+    }]
+    report = main.build_construction_report(actions, warnings)
+    assert report["status"] == "review_required"
+    assert report["action_count"] == 3
+    assert report["action_counts"] == {
+        "create_entity": 1, "create_primitive": 1, "set_physics": 1,
+    }
+    assert report["spatial_warning_count"] == 1
+    assert next(check for check in report["checks"]
+                if check["code"] == "collider_shape_approximation")["status"] == "warning"
+    assert "does not assess" in report["scope"]
+
+
+def test_construction_report_passes_when_no_spatial_warnings_exist():
+    report = main.build_construction_report(
+        [{"type": "create_entity", "name": "Player"}], []
+    )
+    assert report["status"] == "checks_passed"
+    assert report["spatial_warning_count"] == 0
+    assert all(check["status"] == "passed" for check in report["checks"])
+
+
 def test_parse_ctest_results_extracts_pass_fail_and_duration():
     output = (
         "1/3 Test #1: aige_scene_tests ..............   Passed 0.02 sec\n"
