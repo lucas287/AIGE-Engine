@@ -290,6 +290,8 @@ std::string formatRepairCheck(const std::string& json) {
         }
     }
 
+    std::string proposal = readJsonValue(json, "proposal");
+    if (proposal.empty()) proposal = readJsonValue(json, "next_proposal");
     const std::string preview = readJsonValue(proposal, "preview");
     const size_t previewArray = preview.find('[');
     if (previewArray != std::string::npos) {
@@ -344,8 +346,6 @@ std::string formatRepairCheck(const std::string& json) {
     const std::string diagnosisMessage = readJsonString(diagnosis, "message");
     if (!diagnosisSummary.empty()) out << "\nANALISE DA IA: " << diagnosisSummary << "\n";
     else if (!diagnosisMessage.empty()) out << "\nANALISE DA IA: " << diagnosisMessage << "\n";
-    std::string proposal = readJsonValue(json, "proposal");
-    if (proposal.empty()) proposal = readJsonValue(json, "next_proposal");
     const std::string proposalStatus = readJsonString(proposal, "status");
     if (!proposalStatus.empty()) out << "\nPROPOSTA DE CORRECAO: " << proposalStatus << "\n";
     const std::string proposalSummary = readJsonString(proposal, "summary");
