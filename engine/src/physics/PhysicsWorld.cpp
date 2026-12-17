@@ -227,7 +227,9 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 otherMin - playerMax < travel;
             const bool blockedBackward = travel < 0.0f && playerMin >= otherMax &&
                 playerMin - otherMax < -travel;
-            if (!blockedForward && !blockedBackward) continue;
+            const bool existingHorizontalOverlap =
+                playerMax > otherMin && playerMin < otherMax;
+            if (!blockedForward && !blockedBackward && !existingHorizontalOverlap) continue;
 
             // If grounded, try stepping onto a low obstacle. The step height
             // is measured from the character's feet to the obstacle's top.
@@ -248,9 +250,21 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 }
             }
 
-            // A full-height wall remains blocking. Existing penetration is
-            // left to the normal physics solver instead of trapping motion.
-            if (playerMax > otherMin && playerMin < otherMax) continue;
+            // Resolve an existing horizontal overlap before accepting input
+            // that would push the character farther through the wall. If input
+            // points out of the obstacle, keep it so the character can escape.
+            if (playerMax > otherMin && playerMin < otherMax) {
+                const float playerCenter = transform->value.position[axis];
+                const float otherCenter = otherTransform->value.position[axis];
+                if (travel > 0.0f && playerCenter <= otherCenter) {
+                    transform->value.position[axis] = otherMin - playerExtent[axis] - skin;
+                    travel = 0.0f;
+                } else if (travel < 0.0f && playerCenter >= otherCenter) {
+                    transform->value.position[axis] = otherMax + playerExtent[axis] + skin;
+                    travel = 0.0f;
+                }
+                continue;
+            }
             if (blockedForward)
                 travel = std::min(travel, std::max(0.0f, otherMin - playerMax - skin));
             else if (blockedBackward)

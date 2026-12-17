@@ -611,8 +611,10 @@ void Renderer::updateCamera(float deltaSeconds) {
     cameraPitch_ = glm::clamp(cameraPitch_, -1.50f, 1.50f);
 
     const bool* keys = SDL_GetKeyboardState(nullptr);
+    // The editor camera is positioned at target + offset, so its viewing
+    // direction is the inverse of that offset. W moves into the scene.
     const glm::vec3 forward(
-        std::sin(cameraYaw_), 0.0f, std::cos(cameraYaw_)
+        -std::sin(cameraYaw_), 0.0f, -std::cos(cameraYaw_)
     );
     const glm::vec3 right(
         std::cos(cameraYaw_), 0.0f, -std::sin(cameraYaw_)

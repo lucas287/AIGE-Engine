@@ -107,6 +107,28 @@ int main() {
     check(!characterWorld.moveCharacter(characterScene, character,
           {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}),
           "reject non-finite character movement");
+    
+    // Regression: horizontal input must not push an airborne character
+    // farther through a wall after a previous physics contact left overlap.
+    aige::Scene airborneWallScene;
+    aige::PhysicsWorld airborneWallWorld({0.0f, 0.0f, 0.0f});
+    const auto airbornePlayer = airborneWallScene.createEntity("Airborne Player");
+    const auto airborneWall = airborneWallScene.createEntity("Airborne Wall");
+    airborneWallScene.transform(airbornePlayer)->value.position = {0.8f, 0.8f, 0.0f};
+    airborneWallScene.transform(airborneWall)->value.position = {1.0f, 0.0f, 0.0f};
+    aige::RigidBody airbornePlayerBody;
+    airbornePlayerBody.useGravity = false;
+    aige::RigidBody airborneWallBody;
+    airborneWallBody.isStatic = true;
+    airborneWallBody.useGravity = false;
+    check(airborneWallWorld.addBoxBody(airbornePlayer, {{0.5f, 0.5f, 0.5f}}, airbornePlayerBody) &&
+          airborneWallWorld.addBoxBody(airborneWall, {{0.5f, 2.0f, 2.0f}}, airborneWallBody),
+          "register airborne character and wall regression scene");
+    check(airborneWallWorld.moveCharacter(airborneWallScene, airbornePlayer,
+          {0.25f, 0.0f, 0.0f}),
+          "accept horizontal movement attempt from an existing wall overlap");
+    check(airborneWallScene.transform(airbornePlayer)->value.position.x <= 0.001f,
+          "resolve existing wall overlap without allowing movement through it");
 
     // A grounded character can climb a low box step, but not a taller wall.
     aige::Scene stepScene;
