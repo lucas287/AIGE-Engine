@@ -253,13 +253,24 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
     approved = client.post(f"/api/repairs/{first_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     assert target.read_text(encoding="utf-8") == "after"
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    record_path = tasks / f"{first_id}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["project_root"] = str(project_root)
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    captured = {}
 
-    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+    def fake_build_and_test(request):
+        captured["project_root"] = request.project_root
+        return {
         "status": "failed", "suite": request.suite, "exit_code": 8,
         "stdout": "1/1 Test #1: aige_physics_tests ....***Failed 0.1 sec",
         "stderr": "", "test_summary": {"test_count": 1, "counts": {"passed": 0, "failed": 1},
         "test_cases": [{"name": "aige_physics_tests", "status": "failed"}], "complete": True},
-    })
+        }
+
+    monkeypatch.setattr(main, "run_engine_build_and_tests", fake_build_and_test)
     monkeypatch.setattr(repairs, "diagnose_test_result", lambda *args: {
         "summary": "The same physics test still fails.",
         "likely_causes": ["The previous change was incomplete."],
@@ -273,6 +284,7 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
     assert body["diagnosis"]["summary"] == "The same physics test still fails."
     assert body["next_proposal"]["status"] == "proposed"
     assert body["next_proposal"]["iteration"] == 2
+    assert captured["project_root"] == str(project_root)
     next_id = body["next_proposal"]["repair_id"]
     assert target.read_text(encoding="utf-8") == "after"
 
@@ -281,6 +293,7 @@ def test_retest_failure_prepares_next_approved_only_iteration(tmp_path, monkeypa
     assert second.json()["status"] == "proposed"
     assert second.json()["iteration"] == 2
     assert second.json()["parent_repair_id"] == first_id
+    assert second.json()["project_root"] == str(project_root)
 
 
 def test_retest_stops_proposing_after_iteration_limit(tmp_path, monkeypatch):
