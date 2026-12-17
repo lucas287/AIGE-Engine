@@ -227,6 +227,44 @@ def find_composite_overlap_warnings(colliders: list[dict]) -> list[dict]:
     return warnings
 
 
+def build_construction_report(actions: list[dict], spatial_warnings: list[dict]) -> dict:
+    """Summarize deterministic plan checks without pretending to judge visual quality."""
+    action_counts = {}
+    for action in actions:
+        action_type = action.get("type", "unknown")
+        action_counts[action_type] = action_counts.get(action_type, 0) + 1
+
+    warning_codes = [item.get("code", "unknown") for item in spatial_warnings]
+    checks = [
+        {"code": "editor_action_budget", "status": "passed",
+         "message": f"{len(actions)} editor actions; the validated limit is 100."},
+        {"code": "entity_name_uniqueness", "status": "passed",
+         "message": "Entity names are unique within this plan."},
+        {"code": "static_collider_overlap",
+         "status": "warning" if "composite_static_colliders_overlap" in warning_codes else "passed",
+         "message": "Review intersecting static collider bounds." if "composite_static_colliders_overlap" in warning_codes else "No substantial static collider overlap was detected."},
+        {"code": "collider_shape_approximation",
+         "status": "warning" if "composite_primitive_box_collider_approximation" in warning_codes else "passed",
+         "message": "Curved primitives use approximate box colliders." if "composite_primitive_box_collider_approximation" in warning_codes else "No curved-primitive box approximation warning was detected."},
+        {"code": "collider_minimum_inflation",
+         "status": "warning" if "composite_collider_minimum_inflation" in warning_codes else "passed",
+         "message": "One or more colliders exceed thin visual parts due to the engine minimum." if "composite_collider_minimum_inflation" in warning_codes else "No minimum collider inflation warning was detected."},
+    ]
+    warning_count = sum(check["status"] == "warning" for check in checks)
+    return {
+        "status": "review_required" if warning_count else "checks_passed",
+        "action_count": len(actions),
+        "action_counts": action_counts,
+        "spatial_warning_count": len(spatial_warnings),
+        "checks": checks,
+        "spatial_warnings": spatial_warnings,
+        "scope": (
+            "Deterministic plan and collider checks only. This report does not assess "
+            "visual fidelity, artistic quality, navigation, or actual runtime behavior."
+        ),
+    }
+
+
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
     provider: Literal["mock", "openai"] = "mock"
@@ -1599,6 +1637,7 @@ def propose_plan(task_id: str, request: PlanRequest):
         validated.append(item)
     task["plan"] = validated
     task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders) + collider_size_warnings + primitive_collider_warnings
+    task["construction_report"] = build_construction_report(validated, task["spatial_warnings"])
     task["provider"] = request.provider
     task["status"] = "planned"
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
