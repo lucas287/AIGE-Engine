@@ -171,7 +171,7 @@ int main() {
                        0.0f, 0.5f, 1.0f};
     check(terrainScene.setTerrain(terrainEntity, terrain),
           "attach sloped heightfield terrain to scene");
-    terrainScene.transform(terrainPlayer)->value.position = {-0.5f, 0.5f, 0.0f};
+    terrainScene.transform(terrainPlayer)->value.position = {-0.5f, 0.75f, 0.0f};
     aige::RigidBody terrainPlayerBody;
     terrainPlayerBody.useGravity = false;
     check(terrainWorld.addBoxBody(terrainPlayer, {{0.25f, 0.5f, 0.25f}},
@@ -182,16 +182,16 @@ int main() {
     check(terrainWorld.jump(terrainScene, terrainPlayer, 4.0f),
           "character can jump from heightfield terrain");
     terrainWorld.rigidBody(terrainPlayer)->velocity.y = 0.0f;
-    terrainScene.transform(terrainPlayer)->value.position.y = 0.5f;
+    terrainScene.transform(terrainPlayer)->value.position.y = 0.75f;
     check(terrainWorld.moveCharacter(terrainScene, terrainPlayer,
                                      {0.5f, 0.0f, 0.0f}, 0.6f),
           "character can traverse uphill over heightfield");
-    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.25f, 0.01f),
+    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.0f, 0.01f),
           "character height follows the sampled terrain slope");
     check(terrainWorld.moveCharacter(terrainScene, terrainPlayer,
                                      {0.5f, 0.0f, 0.0f}, 0.6f),
           "character can continue over the terrain crest");
-    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.75f, 0.01f),
+    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.25f, 0.01f),
           "character follows terrain elevation at the next sample");
 
     aige::Scene fallingTerrainScene;
