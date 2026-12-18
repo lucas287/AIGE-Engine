@@ -32,6 +32,12 @@ int main() {
           "parse a finite decimal float");
     check(!aige::parseApprovedPlanFloat("1.0junk", parsed),
           "reject trailing characters after a float");
+    check(!aige::parseApprovedPlanFloat(" 1.0", parsed),
+          "reject leading whitespace in numeric fields");
+    check(!aige::parseApprovedPlanFloat("1.0 ", parsed),
+          "reject trailing whitespace in numeric fields");
+    check(!aige::parseApprovedPlanFloat("", parsed),
+          "reject an empty numeric field");
     check(!aige::parseApprovedPlanFloat("nan", parsed),
           "reject NaN");
     check(!aige::parseApprovedPlanFloat("inf", parsed),
