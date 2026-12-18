@@ -461,7 +461,7 @@ def test_approval_serializes_procedural_terrain_action(tmp_path, monkeypatch):
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
-    assert lines[3] == "CREATE_TERRAIN\\tWorldTerrain\\t65\\t33\\t1.5\\t42\\t5.0\\t0.08\\t4\\t10.0\\t2.0\\t-5.0"
+    assert lines[3] == "CREATE_TERRAIN\tWorldTerrain\t65\t33\t1.5\t42\t5.0\t0.08\t4\t10.0\t2.0\t-5.0"
 
 
 def test_approval_rejects_out_of_budget_procedural_terrain(tmp_path, monkeypatch):
