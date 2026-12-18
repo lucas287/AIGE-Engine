@@ -361,6 +361,7 @@ class TestRunRequest(BaseModel):
 
 class ProjectCheckRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
     question: str = Field(default="Analise o projeto e verifique os testes automatizados da engine.", min_length=1, max_length=2000)
 
 
@@ -803,7 +804,7 @@ def inspect_project_files(root: Path) -> dict:
 @app.get("/api/projects/{project}/inspect")
 def inspect_project(project: str):
     """Return a bounded, read-only manifest and source snapshot for AI project understanding."""
-    root = project_path(project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     result = inspect_project_files(root)
@@ -1151,11 +1152,11 @@ def check_project_and_engine(project: str, request: ProjectCheckRequest):
     """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
     # Reuse the validated project diagnosis path; it never executes project code.
     project_result = diagnose_project_with_ai(
-        project, ProjectDiagnosisRequest(question=request.question)
+        project, ProjectDiagnosisRequest(project_root=request.project_root, question=request.question)
     )
 
     # Only the preconfigured CTest suite can run. The project itself is never launched.
-    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
+    test_result = run_allowlisted_tests(TestRunRequest(suite=request.suite, project_root=request.project_root))
     test_diagnosis = None
     if test_result["status"] != "passed":
         try:
