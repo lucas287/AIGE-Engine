@@ -268,9 +268,9 @@ int main() {
     const fs::path version9File = testDir / "version9.aige";
     {
         std::ofstream version9(version9File);
-        version9 << "AIGE_SCENE 9\\n";
-        version9 << "2 1\\n";
-        version9 << "1 \\"Version Nine\\" 0 0 0 0 0 0 1 1 1 \\"\\" 0 0 0 0 0\\n";
+        version9 << "AIGE_SCENE 9\n";
+        version9 << "2 1\n";
+        version9 << "1 \"Version Nine\" 0 0 0 0 0 0 1 1 1 \"\" 0 0 0 0 0\n";
     }
     Scene version9Scene;
     check(version9Scene.loadFromFile(version9File.string()), "load legacy version 9 scene");
