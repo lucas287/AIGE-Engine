@@ -96,6 +96,12 @@ add_custom_command(TARGET aige_runtime POST_BUILD
 # Testes automatizados
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(aige_approved_plan_protocol_tests
+        tests/ApprovedPlanProtocolTests.cpp
+        src/ai/ApprovedPlanProtocol.cpp
+    )
+    target_include_directories(aige_approved_plan_protocol_tests PRIVATE include)
+
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
         src/scene/Scene.cpp
@@ -221,4 +227,5 @@ if(BUILD_TESTING)
     add_test(NAME aige_image_loader_tests COMMAND aige_image_loader_tests)
     add_test(NAME aige_lua_runtime_tests COMMAND aige_lua_runtime_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
+    add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
 endif()
