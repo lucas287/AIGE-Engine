@@ -195,7 +195,7 @@ def _validate_edits(edits: object) -> list[dict]:
     return validated
 
 
-def _diagnose_and_propose_repair(suite: str, result: dict) -> dict:
+def _diagnose_and_propose_repair(suite: str, result: dict, project_root: str | None = None) -> dict:
     if result["status"] == "passed":
         _audit({"event": "ai_test_check_completed", "suite": suite, "status": "passed"})
         return {"test_run": result, "diagnosis": None, "proposal": None}
@@ -245,6 +245,7 @@ def _diagnose_and_propose_repair(suite: str, result: dict) -> dict:
             } for edit in edits]
             record = {
                 "repair_id": repair_id, "status": "proposed", "suite": suite, "iteration": 1,
+                "project_root": project_root,
                 "summary": proposal["summary"], "edits": edits, "preview": previews,
                 "created_at": datetime.now(timezone.utc).isoformat()
             }
@@ -268,16 +269,16 @@ def _diagnose_and_propose_repair(suite: str, result: dict) -> dict:
 def check_and_propose_repair(request: RepairCheckRequest):
     """Run the existing build and test suite, then diagnose failures and prepare a bounded proposal."""
     from .main import TestRunRequest, run_allowlisted_tests
-    result = run_allowlisted_tests(TestRunRequest(suite=request.suite))
-    return _diagnose_and_propose_repair(request.suite, result)
+    result = run_allowlisted_tests(TestRunRequest(suite=request.suite, project_root=request.project_root))
+    return _diagnose_and_propose_repair(request.suite, result, request.project_root)
 
 
 @router.post("/api/repairs/build-check")
 def build_check_and_propose_repair(request: RepairCheckRequest):
     """Configure/build AIGE, run tests, and prepare a safe proposal if compilation or tests fail."""
     from .main import TestRunRequest, run_engine_build_and_tests
-    result = run_engine_build_and_tests(TestRunRequest(suite=request.suite))
-    return _diagnose_and_propose_repair(request.suite, result)
+    result = run_engine_build_and_tests(TestRunRequest(suite=request.suite, project_root=request.project_root))
+    return _diagnose_and_propose_repair(request.suite, result, request.project_root)
 
 
 @router.post("/api/repairs/propose")
@@ -414,7 +415,7 @@ def retest_repair(repair_id: str):
     if record.get("status") != "applied":
         raise HTTPException(status_code=409, detail="Apply an approved repair before retesting")
     from .main import TestRunRequest, run_engine_build_and_tests, structured_test_output
-    result = run_engine_build_and_tests(TestRunRequest(suite=record["suite"]))
+    result = run_engine_build_and_tests(TestRunRequest(suite=record["suite"], project_root=record.get("project_root")))
     record["last_test_result"] = result
     record["status"] = "validated" if result["status"] == "passed" else "tests_failed"
     record["retested_at"] = datetime.now(timezone.utc).isoformat()
@@ -458,6 +459,7 @@ def retest_repair(repair_id: str):
                     next_record = {
                         "repair_id": next_id, "status": "proposed",
                         "suite": record["suite"], "iteration": iteration + 1,
+                        "project_root": record.get("project_root"),
                         "parent_repair_id": repair_id, "summary": proposal["summary"],
                         "edits": edits, "preview": previews,
                         "created_at": datetime.now(timezone.utc).isoformat(),
