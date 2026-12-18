@@ -29,9 +29,9 @@ bool terrainHeightAt(const Scene& scene, float worldX, float worldZ, float& worl
         const TransformComponent* transform = scene.transform(id);
         if (!terrain || !transform) continue;
         const auto& tr = transform->value;
-        if (std::abs(tr.rotation.x) > 1.0e-5f ||
-            std::abs(tr.rotation.y) > 1.0e-5f ||
-            std::abs(tr.rotation.z) > 1.0e-5f ||
+        if (std::abs(tr.rotationEuler.x) > 1.0e-5f ||
+            std::abs(tr.rotationEuler.y) > 1.0e-5f ||
+            std::abs(tr.rotationEuler.z) > 1.0e-5f ||
             tr.scale.x <= 0.0f || tr.scale.y <= 0.0f || tr.scale.z <= 0.0f)
             continue;
 
