@@ -464,6 +464,52 @@ def test_approval_serializes_procedural_terrain_action(tmp_path, monkeypatch):
     assert lines[3] == "CREATE_TERRAIN\tWorldTerrain\t65\t33\t1.5\t42\t5.0\t0.08\t4\t10.0\t2.0\t-5.0"
 
 
+def test_approval_serializes_terrain_aware_object_placement(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma arvore no terreno"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain", "terrain_width": 33,
+         "terrain_depth": 33, "terrain_cell_size": 1.0, "terrain_seed": 42,
+         "terrain_amplitude": 3.0, "terrain_frequency": 0.08, "terrain_octaves": 4},
+        {"type": "create_entity", "name": "OakTree"},
+        {"type": "set_transform", "entity_id": "OakTree",
+         "position": [4.0, 0.35, -2.0], "terrain_entity_id": "WorldTerrain"},
+    ]})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[5] == "SET_TRANSFORM\\tOakTree\\t4.0\\t0.35\\t-2.0\\t\\t\\t\\t\\t\\t\\tWorldTerrain"
+
+
+def test_terrain_aware_placement_requires_position(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie uma arvore"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "OakTree"},
+        {"type": "set_transform", "entity_id": "OakTree",
+         "terrain_entity_id": "WorldTerrain", "rotation": [0, 0, 0]},
+    ]})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 422
+    assert "requires a position" in approved.json()["detail"]
+
+
 def test_approval_rejects_out_of_budget_procedural_terrain(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
