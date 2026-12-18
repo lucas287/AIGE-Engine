@@ -2860,11 +2860,11 @@ def test_lua_script_update_accepts_safe_existing_script_and_records_diff(tmp_pat
     project = tmp_path / "demo"
     script = project / "Assets" / "Scripts" / "player.lua"
     script.parent.mkdir(parents=True)
-    script.write_text("function OnUpdate(dt)\\nend\\n", encoding="utf-8")
+    script.write_text("function OnUpdate(dt)\nend\n", encoding="utf-8")
     action = main.PlannedAction(
         type="update_lua_script", entity_id="Player",
         script_path="Scripts/player.lua",
-        script_content="function OnUpdate(dt)\\n  entity.translate(1, 0, 0)\\nend\\n",
+        script_content="function OnUpdate(dt)\n  entity.translate(1, 0, 0)\nend\n",
     )
     item = {}
     main.validate_lua_script_update(project, action, item)
@@ -2875,7 +2875,7 @@ def test_lua_script_update_accepts_safe_existing_script_and_records_diff(tmp_pat
 
 @pytest.mark.parametrize("script_path", [
     "../outside.lua", "Scripts/../outside.lua", "/tmp/player.lua",
-    "Scripts\\\\player.lua", "Scripts/player.txt", "Other/player.lua",
+    "Scripts\\player.lua", "Scripts/player.txt", "Other/player.lua",
     "C:/temp/player.lua",
 ])
 def test_lua_script_update_rejects_unsafe_paths(tmp_path, script_path):
@@ -2888,12 +2888,25 @@ def test_lua_script_update_rejects_unsafe_paths(tmp_path, script_path):
         main.validate_lua_script_update(project, action, {})
 
 
-@pytest.mark.parametrize("script_content", ["", "  \\n", "return \\x00true", "é" * 9000])
-def test_lua_script_update_rejects_empty_nul_or_oversized_source(tmp_path, script_content):
+def test_lua_script_update_rejects_empty_source(tmp_path):
     project = tmp_path / "demo"
     assets = project / "Assets" / "Scripts"
     assets.mkdir(parents=True)
-    (assets / "player.lua").write_text("return true\\n", encoding="utf-8")
+    (assets / "player.lua").write_text("return true\n", encoding="utf-8")
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/player.lua", script_content="",
+    )
+    with pytest.raises(ValueError, match="requires entity_id, script_path, and script_content"):
+        main.validate_lua_script_update(project, action, {})
+
+
+@pytest.mark.parametrize("script_content", ["  \n", "return \x00true", "é" * 9000])
+def test_lua_script_update_rejects_blank_nul_or_oversized_source(tmp_path, script_content):
+    project = tmp_path / "demo"
+    assets = project / "Assets" / "Scripts"
+    assets.mkdir(parents=True)
+    (assets / "player.lua").write_text("return true\n", encoding="utf-8")
     action = main.PlannedAction(
         type="update_lua_script", entity_id="Player",
         script_path="Scripts/player.lua", script_content=script_content,
@@ -2918,7 +2931,7 @@ def test_lua_script_update_rejects_symlinked_script(tmp_path):
     scripts = project / "Assets" / "Scripts"
     scripts.mkdir(parents=True)
     outside = tmp_path / "outside.lua"
-    outside.write_text("return true\\n", encoding="utf-8")
+    outside.write_text("return true\n", encoding="utf-8")
     link = scripts / "player.lua"
     try:
         link.symlink_to(outside)
@@ -2936,11 +2949,10 @@ def test_lua_script_update_rejects_non_utf8_existing_script(tmp_path):
     project = tmp_path / "demo"
     scripts = project / "Assets" / "Scripts"
     scripts.mkdir(parents=True)
-    (scripts / "player.lua").write_bytes(b"\\xff\\xfe")
+    (scripts / "player.lua").write_bytes(b"\xff\xfe")
     action = main.PlannedAction(
         type="update_lua_script", entity_id="Player",
         script_path="Scripts/player.lua", script_content="return true",
     )
     with pytest.raises(ValueError, match="must be UTF-8"):
         main.validate_lua_script_update(project, action, {})
-
