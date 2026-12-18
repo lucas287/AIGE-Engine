@@ -1,7 +1,6 @@
 #include "aige/ai/ApprovedPlanProtocol.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <stdexcept>
 
 namespace aige {
@@ -25,6 +24,14 @@ bool readApprovedPlanHeader(
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
         }) || !std::getline(input, countLine)) {
         error = "cabecalho ou identificador incorreto.";
+        return false;
+    }
+
+    if (countLine.empty() ||
+        !std::all_of(countLine.begin(), countLine.end(), [](unsigned char ch) {
+            return ch >= '0' && ch <= '9';
+        })) {
+        error = "quantidade de acoes invalida.";
         return false;
     }
 
