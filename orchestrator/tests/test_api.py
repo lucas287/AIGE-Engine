@@ -2854,3 +2854,71 @@ def test_approval_serializes_native_scene_creation_for_editor_bridge(tmp_path, m
     assert "CREATE_SCENE\tFloresta" in bridge
     assert "CREATE_ENTITY\tArvore" in bridge
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
+
+def test_gameplay_tests_receive_only_a_validated_project_root(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["env"] = kwargs["env"]
+        return SimpleNamespace(returncode=0, stdout="100% tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_allowlisted_tests(main.TestRunRequest(
+        suite="gameplay", project_root=str(project)
+    ))
+    assert result["status"] == "passed"
+    assert captured["env"]["AIGE_PROJECT_ROOT"] == str(project.resolve())
+    assert "-R" in captured["command"]
+    assert captured["command"][captured["command"].index("-R") + 1] == (
+        "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"
+    )
+
+
+def test_gameplay_tests_reject_project_root_outside_workspace(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+
+    from fastapi import HTTPException
+    try:
+        main.run_allowlisted_tests(main.TestRunRequest(
+            suite="all", project_root=str(outside)
+        ))
+        assert False, "outside project root should be rejected"
+    except HTTPException as exc:
+        assert exc.status_code == 400
+
+
+def test_gameplay_tests_clear_inherited_project_root_when_not_requested(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    monkeypatch.setenv("AIGE_PROJECT_ROOT", str(tmp_path / "unexpected"))
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["env"] = kwargs["env"]
+        return SimpleNamespace(returncode=0, stdout="100% tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    main.run_allowlisted_tests(main.TestRunRequest(suite="gameplay"))
+    assert "AIGE_PROJECT_ROOT" not in captured["env"]

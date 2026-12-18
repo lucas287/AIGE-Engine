@@ -355,6 +355,7 @@ class ProjectDiagnosisRequest(BaseModel):
 
 class TestRunRequest(BaseModel):
     suite: Literal["all", "physics", "gameplay"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
 
 
 class ProjectCheckRequest(BaseModel):
@@ -373,6 +374,21 @@ def project_path(name: str) -> Path:
     if path == WORKSPACE or WORKSPACE not in path.parents:
         raise HTTPException(status_code=400, detail="Invalid project path")
     return path
+
+def resolve_project_root(project_root: str) -> Path:
+    candidate = Path(project_root)
+    if not candidate.is_absolute():
+        raise HTTPException(status_code=400, detail="Project root must be an absolute path")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Project root was not found") from exc
+    workspace = WORKSPACE.resolve()
+    if resolved != workspace and workspace not in resolved.parents:
+        raise HTTPException(status_code=400, detail="Project root must stay inside AIGE_WORKSPACE")
+    if not resolved.is_dir():
+        raise HTTPException(status_code=404, detail="Project root is not a directory")
+    return resolved
 
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
@@ -1236,6 +1252,11 @@ def run_allowlisted_tests(request: TestRunRequest):
     elif request.suite == "gameplay":
         command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"])
 
+    env = os.environ.copy()
+    env.pop("AIGE_PROJECT_ROOT", None)
+    if request.project_root:
+        env["AIGE_PROJECT_ROOT"] = str(resolve_project_root(request.project_root))
+
     started = datetime.now(timezone.utc)
     try:
         completed = subprocess.run(
@@ -1248,6 +1269,7 @@ def run_allowlisted_tests(request: TestRunRequest):
             timeout=TEST_TIMEOUT_SECONDS,
             check=False,
             shell=False,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout or ""

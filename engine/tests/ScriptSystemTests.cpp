@@ -8,6 +8,11 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <iterator>
+#include <vector>
 
 namespace {
 int failures = 0;
@@ -22,6 +27,129 @@ bool writeFile(const std::filesystem::path& path, const std::string& content) {
     std::ofstream file(path);
     file << content;
     return file.good();
+}
+
+void validateExternalProjectScripts() {
+    const char* configured = std::getenv("AIGE_PROJECT_ROOT");
+    if (!configured || !*configured) return;
+
+    std::error_code error;
+    const std::filesystem::path requestedRoot(configured);
+    if (!requestedRoot.is_absolute()) {
+        std::cerr << "FAIL: AIGE_PROJECT_ROOT must be absolute.\n";
+        ++failures;
+        return;
+    }
+    const auto projectRoot = std::filesystem::weakly_canonical(requestedRoot, error);
+    if (error || !std::filesystem::is_directory(projectRoot, error) || error) {
+        std::cerr << "FAIL: AIGE_PROJECT_ROOT is not an available directory.\n";
+        ++failures;
+        return;
+    }
+
+    std::vector<std::filesystem::path> scriptRoots;
+    for (const auto& candidate : {
+        projectRoot / "Assets" / "Scripts",
+        projectRoot / "Scripts"
+    }) {
+        if (!std::filesystem::exists(candidate, error)) {
+            error.clear();
+            continue;
+        }
+        if (error || candidate.is_symlink() ||
+            !std::filesystem::is_directory(candidate, error) || error) {
+            std::cerr << "FAIL: project Lua scripts path is not a safe directory: "
+                      << candidate << '\n';
+            ++failures;
+            error.clear();
+            continue;
+        }
+        const auto resolved = std::filesystem::weakly_canonical(candidate, error);
+        const auto relative = resolved.lexically_relative(projectRoot);
+        if (error || relative.empty() || relative.is_absolute() ||
+            *relative.begin() == "..") {
+            std::cerr << "FAIL: project Lua scripts path escapes the project: "
+                      << candidate << '\n';
+            ++failures;
+            error.clear();
+            continue;
+        }
+        scriptRoots.push_back(resolved);
+    }
+
+    aige::ScriptSystem validator;
+    std::size_t checked = 0;
+    std::size_t totalBytes = 0;
+    for (const auto& scriptsRoot : scriptRoots) {
+        std::filesystem::recursive_directory_iterator it(
+            scriptsRoot, std::filesystem::directory_options::skip_permission_denied, error);
+        const std::filesystem::recursive_directory_iterator end;
+        if (error) {
+            std::cerr << "FAIL: cannot scan project Lua scripts: " << error.message() << '\n';
+            ++failures;
+            error.clear();
+            continue;
+        }
+        for (; it != end; it.increment(error)) {
+            if (error) {
+                std::cerr << "FAIL: error scanning project Lua scripts: "
+                          << error.message() << '\n';
+                ++failures;
+                error.clear();
+                continue;
+            }
+            if (it->is_symlink(error)) {
+                std::cerr << "FAIL: symlink found in project Lua scripts: "
+                          << it->path() << '\n';
+                ++failures;
+                if (it->is_directory(error)) it.disable_recursion_pending();
+                error.clear();
+                continue;
+            }
+            if (error || !it->is_regular_file(error) || error) {
+                error.clear();
+                continue;
+            }
+            std::string extension = it->path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            if (extension != ".lua") continue;
+            if (++checked > 100) {
+                std::cerr << "FAIL: project has more than 100 Lua scripts.\n";
+                ++failures;
+                break;
+            }
+            const auto size = it->file_size(error);
+            if (error || size > 262144 || totalBytes + size > 8 * 1024 * 1024) {
+                std::cerr << "FAIL: project Lua script exceeds validation size limits: "
+                          << it->path() << '\n';
+                ++failures;
+                error.clear();
+                continue;
+            }
+            totalBytes += static_cast<std::size_t>(size);
+            std::ifstream input(it->path(), std::ios::binary);
+            if (!input) {
+                std::cerr << "FAIL: cannot read project Lua script: " << it->path() << '\n';
+                ++failures;
+                continue;
+            }
+            const std::string source{
+                std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()
+            };
+            std::string validationError;
+            if (!validator.validateSource(source, validationError)) {
+                std::cerr << "FAIL: Lua syntax error in " << it->path()
+                          << ": " << validationError << '\n';
+                ++failures;
+            } else {
+                std::cout << "[PASS] project Lua syntax: " << it->path() << '\n';
+            }
+        }
+    }
+    if (checked == 0) {
+        std::cout << "[PASS] no Lua scripts found in supplied project.\n";
+    }
 }
 }
 
@@ -186,6 +314,7 @@ int main() {
     gameplayScripts.stop();
     std::filesystem::remove_all(gameplayRoot, error);
 
+    validateExternalProjectScripts();
     std::filesystem::remove_all(root, error);
     if (failures != 0) {
         std::cerr << failures << " test(s) failed.\n";
