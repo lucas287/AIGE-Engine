@@ -487,7 +487,7 @@ def test_approval_serializes_terrain_aware_object_placement(tmp_path, monkeypatc
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[5] == "SET_TRANSFORM\\tOakTree\\t4.0\\t0.35\\t-2.0\\t\\t\\t\\t\\t\\t\\tWorldTerrain"
+    assert lines[5] == "SET_TRANSFORM\tOakTree\t4.0\t0.35\t-2.0\t\t\t\t\t\t\tWorldTerrain"
 
 
 def test_terrain_aware_placement_requires_position(tmp_path, monkeypatch):
