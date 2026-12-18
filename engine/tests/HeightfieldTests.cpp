@@ -1,5 +1,6 @@
 #include "aige/terrain/Heightfield.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
