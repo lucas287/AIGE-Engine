@@ -120,7 +120,8 @@ int main() {
         editor.setSelectedEntity(renderer.selectedEntity());
         editor.render(scene);
         renderer.setSelectedEntity(editor.selectedEntity());
-        if (editor.consumeFocusRequest()) renderer.focusSelectedEntity(scene);
+        if (editor.consumeFocusAllRequest()) renderer.focusScene(scene);
+        else if (editor.consumeFocusRequest()) renderer.focusSelectedEntity(scene);
 
         renderer.endFrame();
         if (editor.shouldClose()) running = false;
