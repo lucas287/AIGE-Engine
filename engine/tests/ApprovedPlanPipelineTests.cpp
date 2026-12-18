@@ -20,7 +20,7 @@ std::string validPlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "9\n"
+        "10\n"
         "CREATE_SCENE\tPlayableDemo\n"
         "CREATE_ENTITY\tPlayer\n"
         "SET_TRANSFORM\tPlayer\t1\t2\t3\t\t\t\t1\t1\t1\n"
@@ -29,7 +29,8 @@ std::string validPlan() {
         "SET_PHYSICS\tPlayer\t5\t0.1\t1\t0\t0.5\t1\t0.5\n"
         "SET_CAMERA\tPlayer\t75\t0.1\t500\t1\n"
         "SET_DIRECTIONAL_LIGHT\tPlayer\t1\t0.9\t0.8\t2\n"
-        "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n";
+        "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n"
+        "CREATE_TERRAIN\tWorldTerrain\t33\t33\t1\t42\t3\t0.08\t4\t10\t0\t-5\n";
 }
 }
 
@@ -43,7 +44,7 @@ int main() {
     check(readApprovedPlanDocument(input, taskId, actions, error),
           "parse a complete playable-scene plan");
     check(taskId == "task-0123456789abcdef0123456789abcdef" &&
-          actions.size() == 9 && actions.front().type == "CREATE_SCENE",
+          actions.size() == 10 && actions.front().type == "CREATE_SCENE",
           "preserve task identity and ordered scene actions");
 
     Scene scene;
@@ -82,6 +83,17 @@ int main() {
     check(scene.script(lastCreated) &&
           scene.script(lastCreated)->assetPath == "Scripts/player.lua",
           "attach the planned Lua controller");
+    EntityId terrainEntity = InvalidEntity;
+    for (EntityId id : scene.entities()) {
+        const auto* entityName = scene.name(id);
+        if (entityName && entityName->value == "WorldTerrain") terrainEntity = id;
+    }
+    check(terrainEntity != InvalidEntity && scene.terrain(terrainEntity) &&
+          scene.terrain(terrainEntity)->width == 33 &&
+          scene.terrain(terrainEntity)->depth == 33 &&
+          scene.transform(terrainEntity)->value.position == glm::vec3(10,0,-5),
+          "generate and position terrain from the approved plan");
+
 
     const fs::path testRoot =
         fs::temp_directory_path() / "AIGE_ApprovedPlanPipelineTests";
@@ -98,10 +110,15 @@ int main() {
     Scene reopened;
     check(reopened.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
-    check(reopened.entities().size() == 1,
+    check(reopened.entities().size() == 2,
           "reopened scene contains the expected entity count");
-    const EntityId reopenedPlayer = reopened.entities().empty()
-        ? InvalidEntity : reopened.entities().front();
+    EntityId reopenedPlayer = InvalidEntity;
+    EntityId reopenedTerrain = InvalidEntity;
+    for (EntityId id : reopened.entities()) {
+        const auto* entityName = reopened.name(id);
+        if (entityName && entityName->value == "Player") reopenedPlayer = id;
+        if (entityName && entityName->value == "WorldTerrain") reopenedTerrain = id;
+    }
     check(reopenedPlayer != InvalidEntity &&
           reopened.name(reopenedPlayer) &&
           reopened.name(reopenedPlayer)->value == "Player",
@@ -126,6 +143,10 @@ int main() {
     check(reopened.script(reopenedPlayer) &&
           reopened.script(reopenedPlayer)->assetPath == "Scripts/player.lua",
           "reopened scene preserves Lua attachment");
+    check(reopenedTerrain != InvalidEntity && reopened.terrain(reopenedTerrain) &&
+          reopened.terrain(reopenedTerrain)->samples.size() == 1089 &&
+          reopened.transform(reopenedTerrain)->value.position == glm::vec3(10,0,-5),
+          "reopened scene preserves generated terrain data and transform");
 
     const std::size_t stableEntityCount = reopened.entities().size();
     std::istringstream malformed(validPlan() + "UNDECLARED_EXTRA_RECORD\n");
