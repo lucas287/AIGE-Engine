@@ -1,0 +1,229 @@
+#include "aige/ai/ApprovedPlanDocument.hpp"
+#include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/assets/ObjLoader.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
+#include "aige/scripting/ScriptSystem.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+int failures = 0;
+
+void check(bool condition, const char* message) {
+    if (condition) std::cout << "[PASS] " << message << '\n';
+    else {
+        std::cerr << "[FAIL] " << message << '\n';
+        ++failures;
+    }
+}
+
+bool writeFile(const std::filesystem::path& path, const std::string& contents) {
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return false;
+    std::ofstream output(path, std::ios::binary);
+    if (!output) return false;
+    output << contents;
+    return output.good();
+}
+
+std::string playablePlan() {
+    return
+        "AIGE_APPROVED_PLAN_V1\n"
+        "task-0123456789abcdef0123456789abcdef\n"
+        "14\n"
+        "CREATE_SCENE\tPlayableDemo\n"
+        "CREATE_ENTITY\tFloor\n"
+        "SET_TRANSFORM\tFloor\t0\t-0.5\t0\t\t\t\t1\t1\t1\n"
+        "SET_MESH\tFloor\tModels/floor.obj\n"
+        "SET_PHYSICS\tFloor\t1\t0\t0\t1\t5\t0.5\t5\n"
+        "CREATE_ENTITY\tPlayer\n"
+        "SET_TRANSFORM\tPlayer\t0\t0.5\t0\t\t\t\t1\t1\t1\n"
+        "SET_MESH\tPlayer\tModels/player.obj\n"
+        "SET_PHYSICS\tPlayer\t1\t0\t1\t0\t0.5\t0.5\t0.5\n"
+        "ATTACH_LUA_SCRIPT\tPlayer\tcharacter_controller.lua\n"
+        "CREATE_ENTITY\tMain Camera\n"
+        "SET_CAMERA\tMain Camera\t60\t0.1\t1000\t1\n"
+        "CREATE_ENTITY\tSun\n"
+        "SET_DIRECTIONAL_LIGHT\tSun\t1\t1\t1\t1\n";
+}
+
+} // namespace
+
+int main() {
+    namespace fs = std::filesystem;
+    using namespace aige;
+
+    const fs::path projectRoot = fs::temp_directory_path() / "AIGE_PlayableProjectIntegration";
+    std::error_code filesystemError;
+    fs::remove_all(projectRoot, filesystemError);
+    filesystemError.clear();
+
+    const fs::path assets = projectRoot / "Assets";
+    const fs::path models = assets / "Models";
+    const fs::path scenes = projectRoot / "Scenes";
+    fs::create_directories(models, filesystemError);
+    fs::create_directories(scenes, filesystemError);
+    check(!filesystemError, "create isolated generated-project folders");
+
+    const std::string cubeObj =
+        "v -0.5 -0.5 -0.5\n"
+        "v 0.5 -0.5 -0.5\n"
+        "v 0.5 0.5 -0.5\n"
+        "v -0.5 0.5 -0.5\n"
+        "v -0.5 -0.5 0.5\n"
+        "v 0.5 -0.5 0.5\n"
+        "v 0.5 0.5 0.5\n"
+        "v -0.5 0.5 0.5\n"
+        "f 1 2 3 4\n"
+        "f 5 8 7 6\n"
+        "f 1 5 6 2\n"
+        "f 2 6 7 3\n"
+        "f 3 7 8 4\n"
+        "f 5 1 4 8\n";
+    const std::string floorObj =
+        "v -5 0 -5\n"
+        "v 5 0 -5\n"
+        "v 5 0 5\n"
+        "v -5 0 5\n"
+        "f 1 2 3 4\n";
+    check(writeFile(models / "player.obj", cubeObj) &&
+          writeFile(models / "floor.obj", floorObj),
+          "write generated OBJ model files into the project Assets folder");
+
+    const fs::path controllerSource = fs::path(AIGE_SOURCE_DIR) /
+        "engine" / "scripts" / "character_controller.lua";
+    std::ifstream controllerInput(controllerSource, std::ios::binary);
+    const std::string controller{
+        std::istreambuf_iterator<char>(controllerInput),
+        std::istreambuf_iterator<char>()};
+    check(controllerInput.good() || controllerInput.eof(),
+          "read the production AIGE character controller");
+    check(!controller.empty() &&
+          writeFile(assets / "character_controller.lua", controller),
+          "copy the production Lua controller into the generated project");
+
+    std::string taskId;
+    std::string error;
+    std::vector<ApprovedPlanAction> actions;
+    std::istringstream planInput(playablePlan());
+    check(readApprovedPlanDocument(planInput, taskId, actions, error),
+          "parse a complete AI playable-project plan");
+    check(actions.size() == 14 && taskId == "task-0123456789abcdef0123456789abcdef",
+          "preserve the complete ordered build plan");
+
+    // Mirror the editor's project-bound asset checks before applying the plan.
+    for (const auto& action : actions) {
+        if (action.type != "SET_MESH" && action.type != "ATTACH_LUA_SCRIPT") continue;
+        const fs::path relative(action.scriptPath);
+        const fs::path candidate = (assets / relative).lexically_normal();
+        const auto relativeCheck = candidate.lexically_relative(assets);
+        const bool contained = !relativeCheck.empty() && !relativeCheck.is_absolute() &&
+            std::none_of(relativeCheck.begin(), relativeCheck.end(),
+                [](const fs::path& part) { return part == ".."; });
+        check(contained && fs::is_regular_file(candidate),
+              "resolve each generated mesh and script inside Assets");
+    }
+
+    Scene generatedScene;
+    check(validateApprovedPlanTargets(generatedScene, actions, error),
+          "validate all generated entity references before scene mutation");
+    SceneSnapshot before;
+    EntityId lastCreated = InvalidEntity;
+    check(applyApprovedPlanActions(generatedScene, actions, before, lastCreated, error),
+          "execute the approved AI plan against a new scene");
+    check(generatedScene.entities().size() == 4,
+          "create floor, player, camera, and light entities");
+
+    const fs::path scenePath = scenes / "PlayableDemo.aige";
+    check(generatedScene.saveToFile(scenePath.string()),
+          "save the generated playable scene to disk");
+
+    Scene runtimeScene;
+    check(runtimeScene.loadFromFile(scenePath.string()),
+          "reopen the generated scene from disk");
+    check(runtimeScene.entities().size() == 4,
+          "reopened scene preserves all generated entities");
+
+    EntityId floor = InvalidEntity;
+    EntityId player = InvalidEntity;
+    EntityId camera = InvalidEntity;
+    EntityId sun = InvalidEntity;
+    for (const EntityId id : runtimeScene.entities()) {
+        const auto* name = runtimeScene.name(id);
+        if (!name) continue;
+        if (name->value == "Floor") floor = id;
+        else if (name->value == "Player") player = id;
+        else if (name->value == "Main Camera") camera = id;
+        else if (name->value == "Sun") sun = id;
+    }
+    check(floor != InvalidEntity && player != InvalidEntity &&
+          camera != InvalidEntity && sun != InvalidEntity,
+          "resolve all generated gameplay entities after reload");
+    check(camera != InvalidEntity && runtimeScene.camera(camera) &&
+          runtimeScene.camera(camera)->primary &&
+          sun != InvalidEntity && runtimeScene.directionalLight(sun),
+          "reopened scene retains its primary camera and directional light");
+
+    ObjMeshData playerMesh;
+    ObjMeshData floorMesh;
+    std::string meshError;
+    check(ObjLoader::load(assets / runtimeScene.mesh(player)->assetId, playerMesh, &meshError) &&
+          !playerMesh.positions.empty() && !playerMesh.indices.empty(),
+          "import the generated player OBJ through the production mesh loader");
+    check(ObjLoader::load(assets / runtimeScene.mesh(floor)->assetId, floorMesh, &meshError) &&
+          !floorMesh.positions.empty() && !floorMesh.indices.empty(),
+          "import the generated floor OBJ through the production mesh loader");
+
+    PhysicsWorld physics;
+    const auto addSceneBody = [&](EntityId id) {
+        const PhysicsComponent* component = runtimeScene.physics(id);
+        if (!component) return false;
+        const BoxCollider collider{component->collider.halfExtents};
+        RigidBody body;
+        body.mass = component->body.mass;
+        body.restitution = component->body.restitution;
+        body.velocity = component->body.velocity;
+        body.useGravity = component->body.useGravity;
+        body.isStatic = component->body.isStatic;
+        return physics.addBoxBody(id, collider, body);
+    };
+    check(floor != InvalidEntity && player != InvalidEntity &&
+          addSceneBody(floor) && addSceneBody(player),
+          "build runtime collision bodies from generated scene components");
+
+    ScriptSystem scripts;
+    check(player != InvalidEntity && runtimeScene.script(player) &&
+          scripts.start(runtimeScene, assets.string(), &physics),
+          "start the generated player Lua script with the physics world bound");
+    scripts.setKeyDown("W", true);
+    scripts.update(runtimeScene, 0.1f);
+    const auto* playerTransform = runtimeScene.transform(player);
+    check(playerTransform && std::abs(playerTransform->value.position.z + 0.5f) < 0.002f,
+          "generated player responds to W through its production Lua controller");
+    scripts.setKeyDown("W", false);
+    scripts.update(runtimeScene, 0.016f);
+    scripts.setKeyDown("Space", true);
+    scripts.update(runtimeScene, 0.016f);
+    const RigidBody* playerBody = physics.rigidBody(player);
+    check(playerBody && playerBody->velocity.y > 0.0f,
+          "generated player controller triggers a physics-backed jump");
+    scripts.stop();
+    check(!scripts.isRunning() && scripts.activeScriptCount() == 0,
+          "stop the generated gameplay session cleanly");
+
+    fs::remove_all(projectRoot, filesystemError);
+    if (failures != 0) {
+        std::cerr << failures << " playable-project integration test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All playable-project integration tests passed.\n";
+    return 0;
+}
