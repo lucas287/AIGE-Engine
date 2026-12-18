@@ -33,6 +33,7 @@ MAX_REPAIR_ITERATIONS = 3
 
 class RepairCheckRequest(BaseModel):
     suite: Literal["all", "physics"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
 
 
 class RepairProposalRequest(BaseModel):
