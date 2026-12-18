@@ -37,7 +37,7 @@ void validateProjectLuaScripts() {
     std::error_code error;
     const auto root = std::filesystem::canonical(configured, error);
     if (error || !std::filesystem::is_directory(root, error) || error) {
-        std::cerr << "FAIL: configured project root is unavailable: " << configured << '\\n';
+        std::cerr << "FAIL: configured project root is unavailable: " << configured << '\n';
         ++failures;
         return;
     }
@@ -47,11 +47,11 @@ void validateProjectLuaScripts() {
         const auto status = std::filesystem::symlink_status(candidate, error);
         if (error == std::errc::no_such_file_or_directory) { error.clear(); continue; }
         if (error) {
-            std::cerr << "FAIL: cannot inspect Lua scripts directory: " << candidate << '\\n';
+            std::cerr << "FAIL: cannot inspect Lua scripts directory: " << candidate << '\n';
             ++failures; error.clear(); continue;
         }
         if (std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) {
-            std::cerr << "FAIL: Lua scripts path must be a real directory: " << candidate << '\\n';
+            std::cerr << "FAIL: Lua scripts path must be a real directory: " << candidate << '\n';
             ++failures; continue;
         }
         roots.push_back(candidate);
@@ -59,7 +59,7 @@ void validateProjectLuaScripts() {
 
     aige::LuaRuntime validator;
     if (!validator.initialize()) {
-        std::cerr << "FAIL: cannot initialize Lua syntax validator: " << validator.lastError() << '\\n';
+        std::cerr << "FAIL: cannot initialize Lua syntax validator: " << validator.lastError() << '\n';
         ++failures;
         return;
     }
@@ -69,18 +69,18 @@ void validateProjectLuaScripts() {
     for (const auto& scriptsRoot : roots) {
         std::filesystem::recursive_directory_iterator it(scriptsRoot, error), end;
         if (error) {
-            std::cerr << "FAIL: cannot scan Lua scripts directory: " << scriptsRoot << '\\n';
+            std::cerr << "FAIL: cannot scan Lua scripts directory: " << scriptsRoot << '\n';
             ++failures; error.clear(); continue;
         }
         while (it != end) {
             const auto path = it->path();
             const auto status = it->symlink_status(error);
             if (error) {
-                std::cerr << "FAIL: cannot inspect project file: " << path << '\\n';
+                std::cerr << "FAIL: cannot inspect project file: " << path << '\n';
                 ++failures; error.clear(); it.increment(error); continue;
             }
             if (std::filesystem::is_symlink(status)) {
-                std::cerr << "FAIL: symlink is not allowed in Lua scripts tree: " << path << '\\n';
+                std::cerr << "FAIL: symlink is not allowed in Lua scripts tree: " << path << '\n';
                 ++failures;
                 if (std::filesystem::is_directory(status)) it.disable_recursion_pending();
                 it.increment(error);
@@ -93,26 +93,26 @@ void validateProjectLuaScripts() {
                     [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
                 if (extension == ".lua") {
                     if (++checked > 100) {
-                        std::cerr << "FAIL: project exceeds the 100 Lua script validation limit.\\n";
+                        std::cerr << "FAIL: project exceeds the 100 Lua script validation limit.\n";
                         ++failures; break;
                     }
                     const auto size = std::filesystem::file_size(path, error);
                     if (error || size > 256 * 1024 || totalBytes + size > 8 * 1024 * 1024) {
-                        std::cerr << "FAIL: Lua script exceeds validation size limits: " << path << '\\n';
+                        std::cerr << "FAIL: Lua script exceeds validation size limits: " << path << '\n';
                         ++failures; error.clear();
                     } else {
                         totalBytes += static_cast<std::size_t>(size);
                         std::ifstream input(path, std::ios::binary);
                         if (!input) {
-                            std::cerr << "FAIL: cannot read Lua script: " << path << '\\n';
+                            std::cerr << "FAIL: cannot read Lua script: " << path << '\n';
                             ++failures;
                         } else {
                             const std::string source{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
                             if (!validator.validateSource(source, path.string())) {
-                                std::cerr << "FAIL: Lua syntax error in " << path << ": " << validator.lastError() << '\\n';
+                                std::cerr << "FAIL: Lua syntax error in " << path << ": " << validator.lastError() << '\n';
                                 ++failures;
                             } else {
-                                std::cout << "[PASS] project Lua syntax: " << path << '\\n';
+                                std::cout << "[PASS] project Lua syntax: " << path << '\n';
                             }
                         }
                     }
@@ -120,12 +120,12 @@ void validateProjectLuaScripts() {
             }
             it.increment(error);
             if (error) {
-                std::cerr << "FAIL: error while scanning Lua scripts: " << error.message() << '\\n';
+                std::cerr << "FAIL: error while scanning Lua scripts: " << error.message() << '\n';
                 ++failures; error.clear();
             }
         }
     }
-    if (checked == 0) std::cout << "[PASS] no project Lua scripts found.\\n";
+    if (checked == 0) std::cout << "[PASS] no project Lua scripts found.\n";
 }
 }
 
@@ -185,7 +185,7 @@ int main() {
     const auto validBeforeFailure = partialFailureScene.createEntity("Valid Before Failure");
     const auto missingScriptEntity = partialFailureScene.createEntity("Missing Script");
     writeFile(root / "Assets" / "valid_before_failure.lua",
-        "function OnStart() end\\nfunction OnUpdate(dt) end\\n");
+        "function OnStart() end\nfunction OnUpdate(dt) end\n");
     check(partialFailureScene.setScript(validBeforeFailure,
         aige::ScriptComponent{"valid_before_failure.lua", true}),
         "attach valid script before missing-script startup failure");
@@ -203,7 +203,7 @@ int main() {
     aige::Scene onStartFailureScene;
     const auto onStartFailureEntity = onStartFailureScene.createEntity("OnStart Failure");
     writeFile(root / "Assets" / "on_start_failure.lua",
-        "function OnStart() error('intentional startup failure') end\\n");
+        "function OnStart() error('intentional startup failure') end\n");
     check(onStartFailureScene.setScript(onStartFailureEntity,
         aige::ScriptComponent{"on_start_failure.lua", true}),
         "attach script with a failing OnStart callback");
