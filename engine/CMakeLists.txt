@@ -44,6 +44,7 @@ add_executable(aige_runtime
     src/assets/ImageLoader.cpp
     src/scene/Scene.cpp
     src/physics/PhysicsWorld.cpp
+    src/terrain/Heightfield.cpp
     src/renderer/Renderer.cpp
     src/renderer/MeshPicking.cpp
     src/scripting/LuaRuntime.cpp
@@ -157,6 +158,12 @@ if(BUILD_TESTING)
         "${GLM_INCLUDE_DIR}"
     )
 
+    add_executable(aige_heightfield_tests
+        tests/HeightfieldTests.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_heightfield_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+
     add_executable(aige_physics_tests
         tests/PhysicsWorldTests.cpp
         src/physics/PhysicsWorld.cpp
@@ -262,6 +269,7 @@ if(BUILD_TESTING)
     )
 
     if(MSVC)
+        target_compile_options(aige_heightfield_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_physics_tests PRIVATE /W4 /permissive-)
@@ -279,6 +287,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_pipeline_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_document_tests PRIVATE /W4 /permissive-)
     else()
+        target_compile_options(aige_heightfield_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_physics_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -297,6 +306,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_document_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
+    add_test(NAME aige_heightfield_tests COMMAND aige_heightfield_tests)
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
     add_test(NAME aige_physics_tests COMMAND aige_physics_tests)
