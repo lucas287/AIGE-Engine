@@ -1,0 +1,48 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+#include <glm/glm.hpp>
+
+namespace aige {
+
+struct ApprovedPlanAction {
+    std::string type;
+    std::string target;
+    std::string name;
+    std::string scriptPath;
+    std::filesystem::path stagedScriptFile;
+    std::filesystem::path scriptBackupFile;
+    glm::vec3 position{};
+    glm::vec3 rotation{};
+    glm::vec3 scale{1.0f};
+    bool hasPosition{false};
+    bool hasRotation{false};
+    bool hasScale{false};
+    glm::vec3 baseColor{0.8f};
+    float roughness{0.5f};
+    float metallic{0.0f};
+    float fovDegrees{60.0f};
+    float nearPlane{0.1f};
+    float farPlane{1000.0f};
+    bool primaryCamera{false};
+    glm::vec3 lightColor{1.0f};
+    float lightIntensity{1.0f};
+    glm::vec3 physicsHalfExtents{0.5f};
+    float physicsMass{1.0f};
+    float physicsRestitution{0.0f};
+    bool physicsUseGravity{true};
+    bool physicsIsStatic{false};
+};
+
+// Parses and validates action syntax and value ranges. Filesystem existence,
+// staged-script integrity, and Lua source validation remain editor responsibilities.
+bool parseApprovedPlanAction(
+    const std::vector<std::string>& fields,
+    bool allowCreateScene,
+    ApprovedPlanAction& action,
+    std::string& error
+);
+
+} // namespace aige
