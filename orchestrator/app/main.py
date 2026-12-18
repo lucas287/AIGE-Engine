@@ -423,7 +423,7 @@ def projects():
 
 @app.get("/api/projects/{project}/context")
 def project_context(project: str):
-    root = project_path(project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     files = []
@@ -1238,6 +1238,15 @@ def structured_test_output(result: dict) -> str:
 
 
 @app.post("/api/tests/run")
+def _test_environment(request: TestRunRequest) -> dict[str, str]:
+    env = os.environ.copy()
+    # Never inherit a project path from a previous shell/session.
+    env.pop("AIGE_PROJECT_ROOT", None)
+    if request.project_root:
+        env["AIGE_PROJECT_ROOT"] = str(resolve_project_root(request.project_root))
+    return env
+
+
 def run_allowlisted_tests(request: TestRunRequest):
     """Run only the repository's preconfigured CTest suite; never accepts shell commands."""
     build_dir = TEST_BUILD_DIR.resolve()
@@ -1270,6 +1279,7 @@ def run_allowlisted_tests(request: TestRunRequest):
             timeout=TEST_TIMEOUT_SECONDS,
             check=False,
             shell=False,
+            env=_test_environment(request),
         )
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout or ""
@@ -1491,7 +1501,7 @@ def run_and_diagnose_tests(request: TestRunRequest):
 
 @app.post("/api/tasks", status_code=202)
 def create_task(request: TaskRequest):
-    root = project_path(request.project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(request.project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     task_id = f"task-{uuid4().hex}"
@@ -1499,6 +1509,7 @@ def create_task(request: TaskRequest):
     task = {
         "task_id": task_id,
         "project": request.project,
+        "project_root": str(root),
         "instruction": request.instruction.strip(),
         "status": "queued",
         "created_at": now,
@@ -1516,7 +1527,7 @@ def create_task(request: TaskRequest):
 def get_task(task_id: str):
     task = read_task(task_id)
     if task.get("status") == "approved":
-        root = project_path(task["project"])
+        root = task_project_root(task)
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -1722,7 +1733,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="Generated Lua script must contain non-empty text")
         if action.type == "update_lua_script":
             try:
-                validate_lua_script_update(project_path(task["project"]), action, item)
+                validate_lua_script_update(task_project_root(task), action, item)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
@@ -1742,7 +1753,7 @@ def propose_plan(task_id: str, request: PlanRequest):
 @app.post("/api/tasks/{task_id}/generate-plan")
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
-    root = project_path(task["project"])
+    root = task_project_root(task)
     inspected = inspect_project_files(root)
     add_structured_scene_summaries(inspected["files"])
     context = []
