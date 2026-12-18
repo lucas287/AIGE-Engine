@@ -51,7 +51,9 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [ ] Animation and full character controller
 - [x] Deterministic heightfield terrain generation, scene persistence, rendering and character collision (initial implementation)
 - [x] Editor controls to generate, regenerate and remove terrain with bounded dimensions, seed and noise settings
-- [ ] AI terrain-generation action and terrain-aware construction planning
+- [x] AI terrain-generation action with bounded approval and execution
+- [x] Explicit terrain-aware object placement using sampled height and configurable clearance
+- [ ] Terrain-aware construction validation for slopes, footprints and overlapping structures
 - [ ] Terrain collision caching, navigation and world streaming
 
 ## AI development workflow

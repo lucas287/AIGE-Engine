@@ -32,6 +32,11 @@ int main() {
     check(parse({"SET_TRANSFORM","Player","1","2","3","","","","1","1","1"},a,error) &&
           a.hasPosition && a.hasScale && !a.hasRotation && a.position.y==2.0f,
           "parse partial transforms and preserve omitted components");
+    check(parse({"SET_TRANSFORM","OakTree","4","0.2","-3","","","","1","1","1","WorldTerrain"},a,error) &&
+          a.terrainTarget=="WorldTerrain" && a.position.y==0.2f,
+          "parse explicit terrain-aware placement with vertical clearance");
+    check(!parse({"SET_TRANSFORM","OakTree","","","","","","","1","1","1","WorldTerrain"},a,error),
+          "reject terrain snapping without an explicit position");
     check(!parse({"SET_TRANSFORM","Player","","","","","","","","",""},a,error),
           "reject an empty transform");
     check(!parse({"SET_TRANSFORM","Player","1","2","3","","","","0","1","1"},a,error),

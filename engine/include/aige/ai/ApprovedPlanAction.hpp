@@ -21,6 +21,7 @@ struct ApprovedPlanAction {
     bool hasPosition{false};
     bool hasRotation{false};
     bool hasScale{false};
+    std::string terrainTarget;
     glm::vec3 baseColor{0.8f};
     float roughness{0.5f};
     float metallic{0.0f};

@@ -51,6 +51,7 @@ class PlannedAction(BaseModel):
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
+    terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     rotation: list[float] | None = None
     scale: list[float] | None = None
     base_color: list[float] | None = None
@@ -2136,9 +2137,19 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 vectors.extend([str(v) for v in vector] if vector is not None else ["", "", ""])
             if action.get("scale") is not None and any(v <= 0 for v in action["scale"]):
                 raise HTTPException(status_code=422, detail="Scale values must be positive")
+            terrain_target = action.get("terrain_entity_id")
+            if terrain_target is not None and (
+                    not isinstance(terrain_target, str) or not terrain_target or len(terrain_target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in terrain_target)):
+                raise HTTPException(status_code=422, detail="Terrain entity target must be a valid entity name")
+            if terrain_target is not None and action.get("position") is None:
+                raise HTTPException(status_code=422, detail="Terrain-aware placement requires a position")
             if all(value == "" for value in vectors):
                 raise HTTPException(status_code=422, detail="Transform must change at least one vector")
-            editor_actions.append(("SET_TRANSFORM", target, *vectors))
+            if terrain_target:
+                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target))
+            else:
+                editor_actions.append(("SET_TRANSFORM", target, *vectors))
         elif action_type in {"attach_lua_script", "create_lua_script", "update_lua_script"}:
             target = action.get("entity_id", "")
             script_path = action.get("script_path", "")
