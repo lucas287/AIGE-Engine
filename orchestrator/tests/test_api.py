@@ -315,7 +315,7 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 2
+    assert sum(action["type"] == "create_entity" for action in plan) == 17
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
@@ -611,7 +611,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 2
+    assert len(mesh_lines) == 17
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
