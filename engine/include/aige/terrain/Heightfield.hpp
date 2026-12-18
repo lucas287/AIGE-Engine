@@ -6,6 +6,13 @@
 
 namespace aige {
 
+struct HeightfieldFootprint {
+    float minHeight{0.0f};
+    float maxHeight{0.0f};
+    float maxSlopeDegrees{0.0f};
+    std::size_t sampleCount{0};
+};
+
 struct HeightfieldMesh {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
@@ -39,6 +46,10 @@ public:
 
     // Returns false outside the finite terrain rectangle or for invalid input.
     bool sampleHeight(float worldX, float worldZ, float& height) const;
+    // Analyze a world-space X/Z footprint in terrain-local coordinates.
+    // Returns false when any part lies outside the finite heightfield.
+    bool analyzeFootprint(float centerX, float centerZ, float halfWidth,
+                          float halfDepth, HeightfieldFootprint& output) const;
     bool buildMesh(HeightfieldMesh& output) const;
 
 private:
