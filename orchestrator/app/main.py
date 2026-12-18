@@ -227,6 +227,78 @@ def find_composite_overlap_warnings(colliders: list[dict]) -> list[dict]:
     return warnings
 
 
+def find_player_spawn_overlap_warnings(actions: list[dict]) -> list[dict]:
+    """Warn when a gravity-driven player starts materially inside a static collider.
+
+    This is a conservative axis-aligned check. It ignores rotation and is advisory:
+    intentional spawn volumes or unusual collider layouts still need human review.
+    """
+    names = {
+        action.get("name")
+        for action in actions
+        if action.get("type") == "create_entity" and isinstance(action.get("name"), str)
+    }
+    players = {
+        name for name in names
+        if any(token in name.casefold() for token in ("player", "character", "jogador"))
+    }
+    if not players:
+        return []
+
+    positions = {}
+    physics = {}
+    for action in actions:
+        entity_id = action.get("entity_id")
+        if not isinstance(entity_id, str):
+            continue
+        if action.get("type") == "set_transform" and isinstance(action.get("position"), list):
+            positions[entity_id] = action["position"]
+        elif action.get("type") == "set_physics":
+            physics[entity_id] = action
+
+    static_colliders = [
+        (entity_id, positions.get(entity_id, [0.0, 0.0, 0.0]), body.get("half_extents"))
+        for entity_id, body in physics.items()
+        if body.get("is_static") is True
+        and isinstance(body.get("half_extents"), list)
+        and len(body["half_extents"]) == 3
+    ]
+    warnings = []
+    for player in sorted(players):
+        body = physics.get(player)
+        half_extents = body.get("half_extents") if isinstance(body, dict) else None
+        position = positions.get(player, [0.0, 0.0, 0.0])
+        if (not isinstance(body, dict) or body.get("is_static") is not False
+                or not isinstance(half_extents, list) or len(half_extents) != 3):
+            continue
+        for collider_id, collider_position, collider_extents in static_colliders:
+            if collider_id == player:
+                continue
+            if (not isinstance(position, list) or len(position) != 3
+                    or not isinstance(collider_position, list) or len(collider_position) != 3):
+                continue
+            overlap = [
+                min(position[axis] + half_extents[axis],
+                    collider_position[axis] + collider_extents[axis])
+                - max(position[axis] - half_extents[axis],
+                      collider_position[axis] - collider_extents[axis])
+                for axis in range(3)
+            ]
+            if all(depth > 0.05 for depth in overlap):
+                warnings.append({
+                    "code": "player_spawn_inside_static_collider",
+                    "entities": [player, collider_id],
+                    "overlap_depth": [round(value, 4) for value in overlap],
+                    "message": (
+                        f"Player '{player}' starts inside static collider '{collider_id}'; "
+                        "move the spawn point or the obstacle before testing gameplay."
+                    ),
+                    "approximation": "Axis-aligned collider bounds; rotation and intentional spawn volumes are not evaluated.",
+                })
+    return warnings
+
+
+
 def build_construction_report(actions: list[dict], spatial_warnings: list[dict]) -> dict:
     """Summarize deterministic plan checks without pretending to judge visual quality."""
     action_counts = {}
@@ -249,6 +321,9 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
         {"code": "collider_minimum_inflation",
          "status": "warning" if "composite_collider_minimum_inflation" in warning_codes else "passed",
          "message": "One or more colliders exceed thin visual parts due to the engine minimum." if "composite_collider_minimum_inflation" in warning_codes else "No minimum collider inflation warning was detected."},
+        {"code": "player_spawn_clearance",
+         "status": "warning" if "player_spawn_inside_static_collider" in warning_codes else "passed",
+         "message": "The player spawn intersects a static collider; review the spawn position." if "player_spawn_inside_static_collider" in warning_codes else "No player spawn overlap with static colliders was detected."},
     ]
     # A newly created scene that explicitly includes a player should be a usable
     # starting point, not merely a collection of entities. These are structural
@@ -1746,7 +1821,12 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         validated.append(item)
     task["plan"] = validated
-    task["spatial_warnings"] = find_composite_overlap_warnings(composite_colliders) + collider_size_warnings + primitive_collider_warnings
+    task["spatial_warnings"] = (
+        find_composite_overlap_warnings(composite_colliders)
+        + collider_size_warnings
+        + primitive_collider_warnings
+        + find_player_spawn_overlap_warnings(normalized_actions)
+    )
     task["construction_report"] = build_construction_report(validated, task["spatial_warnings"])
     task["provider"] = request.provider
     task["status"] = "planned"
