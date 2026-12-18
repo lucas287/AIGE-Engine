@@ -46,7 +46,7 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -71,6 +71,13 @@ class PlannedAction(BaseModel):
     restitution: float | None = None
     use_gravity: bool | None = None
     is_static: bool | None = None
+    terrain_width: int | None = Field(default=None, ge=2, le=1025)
+    terrain_depth: int | None = Field(default=None, ge=2, le=1025)
+    terrain_cell_size: float | None = None
+    terrain_seed: int | None = Field(default=None, ge=0, le=4294967295)
+    terrain_amplitude: float | None = None
+    terrain_frequency: float | None = None
+    terrain_octaves: int | None = Field(default=None, ge=1, le=8)
     model_config = {"extra": "forbid"}
 
 def validate_lua_script_update(root: Path, action: PlannedAction, item: dict) -> None:
@@ -2002,6 +2009,28 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             if any(item.get("type") == "update_lua_script" for item in task["plan"]):
                 raise HTTPException(status_code=422, detail="Scene creation cannot be combined with Lua script replacement")
             editor_actions.append(("CREATE_SCENE", scene_name))
+        elif action_type == "create_terrain":
+            name = action.get("name", "")
+            width, depth = action.get("terrain_width"), action.get("terrain_depth")
+            cell, seed = action.get("terrain_cell_size"), action.get("terrain_seed")
+            amplitude, frequency = action.get("terrain_amplitude"), action.get("terrain_frequency")
+            octaves, position = action.get("terrain_octaves"), action.get("position") or [0.0, 0.0, 0.0]
+            if (not isinstance(name, str) or not name or len(name) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+                raise HTTPException(status_code=422, detail="Terrain name contains unsupported characters")
+            if (not isinstance(width, int) or isinstance(width, bool) or not 2 <= width <= 1025 or
+                    not isinstance(depth, int) or isinstance(depth, bool) or not 2 <= depth <= 1025 or width * depth > 1048576 or
+                    not isinstance(cell, (int, float)) or isinstance(cell, bool) or not math.isfinite(cell) or not 0.1 <= cell <= 100.0 or
+                    not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed <= 4294967040 or
+                    not isinstance(amplitude, (int, float)) or isinstance(amplitude, bool) or not math.isfinite(amplitude) or not 0 <= amplitude <= 1000.0 or
+                    not isinstance(frequency, (int, float)) or isinstance(frequency, bool) or not math.isfinite(frequency) or not 0.001 <= frequency <= 10.0 or
+                    not isinstance(octaves, int) or isinstance(octaves, bool) or not 1 <= octaves <= 8 or
+                    not isinstance(position, list) or len(position) != 3 or
+                    any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 100000 for v in position)):
+                raise HTTPException(status_code=422, detail="Terrain parameters are outside supported ranges")
+            editor_actions.append(("CREATE_TERRAIN", name, str(width), str(depth), str(cell),
+                                   str(seed), str(amplitude), str(frequency), str(octaves),
+                                   *(str(v) for v in position)))
         elif action_type == "create_entity":
             name = action.get("name", "")
             if (not isinstance(name, str) or not name or len(name) > 80 or
