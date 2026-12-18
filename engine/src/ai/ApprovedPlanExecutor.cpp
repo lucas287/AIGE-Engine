@@ -4,17 +4,11 @@
 #include <unordered_map>
 
 namespace aige {
-
-bool applyApprovedPlanActions(Scene& scene,
-                              const std::vector<ApprovedPlanAction>& actions,
-                              SceneSnapshot& before,
-                              EntityId& lastCreated,
-                              std::string& error) {
-    before = scene.createSnapshot();
-    lastCreated = InvalidEntity;
-    error.clear();
-
-    std::unordered_map<std::string, EntityId> targets;
+namespace {
+bool buildTargetMap(const Scene& scene,
+                    const std::vector<ApprovedPlanAction>& actions,
+                    std::unordered_map<std::string, EntityId>& targets,
+                    std::string& error) {
     std::vector<std::string> plannedNames;
     for (const EntityId id : scene.entities()) {
         if (const NameComponent* entityName = scene.name(id)) {
@@ -42,6 +36,29 @@ bool applyApprovedPlanActions(Scene& scene,
             }
         }
     }
+    return true;
+}
+}
+
+bool validateApprovedPlanTargets(const Scene& scene,
+                                 const std::vector<ApprovedPlanAction>& actions,
+                                 std::string& error) {
+    std::unordered_map<std::string, EntityId> targets;
+    error.clear();
+    return buildTargetMap(scene, actions, targets, error);
+}
+
+bool applyApprovedPlanActions(Scene& scene,
+                              const std::vector<ApprovedPlanAction>& actions,
+                              SceneSnapshot& before,
+                              EntityId& lastCreated,
+                              std::string& error) {
+    before = scene.createSnapshot();
+    lastCreated = InvalidEntity;
+    error.clear();
+
+    std::unordered_map<std::string, EntityId> targets;
+    if (!buildTargetMap(scene, actions, targets, error)) return false;
 
     const auto fail = [&](const std::string& message) {
         scene.restoreSnapshot(before);
