@@ -165,6 +165,90 @@ bool Heightfield::sampleHeight(float worldX, float worldZ, float& height) const 
     return finite(height);
 }
 
+bool Heightfield::analyzeFootprint(float centerX, float centerZ,
+                                      float halfWidth, float halfDepth,
+                                      HeightfieldFootprint& output) const {
+    if (!valid() || !finite(centerX) || !finite(centerZ) ||
+        !finite(halfWidth) || !finite(halfDepth) ||
+        halfWidth <= 0.0f || halfDepth <= 0.0f) return false;
+
+    const float minX = centerX - halfWidth;
+    const float maxX = centerX + halfWidth;
+    const float minZ = centerZ - halfDepth;
+    const float maxZ = centerZ + halfDepth;
+    float cornerHeight = 0.0f;
+    if (!sampleHeight(minX, minZ, cornerHeight) ||
+        !sampleHeight(maxX, minZ, cornerHeight) ||
+        !sampleHeight(minX, maxZ, cornerHeight) ||
+        !sampleHeight(maxX, maxZ, cornerHeight)) return false;
+
+    HeightfieldFootprint result;
+    result.minHeight = std::numeric_limits<float>::infinity();
+    result.maxHeight = -std::numeric_limits<float>::infinity();
+    const auto include = [&](float x, float z) {
+        float height = 0.0f;
+        if (!sampleHeight(x, z, height)) return false;
+        result.minHeight = std::min(result.minHeight, height);
+        result.maxHeight = std::max(result.maxHeight, height);
+        ++result.sampleCount;
+        return true;
+    };
+
+    // Include footprint corners, center and every terrain grid vertex inside it.
+    if (!include(minX, minZ) || !include(maxX, minZ) ||
+        !include(minX, maxZ) || !include(maxX, maxZ) ||
+        !include(centerX, centerZ)) return false;
+    for (std::uint32_t z = 0; z < depth_; ++z) {
+        const float sampleZ = origin_.y + static_cast<float>(z) * cellSize_;
+        if (sampleZ < minZ || sampleZ > maxZ) continue;
+        for (std::uint32_t x = 0; x < width_; ++x) {
+            const float sampleX = origin_.x + static_cast<float>(x) * cellSize_;
+            if (sampleX < minX || sampleX > maxX) continue;
+            if (!include(sampleX, sampleZ)) return false;
+        }
+    }
+
+    // Compute the steepest triangle gradient for every cell intersecting the footprint.
+    const std::uint32_t firstX = static_cast<std::uint32_t>(std::max(0.0f,
+        std::floor((minX - origin_.x) / cellSize_)));
+    const std::uint32_t firstZ = static_cast<std::uint32_t>(std::max(0.0f,
+        std::floor((minZ - origin_.y) / cellSize_)));
+    const std::uint32_t lastX = std::min(width_ - 2, static_cast<std::uint32_t>(
+        std::max(0.0f, std::floor((maxX - origin_.x) / cellSize_))));
+    const std::uint32_t lastZ = std::min(depth_ - 2, static_cast<std::uint32_t>(
+        std::max(0.0f, std::floor((maxZ - origin_.y) / cellSize_))));
+    const float inverseCell = 1.0f / cellSize_;
+    const auto at = [this](std::uint32_t x, std::uint32_t z) {
+        return samples_[static_cast<std::size_t>(z) * width_ + x];
+    };
+    for (std::uint32_t z = firstZ; z <= lastZ; ++z) {
+        const float cellMinZ = origin_.y + static_cast<float>(z) * cellSize_;
+        const float cellMaxZ = cellMinZ + cellSize_;
+        if (cellMaxZ < minZ || cellMinZ > maxZ) continue;
+        for (std::uint32_t x = firstX; x <= lastX; ++x) {
+            const float cellMinX = origin_.x + static_cast<float>(x) * cellSize_;
+            const float cellMaxX = cellMinX + cellSize_;
+            if (cellMaxX < minX || cellMinX > maxX) continue;
+            const float h00 = at(x, z), h10 = at(x + 1, z);
+            const float h01 = at(x, z + 1), h11 = at(x + 1, z + 1);
+            const float dx1 = (h10 - h00) * inverseCell;
+            const float dz1 = (h11 - h10) * inverseCell;
+            const float dx2 = (h11 - h01) * inverseCell;
+            const float dz2 = (h01 - h00) * inverseCell;
+            const float slope1 = std::atan(std::sqrt(dx1 * dx1 + dz1 * dz1)) *
+                                 57.29577951308232f;
+            const float slope2 = std::atan(std::sqrt(dx2 * dx2 + dz2 * dz2)) *
+                                 57.29577951308232f;
+            result.maxSlopeDegrees = std::max(result.maxSlopeDegrees,
+                                               std::max(slope1, slope2));
+        }
+    }
+    if (result.sampleCount == 0 || !finite(result.minHeight) ||
+        !finite(result.maxHeight) || !finite(result.maxSlopeDegrees)) return false;
+    output = result;
+    return true;
+}
+
 bool Heightfield::buildMesh(HeightfieldMesh& output) const {
     if (!valid()) return false;
     const std::uint64_t vertexCount = static_cast<std::uint64_t>(width_) * depth_;

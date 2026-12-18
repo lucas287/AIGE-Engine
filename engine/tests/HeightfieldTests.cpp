@@ -65,6 +65,22 @@ int main() {
     check(slope.sampleHeight(0.25f, 0.75f, height) && near(height, 3.5f),
           "interpolate on the second triangle of the cell");
 
+    aige::HeightfieldFootprint footprint;
+    check(flat.analyzeFootprint(0.5f, 0.5f, 0.4f, 0.4f, footprint) &&
+          near(footprint.minHeight, 3.0f) && near(footprint.maxHeight, 3.0f) &&
+          near(footprint.maxSlopeDegrees, 0.0f) && footprint.sampleCount >= 5,
+          "analyze a flat structure footprint with zero slope");
+    check(slope.analyzeFootprint(0.5f, 0.5f, 0.4f, 0.4f, footprint) &&
+          footprint.maxSlopeDegrees > 0.0f && footprint.maxHeight > footprint.minHeight,
+          "measure height variation and steepest triangle slope across a footprint");
+    check(!slope.analyzeFootprint(0.5f, 0.5f, 0.6f, 0.4f, footprint),
+          "reject a construction footprint extending beyond terrain bounds");
+    const auto previousFootprint = footprint;
+    check(!slope.analyzeFootprint(0.5f, 0.5f, 0.0f, 0.4f, footprint) &&
+          footprint.minHeight == previousFootprint.minHeight &&
+          footprint.maxHeight == previousFootprint.maxHeight,
+          "reject invalid footprint dimensions without changing output");
+
     aige::HeightfieldMesh mesh;
     check(slope.buildMesh(mesh), "build indexed terrain mesh");
     check(mesh.positions.size() == 4 && mesh.normals.size() == 4 &&
