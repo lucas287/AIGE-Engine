@@ -3042,6 +3042,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         redoHistory_.clear();
         sceneDirty_ = false;
         selectedEntity_ = lastCreated;
+        focusAllRequest_ = true;
     } else {
         if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
         sceneDirty_ = true;
