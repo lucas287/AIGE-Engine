@@ -49,6 +49,7 @@ add_executable(aige_runtime
     src/scripting/LuaRuntime.cpp
     src/scripting/ScriptSystem.cpp
     src/editor/Editor.cpp
+    src/ai/ApprovedPlanProtocol.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
