@@ -1,6 +1,8 @@
 #pragma once
 #include "aige/math/Transform.hpp"
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace aige {
 struct NameComponent { std::string value{"Entity"}; };
@@ -43,5 +45,12 @@ struct CameraComponent {
 struct DirectionalLightComponent {
     glm::vec3 color{1.0f};
     float intensity{1.0f};
+};
+struct TerrainComponent {
+    std::uint32_t width{0};
+    std::uint32_t depth{0};
+    float cellSize{1.0f};
+    glm::vec2 origin{0.0f};
+    std::vector<float> samples;
 };
 }
