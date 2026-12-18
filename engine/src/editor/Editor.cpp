@@ -1,5 +1,6 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
+#include "aige/ai/ApprovedPlanProtocol.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -2827,29 +2828,11 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     };
 
     std::istringstream input(contents);
-    std::string header;
     std::string taskId;
-    std::string countLine;
-    if (!std::getline(input, header) || header != "AIGE_APPROVED_PLAN_V1" ||
-        !std::getline(input, taskId) || taskId.size() != 37 ||
-        taskId.rfind("task-", 0) != 0 ||
-        !std::all_of(taskId.begin() + 5, taskId.end(), [](unsigned char ch) {
-            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
-        }) || !std::getline(input, countLine)) {
-        rejectPlan("cabecalho ou identificador incorreto.");
-        return;
-    }
-
     std::size_t actionCount = 0;
-    try {
-        std::size_t parsed = 0;
-        actionCount = std::stoul(countLine, &parsed);
-        if (parsed != countLine.size() || actionCount == 0 || actionCount > 100) {
-            rejectPlan("quantidade de acoes invalida.");
-            return;
-        }
-    } catch (...) {
-        rejectPlan("quantidade de acoes invalida.");
+    std::string headerError;
+    if (!readApprovedPlanHeader(input, taskId, actionCount, headerError)) {
+        rejectPlan(headerError);
         return;
     }
 
