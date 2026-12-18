@@ -3088,3 +3088,108 @@ def test_approval_rolls_back_generated_obj_and_lua_when_handoff_publish_fails(tm
     assert not (ai_directory / "approved.plan").exists()
     assert not (ai_directory / f"{task_id}.tmp").exists()
     assert main.read_task(task_id)["status"] == "planned"
+
+
+def test_openai_generate_plan_runs_through_real_provider_adapter(tmp_path, monkeypatch):
+    from app import providers
+
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    (project / "README.md").write_text("Existing prototype project", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "test-planner-model")
+
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "actions": [
+                                {"type": "create_scene", "name": "Floresta_Inicial"},
+                                {"type": "create_entity", "name": "Player"},
+                            ]
+                        })
+                    }
+                }]
+            }
+
+    def fake_post(url, headers, json, timeout):
+        captured.update(url=url, headers=headers, payload=json, timeout=timeout)
+        return FakeResponse()
+
+    monkeypatch.setattr(providers.httpx, "post", fake_post)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Crie uma pequena clareira de sobrevivencia",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "openai"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "openai"
+    assert body["status"] == "planned"
+    assert body["plan"][0]["type"] == "create_scene"
+    assert body["plan"][0]["name"] == "Floresta_Inicial"
+    assert any(
+        action["type"] == "create_entity" and action["name"] == "Player"
+        for action in body["plan"]
+    )
+    assert captured["url"] == "https://api.openai.com/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer test-key"
+    assert captured["payload"]["model"] == "test-planner-model"
+    assert "Crie uma pequena clareira de sobrevivencia" in captured["payload"]["messages"][1]["content"]
+    assert "Existing prototype project" in captured["payload"]["messages"][1]["content"]
+    assert captured["timeout"] == 45.0
+
+
+def test_openai_generate_plan_rejects_provider_actions_outside_schema(tmp_path, monkeypatch):
+    from app import providers
+
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "actions": [{"type": "execute_shell", "name": "unsafe"}]
+                        })
+                    }
+                }]
+            }
+
+    monkeypatch.setattr(providers.httpx, "post", lambda *args, **kwargs: FakeResponse())
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Crie um jogo",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "openai"},
+    )
+
+    assert response.status_code == 502
+    assert "Provider returned an invalid plan" in response.json()["detail"]
