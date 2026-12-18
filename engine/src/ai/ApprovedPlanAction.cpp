@@ -78,7 +78,7 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         action.hasPosition = true;
         return true;
     }
-    if (fields[0] == "SET_TRANSFORM" && (fields.size() == 11 || fields.size() == 12) &&
+    if (fields[0] == "SET_TRANSFORM" && (fields.size() == 11 || fields.size() == 12 || fields.size() == 16) &&
         isValidApprovedPlanLabel(fields[1])) {
         action.type = fields[0]; action.target = fields[1];
         float* values[] = {&action.position.x, &action.position.y, &action.position.z,
@@ -98,6 +98,19 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
             if (!isValidApprovedPlanLabel(fields[11]) || !action.hasPosition)
                 return bad("alvo de terreno invalido ou sem posicao.");
             action.terrainTarget = fields[11];
+        }
+        if (fields.size() == 16) {
+            if (action.terrainTarget.empty() ||
+                !parseApprovedPlanFloat(fields[12], action.terrainFootprintHalfWidth) ||
+                !parseApprovedPlanFloat(fields[13], action.terrainFootprintHalfDepth) ||
+                !parseApprovedPlanFloat(fields[14], action.terrainMaxSlopeDegrees) ||
+                !parseApprovedPlanFloat(fields[15], action.terrainMaxHeightVariation) ||
+                action.terrainFootprintHalfWidth <= 0.0f || action.terrainFootprintHalfWidth > 1000.0f ||
+                action.terrainFootprintHalfDepth <= 0.0f || action.terrainFootprintHalfDepth > 1000.0f ||
+                action.terrainMaxSlopeDegrees < 0.0f || action.terrainMaxSlopeDegrees > 89.0f ||
+                action.terrainMaxHeightVariation < 0.0f || action.terrainMaxHeightVariation > 1000.0f)
+                return bad("restricoes de area de construcao invalidas.");
+            action.hasTerrainFootprint = true;
         }
         if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0))
             return bad("escala precisa ser positiva.");
