@@ -51,6 +51,7 @@ add_executable(aige_runtime
     src/editor/Editor.cpp
     src/ai/ApprovedPlanProtocol.cpp
     src/ai/ApprovedPlanFields.cpp
+    src/ai/ApprovedPlanAction.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
@@ -104,6 +105,13 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
     )
     target_include_directories(aige_approved_plan_protocol_tests PRIVATE include)
+
+    add_executable(aige_approved_plan_action_tests
+        tests/ApprovedPlanActionTests.cpp
+        src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanFields.cpp
+    )
+    target_include_directories(aige_approved_plan_action_tests PRIVATE include "${GLM_INCLUDE_DIR}")
 
     add_executable(aige_approved_plan_fields_tests
         tests/ApprovedPlanFieldsTests.cpp
@@ -214,6 +222,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_lua_runtime_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_script_system_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_approved_plan_action_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -226,6 +235,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_lua_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_script_system_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_approved_plan_action_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
@@ -240,4 +250,5 @@ if(BUILD_TESTING)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
+    add_test(NAME aige_approved_plan_action_tests COMMAND aige_approved_plan_action_tests)
 endif()
