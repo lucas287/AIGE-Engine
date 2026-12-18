@@ -320,25 +320,30 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
     assert sum(action["type"] == "create_lua_script" for action in plan) == 2
-    composites = {action["name"]: action for action in plan
-                  if action["type"] == "create_composite"}
-    assert set(composites) == {"Campfire", "OakTree", "RockCluster"}
-    assert len(composites["Campfire"]["parts"]) == 9
-    assert len(composites["OakTree"]["parts"]) == 3
-    assert len(composites["RockCluster"]["parts"]) == 3
-    expanded_action_count = (
-        sum(4 * len(action["parts"]) +
-            sum(part["collision"] for part in action["parts"])
-            for action in composites.values())
-        + sum(action["type"] != "create_composite" for action in plan)
-    )
-    assert expanded_action_count <= 100
-    assert all(
-        len(part["position"]) == len(part["rotation"]) == len(part["scale"]) == 3
-        and len(part["base_color"]) == 3
-        for composite in composites.values()
-        for part in composite["parts"]
-    )
+    # The API normalizes composite blueprints into ordinary editor actions
+    # before returning a plan; verify the resulting independently editable parts.
+    assert not any(action["type"] == "create_composite" for action in plan)
+    assert len(plan) <= 100
+    expected_parts = {
+        "Campfire": 9,
+        "OakTree": 3,
+        "RockCluster": 3,
+    }
+    for composite_name, part_count in expected_parts.items():
+        parts = {name for name in created_names if name.startswith(composite_name + "_")}
+        assert len(parts) == part_count
+        assert all(
+            any(action["type"] == "create_primitive"
+                and action["entity_id"] == name
+                for action in plan)
+            for name in parts
+        )
+        assert all(
+            any(action["type"] == "set_material"
+                and action["entity_id"] == name
+                for action in plan)
+            for name in parts
+        )
     assert any(action["type"] == "set_physics" and action.get("is_static") is True for action in plan)
     assert any(action["type"] == "set_physics" and action.get("use_gravity") is True for action in plan)
     assert any(action["type"] == "set_camera" and action.get("primary") is True for action in plan)
