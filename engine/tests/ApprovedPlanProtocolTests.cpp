@@ -75,6 +75,35 @@ int main() {
               "reject non-numeric action counts");
     }
 
+    {
+        std::istringstream input("AIGE_APPROVED_PLAN_V1\ntask-0123456789abcdef0123456789abcdef\n100\n");
+        std::string taskId, error;
+        std::size_t count = 0;
+        check(aige::readApprovedPlanHeader(input, taskId, count, error) && count == 100,
+              "accept the maximum allowed 100 actions");
+    }
+    {
+        std::istringstream input("AIGE_APPROVED_PLAN_V1\ntask-0123456789abcdef0123456789abcdef\n+1\n");
+        std::string taskId, error;
+        std::size_t count = 0;
+        check(!aige::readApprovedPlanHeader(input, taskId, count, error),
+              "reject a signed action count");
+    }
+    {
+        std::istringstream input("AIGE_APPROVED_PLAN_V1\ntask-0123456789abcdef0123456789abcdef\n 1\n");
+        std::string taskId, error;
+        std::size_t count = 0;
+        check(!aige::readApprovedPlanHeader(input, taskId, count, error),
+              "reject whitespace in the action count");
+    }
+    {
+        std::istringstream input("AIGE_APPROVED_PLAN_V1\ntask-0123456789abcdef0123456789abcdef\n999999999999999999999999999999999999\n");
+        std::string taskId, error;
+        std::size_t count = 0;
+        check(!aige::readApprovedPlanHeader(input, taskId, count, error),
+              "reject an overflowing action count");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " approved-plan protocol test(s) failed.\n";
         return 1;
