@@ -1,6 +1,7 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
 #include "aige/ai/ApprovedPlanProtocol.hpp"
+#include "aige/ai/ApprovedPlanFields.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -2864,49 +2865,24 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         bool physicsUseGravity{true};
         bool physicsIsStatic{false};
     };
-    const auto splitTabs = [](const std::string& value) {
-        std::vector<std::string> fields;
-        std::istringstream stream(value);
-        std::string field;
-        while (std::getline(stream, field, '\t')) fields.push_back(field);
-        if (!value.empty() && value.back() == '\t') fields.emplace_back();
-        return fields;
-    };
-    const auto validLabel = [](const std::string& value) {
-        return !value.empty() && value.size() <= 80 &&
-            std::none_of(value.begin(), value.end(), [](unsigned char ch) {
-                return ch < 32 || ch == 127;
-            });
-    };
-    const auto parseFloat = [](const std::string& value, float& output) {
-        try {
-            std::size_t used = 0;
-            const float parsed = std::stof(value, &used);
-            if (used != value.size() || !std::isfinite(parsed) || std::abs(parsed) > 100000.0f)
-                return false;
-            output = parsed;
-            return true;
-        } catch (...) { return false; }
-    };
-
     std::vector<ApprovedAction> actions;
     actions.reserve(actionCount);
     std::string line;
     while (std::getline(input, line)) {
-        const auto fields = splitTabs(line);
+        const auto fields = splitApprovedPlanFields(line);
         if (fields.empty()) { rejectPlan("acao vazia."); return; }
         ApprovedAction action;
-        if (fields[0] == "CREATE_SCENE" && fields.size() == 2 && validLabel(fields[1]) &&
+        if (fields[0] == "CREATE_SCENE" && fields.size() == 2 && isValidApprovedPlanLabel(fields[1]) &&
             actions.empty() && std::all_of(fields[1].begin(), fields[1].end(), [](unsigned char ch) {
                 return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                        (ch >= '0' && ch <= '9') || ch == ' ' || ch == '-' || ch == '_';
             })) {
             action.type = fields[0];
             action.name = fields[1];
-        } else if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && validLabel(fields[1])) {
+        } else if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.name = fields[1];
-        } else if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 && validLabel(fields[1])) {
+        } else if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 && isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
             float* vectors[] = {&action.position.x, &action.position.y, &action.position.z,
@@ -2914,7 +2890,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                                 &action.scale.x, &action.scale.y, &action.scale.z};
             for (std::size_t i = 0; i < 9; ++i) {
                 if (fields[i + 2].empty()) continue;
-                if (!parseFloat(fields[i + 2], *vectors[i])) {
+                if (!parseApprovedPlanFloat(fields[i + 2], *vectors[i])) {
                     rejectPlan("valor de transformacao invalido."); return;
                 }
                 if (i < 3) action.hasPosition = true;
@@ -2928,7 +2904,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 rejectPlan("escala precisa ser positiva."); return;
             }
         } else if (fields[0] == "SET_MESH" && fields.size() == 3 &&
-                   validLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
+                   isValidApprovedPlanLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
             action.type = fields[0];
             action.target = fields[1];
             action.scriptPath = fields[2];
@@ -2952,14 +2928,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 std::any_of(relativeCheck.begin(), relativeCheck.end(), [](const auto& part) { return part == ".."; })) {
                 rejectPlan("modelo OBJ fora de Assets."); return;
             }
-        } else if (fields[0] == "SET_MATERIAL" && fields.size() == 7 && validLabel(fields[1])) {
+        } else if (fields[0] == "SET_MATERIAL" && fields.size() == 7 && isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
-            if (!parseFloat(fields[2], action.baseColor.r) ||
-                !parseFloat(fields[3], action.baseColor.g) ||
-                !parseFloat(fields[4], action.baseColor.b) ||
-                !parseFloat(fields[5], action.roughness) ||
-                !parseFloat(fields[6], action.metallic) ||
+            if (!parseApprovedPlanFloat(fields[2], action.baseColor.r) ||
+                !parseApprovedPlanFloat(fields[3], action.baseColor.g) ||
+                !parseApprovedPlanFloat(fields[4], action.baseColor.b) ||
+                !parseApprovedPlanFloat(fields[5], action.roughness) ||
+                !parseApprovedPlanFloat(fields[6], action.metallic) ||
                 action.baseColor.r < 0 || action.baseColor.r > 1 ||
                 action.baseColor.g < 0 || action.baseColor.g > 1 ||
                 action.baseColor.b < 0 || action.baseColor.b > 1 ||
@@ -2968,14 +2944,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 rejectPlan("valores de material invalidos."); return;
             }
         } else if (fields[0] == "SET_PHYSICS" && fields.size() == 9 &&
-                   validLabel(fields[1])) {
+                   isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
-            if (!parseFloat(fields[2], action.physicsMass) ||
-                !parseFloat(fields[3], action.physicsRestitution) ||
-                !parseFloat(fields[6], action.physicsHalfExtents.x) ||
-                !parseFloat(fields[7], action.physicsHalfExtents.y) ||
-                !parseFloat(fields[8], action.physicsHalfExtents.z) ||
+            if (!parseApprovedPlanFloat(fields[2], action.physicsMass) ||
+                !parseApprovedPlanFloat(fields[3], action.physicsRestitution) ||
+                !parseApprovedPlanFloat(fields[6], action.physicsHalfExtents.x) ||
+                !parseApprovedPlanFloat(fields[7], action.physicsHalfExtents.y) ||
+                !parseApprovedPlanFloat(fields[8], action.physicsHalfExtents.z) ||
                 (fields[4] != "0" && fields[4] != "1") ||
                 (fields[5] != "0" && fields[5] != "1") ||
                 action.physicsMass < 0.05f || action.physicsMass > 10000.0f ||
@@ -2988,12 +2964,12 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             action.physicsUseGravity = fields[4] == "1";
             action.physicsIsStatic = fields[5] == "1";
         } else if (fields[0] == "SET_CAMERA" && fields.size() == 6 &&
-                   validLabel(fields[1])) {
+                   isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
-            if (!parseFloat(fields[2], action.fovDegrees) ||
-                !parseFloat(fields[3], action.nearPlane) ||
-                !parseFloat(fields[4], action.farPlane) ||
+            if (!parseApprovedPlanFloat(fields[2], action.fovDegrees) ||
+                !parseApprovedPlanFloat(fields[3], action.nearPlane) ||
+                !parseApprovedPlanFloat(fields[4], action.farPlane) ||
                 (fields[5] != "0" && fields[5] != "1") ||
                 action.fovDegrees < 1.0f || action.fovDegrees > 179.0f ||
                 action.nearPlane < 0.001f || action.nearPlane > 99999.0f ||
@@ -3002,13 +2978,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             }
             action.primaryCamera = fields[5] == "1";
         } else if (fields[0] == "SET_DIRECTIONAL_LIGHT" && fields.size() == 6 &&
-                   validLabel(fields[1])) {
+                   isValidApprovedPlanLabel(fields[1])) {
             action.type = fields[0];
             action.target = fields[1];
-            if (!parseFloat(fields[2], action.lightColor.r) ||
-                !parseFloat(fields[3], action.lightColor.g) ||
-                !parseFloat(fields[4], action.lightColor.b) ||
-                !parseFloat(fields[5], action.lightIntensity) ||
+            if (!parseApprovedPlanFloat(fields[2], action.lightColor.r) ||
+                !parseApprovedPlanFloat(fields[3], action.lightColor.g) ||
+                !parseApprovedPlanFloat(fields[4], action.lightColor.b) ||
+                !parseApprovedPlanFloat(fields[5], action.lightIntensity) ||
                 action.lightColor.r < 0.0f || action.lightColor.r > 1.0f ||
                 action.lightColor.g < 0.0f || action.lightColor.g > 1.0f ||
                 action.lightColor.b < 0.0f || action.lightColor.b > 1.0f ||
@@ -3016,7 +2992,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 rejectPlan("configuracao de luz direcional invalida."); return;
             }
         } else if ((fields[0] == "ATTACH_LUA_SCRIPT" || fields[0] == "UPDATE_LUA_SCRIPT") &&
-                   fields.size() == 3 && validLabel(fields[1]) &&
+                   fields.size() == 3 && isValidApprovedPlanLabel(fields[1]) &&
                    !fields[2].empty() && fields[2].size() <= 240) {
             const bool isUpdate = fields[0] == "UPDATE_LUA_SCRIPT";
             action.type = fields[0];
