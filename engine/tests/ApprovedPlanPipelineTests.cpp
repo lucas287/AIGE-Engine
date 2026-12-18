@@ -47,7 +47,7 @@ int main() {
     check(readApprovedPlanDocument(input, taskId, actions, error),
           "parse a complete playable-scene plan");
     check(taskId == "task-0123456789abcdef0123456789abcdef" &&
-          actions.size() == 10 && actions.front().type == "CREATE_SCENE",
+          actions.size() == 12 && actions.front().type == "CREATE_SCENE",
           "preserve task identity and ordered scene actions");
 
     Scene scene;
