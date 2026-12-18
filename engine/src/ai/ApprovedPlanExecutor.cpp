@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -18,7 +19,7 @@ bool buildTargetMap(const Scene& scene,
     }
     for (const auto& action : actions) {
         if (action.type == "CREATE_SCENE") continue;
-        if (action.type == "CREATE_ENTITY") {
+        if (action.type == "CREATE_ENTITY" || action.type == "CREATE_TERRAIN") {
             if (targets.contains(action.name)) {
                 error = "nome de objeto duplicado ou ambiguo.";
                 return false;
@@ -74,6 +75,28 @@ bool applyApprovedPlanActions(Scene& scene,
             if (lastCreated == InvalidEntity)
                 return fail("nao foi possivel criar todos os objetos.");
             targets[action.name] = lastCreated;
+            if (action.type == "CREATE_TERRAIN") {
+                TransformComponent* transform = scene.transform(lastCreated);
+                if (!transform) return fail("transformacao do terreno nao aplicada.");
+                transform->value.position = action.position;
+                const glm::vec2 origin(
+                    -0.5f * static_cast<float>(action.terrainWidth - 1) * action.terrainCellSize,
+                    -0.5f * static_cast<float>(action.terrainDepth - 1) * action.terrainCellSize);
+                Heightfield heightfield;
+                if (!Heightfield::generate(action.terrainWidth, action.terrainDepth,
+                        action.terrainCellSize, origin, action.terrainSeed,
+                        action.terrainAmplitude, action.terrainFrequency,
+                        action.terrainOctaves, heightfield))
+                    return fail("nao foi possivel gerar o terreno.");
+                TerrainComponent terrain;
+                terrain.width = heightfield.width();
+                terrain.depth = heightfield.depth();
+                terrain.cellSize = heightfield.cellSize();
+                terrain.origin = heightfield.origin();
+                terrain.samples = heightfield.samples();
+                if (!scene.setTerrain(lastCreated, terrain))
+                    return fail("terreno procedural nao aplicado.");
+            }
         } else if (action.type == "SET_TRANSFORM") {
             TransformComponent* transform = scene.transform(targets[action.target]);
             if (!transform) return fail("transformacao nao aplicada.");
