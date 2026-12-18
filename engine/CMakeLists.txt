@@ -50,6 +50,7 @@ add_executable(aige_runtime
     src/scripting/ScriptSystem.cpp
     src/editor/Editor.cpp
     src/ai/ApprovedPlanProtocol.cpp
+    src/ai/ApprovedPlanFields.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
@@ -100,8 +101,15 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_protocol_tests
         tests/ApprovedPlanProtocolTests.cpp
         src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
     )
     target_include_directories(aige_approved_plan_protocol_tests PRIVATE include)
+
+    add_executable(aige_approved_plan_fields_tests
+        tests/ApprovedPlanFieldsTests.cpp
+        src/ai/ApprovedPlanFields.cpp
+    )
+    target_include_directories(aige_approved_plan_fields_tests PRIVATE include)
 
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
@@ -205,6 +213,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_image_loader_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_lua_runtime_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_script_system_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -216,6 +225,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_image_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_lua_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_script_system_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
@@ -229,4 +239,5 @@ if(BUILD_TESTING)
     add_test(NAME aige_lua_runtime_tests COMMAND aige_lua_runtime_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
+    add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
 endif()
