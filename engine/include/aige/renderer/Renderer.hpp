@@ -58,6 +58,7 @@ private:
         int indexCount{0};
         glm::vec3 boundsMin{0.0f};
         glm::vec3 boundsMax{0.0f};
+        std::filesystem::file_time_type lastWriteTime{};
     };
 
     bool loadMesh(const std::string& assetPath, GpuMesh& output);
@@ -69,7 +70,7 @@ private:
     std::string projectDirectory_;
     std::unordered_map<std::string, GpuMesh> meshCache_;
     std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
-    std::unordered_set<std::string> failedMeshLoads_;
+    std::unordered_map<std::string, std::filesystem::file_time_type> failedMeshLoads_;
     std::unordered_map<std::string, GpuTexture> textureCache_;
     std::unordered_map<std::string, std::filesystem::file_time_type> failedTextureLoads_;
 
