@@ -26,6 +26,7 @@ public:
     void stopPlayMode(Scene& scene);
     void processInputEvent(const SDL_Event& event);
     bool consumeFocusRequest() { const bool requested = focusRequest_; focusRequest_ = false; return requested; }
+    bool consumeFocusAllRequest() { const bool requested = focusAllRequest_; focusAllRequest_ = false; return requested; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
     void recordUndo(Scene& scene) { pushUndo(scene); }
     void markSceneDirty() { sceneDirty_ = true; }
@@ -68,6 +69,7 @@ private:
     EntityId selectedEntityBeforePlay_{InvalidEntity};
     std::optional<SceneSnapshot> playModeSnapshot_;
     bool focusRequest_{false};
+    bool focusAllRequest_{false};
     SDL_Window* nativeWindow_{nullptr};
     EntityId selectedEntity_{InvalidEntity};
     char hierarchyFilter_[128]{};
