@@ -6,6 +6,7 @@
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/assets/ImageLoader.hpp"
 #include "aige/renderer/MeshPicking.hpp"
+#include "aige/terrain/Heightfield.hpp"
 #include "imgui.h"
 
 #include <glad/glad.h>
@@ -382,8 +383,32 @@ void Renderer::focusScene(const Scene& scene) {
 
     for (const EntityId id : scene.entities()) {
         const TransformComponent* transform = scene.transform(id);
+        if (!transform) continue;
+        if (const TerrainComponent* terrain = scene.terrain(id)) {
+            const auto minMax = std::minmax_element(terrain->samples.begin(), terrain->samples.end());
+            if (terrain->width >= 2 && terrain->depth >= 2 &&
+                terrain->samples.size() == static_cast<std::size_t>(terrain->width) * terrain->depth &&
+                minMax.first != terrain->samples.end()) {
+                const glm::vec3 localMin(terrain->origin.x, *minMax.first, terrain->origin.y);
+                const glm::vec3 localMax(
+                    terrain->origin.x + static_cast<float>(terrain->width - 1) * terrain->cellSize,
+                    *minMax.second,
+                    terrain->origin.y + static_cast<float>(terrain->depth - 1) * terrain->cellSize);
+                const glm::mat4 model = transform->value.matrix();
+                for (int corner = 0; corner < 8; ++corner) {
+                    const glm::vec3 local(
+                        (corner & 1) ? localMax.x : localMin.x,
+                        (corner & 2) ? localMax.y : localMin.y,
+                        (corner & 4) ? localMax.z : localMin.z);
+                    const glm::vec3 world = glm::vec3(model * glm::vec4(local, 1.0f));
+                    boundsMin = glm::min(boundsMin, world);
+                    boundsMax = glm::max(boundsMax, world);
+                    foundRenderable = true;
+                }
+            }
+        }
         const MeshComponent* mesh = scene.mesh(id);
-        if (!transform || !mesh || mesh->assetId.empty()) continue;
+        if (!mesh || mesh->assetId.empty()) continue;
 
         GpuMesh importedMesh;
         if (!loadMesh(mesh->assetId, importedMesh)) continue;
@@ -811,6 +836,13 @@ void Renderer::setAssetDirectory(const std::string& directory) {
     meshCache_.clear();
     cpuMeshCache_.clear();
     failedMeshLoads_.clear();
+    for (auto& [id, terrain] : terrainMeshCache_) {
+        (void)id;
+        if (terrain.mesh.vao) glDeleteVertexArrays(1, &terrain.mesh.vao);
+        if (terrain.mesh.vbo) glDeleteBuffers(1, &terrain.mesh.vbo);
+        if (terrain.mesh.ebo) glDeleteBuffers(1, &terrain.mesh.ebo);
+    }
+    terrainMeshCache_.clear();
     for (auto& [key, texture] : textureCache_) {
         (void)key;
         if (texture.id) glDeleteTextures(1, &texture.id);
@@ -818,6 +850,95 @@ void Renderer::setAssetDirectory(const std::string& directory) {
     textureCache_.clear();
     failedTextureLoads_.clear();
     assetDirectory_ = directory;
+}
+
+bool Renderer::loadTerrain(EntityId id, const TerrainComponent& terrain, GpuMesh& output) {
+    const auto cached = terrainMeshCache_.find(id);
+    if (cached != terrainMeshCache_.end()) {
+        const TerrainGpuMesh& source = cached->second;
+        if (source.width == terrain.width && source.depth == terrain.depth &&
+            source.cellSize == terrain.cellSize && source.origin == terrain.origin &&
+            source.samples == terrain.samples) {
+            output = source.mesh;
+            return true;
+        }
+        if (cached->second.mesh.vao) glDeleteVertexArrays(1, &cached->second.mesh.vao);
+        if (cached->second.mesh.vbo) glDeleteBuffers(1, &cached->second.mesh.vbo);
+        if (cached->second.mesh.ebo) glDeleteBuffers(1, &cached->second.mesh.ebo);
+        terrainMeshCache_.erase(cached);
+    }
+
+    Heightfield heightfield;
+    if (!Heightfield::fromSamples(terrain.width, terrain.depth, terrain.cellSize,
+                                  terrain.origin, terrain.samples, heightfield)) {
+        log(LogLevel::Warning, "Skipping invalid terrain component.");
+        return false;
+    }
+    HeightfieldMesh sourceMesh;
+    if (!heightfield.buildMesh(sourceMesh) || sourceMesh.indices.empty() ||
+        sourceMesh.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+        log(LogLevel::Warning, "Could not build terrain render mesh.");
+        return false;
+    }
+
+    std::vector<float> vertices;
+    vertices.reserve(sourceMesh.positions.size() * 11);
+    GpuMesh gpu;
+    gpu.indexCount = static_cast<int>(sourceMesh.indices.size());
+    gpu.boundsMin = glm::vec3(std::numeric_limits<float>::max());
+    gpu.boundsMax = glm::vec3(std::numeric_limits<float>::lowest());
+    for (std::size_t i = 0; i < sourceMesh.positions.size(); ++i) {
+        const glm::vec3& position = sourceMesh.positions[i];
+        const glm::vec3& normal = sourceMesh.normals[i];
+        gpu.boundsMin = glm::min(gpu.boundsMin, position);
+        gpu.boundsMax = glm::max(gpu.boundsMax, position);
+        const float u = static_cast<float>(i % terrain.width) /
+                        static_cast<float>(terrain.width - 1);
+        const float v = static_cast<float>(i / terrain.width) /
+                        static_cast<float>(terrain.depth - 1);
+        vertices.insert(vertices.end(), {
+            position.x, position.y, position.z,
+            0.42f, 0.58f, 0.30f,
+            normal.x, normal.y, normal.z,
+            u, v
+        });
+    }
+
+    glGenVertexArrays(1, &gpu.vao);
+    glGenBuffers(1, &gpu.vbo);
+    glGenBuffers(1, &gpu.ebo);
+    glBindVertexArray(gpu.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, gpu.vbo);
+    glBufferData(GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+        vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gpu.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(sourceMesh.indices.size() * sizeof(std::uint32_t)),
+        sourceMesh.indices.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
+                          reinterpret_cast<void*>(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, 11 * sizeof(float),
+                          reinterpret_cast<void*>(9 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+    glBindVertexArray(0);
+
+    TerrainGpuMesh cachedTerrain;
+    cachedTerrain.mesh = gpu;
+    cachedTerrain.width = terrain.width;
+    cachedTerrain.depth = terrain.depth;
+    cachedTerrain.cellSize = terrain.cellSize;
+    cachedTerrain.origin = terrain.origin;
+    cachedTerrain.samples = terrain.samples;
+    terrainMeshCache_.emplace(id, std::move(cachedTerrain));
+    output = gpu;
+    return true;
 }
 
 bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
@@ -1235,6 +1356,33 @@ void Renderer::beginFrame(const Scene& scene, bool runtimeView) {
             continue;
         }
 
+        if (const TerrainComponent* terrain = scene.terrain(id)) {
+            GpuMesh terrainMesh;
+            if (loadTerrain(id, *terrain, terrainMesh)) {
+                const glm::mat4 modelMatrix = transform->value.matrix();
+                const glm::mat4 terrainMvp = projection * view * modelMatrix;
+                const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(modelMatrix)));
+                const MaterialComponent* terrainMaterial = scene.material(id);
+                const glm::vec3 color = terrainMaterial
+                    ? terrainMaterial->baseColor : glm::vec3(0.42f, 0.58f, 0.30f);
+                glUniformMatrix4fv(mvpLocation_, 1, GL_FALSE, glm::value_ptr(terrainMvp));
+                glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(modelMatrix));
+                glUniformMatrix3fv(normalMatrixLocation_, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+                glUniform3fv(materialColorLocation, 1, glm::value_ptr(color));
+                glUniform1f(roughnessLocation, terrainMaterial ? terrainMaterial->roughness : 0.9f);
+                glUniform1f(metallicLocation, terrainMaterial ? terrainMaterial->metallic : 0.0f);
+                glUniform1i(glGetUniformLocation(shaderProgram_, "uHasTexture"), 0);
+                glUniform1i(useLightingLocation_, 1);
+                glBindVertexArray(terrainMesh.vao);
+                glDrawElements(GL_TRIANGLES, terrainMesh.indexCount, GL_UNSIGNED_INT, nullptr);
+                glBindVertexArray(vao_);
+                glUniform1i(useLightingLocation_, 0);
+                glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
+                glUniform1f(roughnessLocation, 0.5f);
+                glUniform1f(metallicLocation, 0.0f);
+            }
+        }
+
         const MeshComponent* mesh = scene.mesh(id);
         GpuMesh importedMesh;
         if (mesh && loadMesh(mesh->assetId, importedMesh)) {
@@ -1265,7 +1413,7 @@ void Renderer::beginFrame(const Scene& scene, bool runtimeView) {
             glUniform3f(materialColorLocation, 1.0f, 1.0f, 1.0f);
             glUniform1f(roughnessLocation, 0.5f);
             glUniform1f(metallicLocation, 0.0f);
-        } else {
+        } else if (!scene.terrain(id)) {
             glUniform1i(useLightingLocation_, 0);
             glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
         }
@@ -1312,6 +1460,13 @@ void Renderer::shutdown() {
     meshCache_.clear();
     cpuMeshCache_.clear();
     failedMeshLoads_.clear();
+    for (auto& [id, terrain] : terrainMeshCache_) {
+        (void)id;
+        if (terrain.mesh.vao) glDeleteVertexArrays(1, &terrain.mesh.vao);
+        if (terrain.mesh.vbo) glDeleteBuffers(1, &terrain.mesh.vbo);
+        if (terrain.mesh.ebo) glDeleteBuffers(1, &terrain.mesh.ebo);
+    }
+    terrainMeshCache_.clear();
     for (auto& [key, texture] : textureCache_) {
         (void)key;
         if (texture.id) glDeleteTextures(1, &texture.id);
