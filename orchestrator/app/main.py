@@ -1240,7 +1240,6 @@ def structured_test_output(result: dict) -> str:
             + json.dumps(summary, ensure_ascii=False))[-20000:]
 
 
-@app.post("/api/tests/run")
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
     env = os.environ.copy()
     # Never inherit a project path from a previous shell/session.
@@ -1323,6 +1322,12 @@ def run_allowlisted_tests(request: TestRunRequest):
         "duration_seconds": result["duration_seconds"],
     })
     return result
+
+
+@app.post("/api/tests/run")
+def run_tests(request: TestRunRequest):
+    """Run an allowlisted CTest suite for the active project."""
+    return run_allowlisted_tests(request)
 
 
 def run_engine_build_and_tests(request: TestRunRequest) -> dict:
