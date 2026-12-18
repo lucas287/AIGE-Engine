@@ -537,10 +537,8 @@ def test_construction_footprint_constraints_require_valid_values(tmp_path, monke
          "terrain_max_slope_degrees": 90.0,
          "terrain_max_height_variation": 0.5},
     ]})
-    assert planned.status_code == 200, planned.text
-    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    assert approved.status_code == 422
-    assert "constraints are invalid" in approved.json()["detail"]
+    assert planned.status_code == 422
+    assert "less_than_equal" in planned.text
 
 def test_terrain_aware_placement_requires_position(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
