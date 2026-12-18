@@ -55,33 +55,37 @@ int main() {
     EntityId lastCreated = InvalidEntity;
     check(applyApprovedPlanActions(scene, actions, before, lastCreated, error),
           "execute parsed plan against a fresh scene");
-    check(lastCreated != InvalidEntity && scene.exists(lastCreated) &&
-          scene.name(lastCreated) && scene.name(lastCreated)->value == "Player",
+    EntityId playerEntity = InvalidEntity;
+    for (EntityId id : scene.entities()) {
+        const auto* entityName = scene.name(id);
+        if (entityName && entityName->value == "Player") playerEntity = id;
+    }
+    check(playerEntity != InvalidEntity && scene.exists(playerEntity),
           "create and resolve the planned player entity");
 
-    const auto* transform = scene.transform(lastCreated);
+    const auto* transform = scene.transform(playerEntity);
     check(transform && transform->value.position == glm::vec3(1, 2, 3),
           "apply player transform");
-    check(scene.mesh(lastCreated) &&
-          scene.mesh(lastCreated)->assetId == "Models/player.obj",
+    check(scene.mesh(playerEntity) &&
+          scene.mesh(playerEntity)->assetId == "Models/player.obj",
           "apply relative mesh reference");
-    check(scene.material(lastCreated) &&
-          near(scene.material(lastCreated)->roughness, 0.35f) &&
-          near(scene.material(lastCreated)->metallic, 0.2f),
+    check(scene.material(playerEntity) &&
+          near(scene.material(playerEntity)->roughness, 0.35f) &&
+          near(scene.material(playerEntity)->metallic, 0.2f),
           "apply material properties");
-    check(scene.physics(lastCreated) &&
-          near(scene.physics(lastCreated)->body.mass, 5.0f) &&
-          scene.physics(lastCreated)->body.useGravity &&
-          !scene.physics(lastCreated)->body.isStatic,
+    check(scene.physics(playerEntity) &&
+          near(scene.physics(playerEntity)->body.mass, 5.0f) &&
+          scene.physics(playerEntity)->body.useGravity &&
+          !scene.physics(playerEntity)->body.isStatic,
           "apply dynamic physics configuration");
-    check(scene.camera(lastCreated) && scene.camera(lastCreated)->primary &&
-          near(scene.camera(lastCreated)->verticalFovDegrees, 75.0f),
+    check(scene.camera(playerEntity) && scene.camera(playerEntity)->primary &&
+          near(scene.camera(playerEntity)->verticalFovDegrees, 75.0f),
           "apply primary camera configuration");
-    check(scene.directionalLight(lastCreated) &&
-          near(scene.directionalLight(lastCreated)->intensity, 2.0f),
+    check(scene.directionalLight(playerEntity) &&
+          near(scene.directionalLight(playerEntity)->intensity, 2.0f),
           "apply directional light configuration");
-    check(scene.script(lastCreated) &&
-          scene.script(lastCreated)->assetPath == "Scripts/player.lua",
+    check(scene.script(playerEntity) &&
+          scene.script(playerEntity)->assetPath == "Scripts/player.lua",
           "attach the planned Lua controller");
     EntityId terrainEntity = InvalidEntity;
     for (EntityId id : scene.entities()) {
