@@ -784,19 +784,52 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
         (std::filesystem::path(assetDirectory_) / assetPath).lexically_normal();
     const std::string cacheKey = fullPath.string();
 
+    std::error_code timestampError;
+    const auto lastWriteTime = std::filesystem::last_write_time(fullPath, timestampError);
+    if (timestampError) {
+        const auto cached = meshCache_.find(cacheKey);
+        if (cached != meshCache_.end()) {
+            if (cached->second.vao) glDeleteVertexArrays(1, &cached->second.vao);
+            if (cached->second.vbo) glDeleteBuffers(1, &cached->second.vbo);
+            if (cached->second.ebo) glDeleteBuffers(1, &cached->second.ebo);
+            meshCache_.erase(cached);
+            cpuMeshCache_.erase(cacheKey);
+        }
+        const auto failed = failedMeshLoads_.find(cacheKey);
+        if (failed == failedMeshLoads_.end() ||
+            failed->second != std::filesystem::file_time_type::min()) {
+            failedMeshLoads_[cacheKey] = std::filesystem::file_time_type::min();
+            log(LogLevel::Warning, "Mesh asset is unavailable: " + cacheKey);
+        }
+        return false;
+    }
+
     const auto cached = meshCache_.find(cacheKey);
     if (cached != meshCache_.end()) {
-        output = cached->second;
-        return true;
+        if (cached->second.lastWriteTime == lastWriteTime) {
+            output = cached->second;
+            return true;
+        }
+        // The source OBJ changed. Release the old GPU/CPU copies before reimporting it.
+        if (cached->second.vao) glDeleteVertexArrays(1, &cached->second.vao);
+        if (cached->second.vbo) glDeleteBuffers(1, &cached->second.vbo);
+        if (cached->second.ebo) glDeleteBuffers(1, &cached->second.ebo);
+        meshCache_.erase(cached);
+        cpuMeshCache_.erase(cacheKey);
     }
-    if (failedMeshLoads_.contains(cacheKey)) return false;
+
+    const auto failed = failedMeshLoads_.find(cacheKey);
+    if (failed != failedMeshLoads_.end()) {
+        if (failed->second == lastWriteTime) return false;
+        failedMeshLoads_.erase(failed);
+    }
 
     ObjMeshData data;
     std::string error;
     if (!ObjLoader::load(fullPath, data, &error) || data.positions.empty() ||
         data.indices.empty() ||
         data.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
-        failedMeshLoads_.insert(cacheKey);
+        failedMeshLoads_[cacheKey] = lastWriteTime;
         log(LogLevel::Warning, "Could not load OBJ mesh: " + cacheKey +
                                (error.empty() ? std::string{} : " (" + error + ")"));
         return false;
@@ -843,6 +876,7 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
 
     GpuMesh gpu;
     gpu.indexCount = static_cast<int>(data.indices.size());
+    gpu.lastWriteTime = lastWriteTime;
     gpu.boundsMin = glm::vec3(
         std::numeric_limits<float>::max(),
         std::numeric_limits<float>::max(),
@@ -893,6 +927,7 @@ bool Renderer::loadMesh(const std::string& assetPath, GpuMesh& output) {
     cpuMeshCache_.emplace(cacheKey, std::move(cpu));
 
     meshCache_.emplace(cacheKey, gpu);
+    failedMeshLoads_.erase(cacheKey);
     output = gpu;
     return true;
 }
