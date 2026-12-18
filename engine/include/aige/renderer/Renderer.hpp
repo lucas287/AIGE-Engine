@@ -62,7 +62,17 @@ private:
         std::filesystem::file_time_type lastWriteTime{};
     };
 
+    struct TerrainGpuMesh {
+        GpuMesh mesh;
+        std::uint32_t width{0};
+        std::uint32_t depth{0};
+        float cellSize{0.0f};
+        glm::vec2 origin{0.0f};
+        std::vector<float> samples;
+    };
+
     bool loadMesh(const std::string& assetPath, GpuMesh& output);
+    bool loadTerrain(EntityId id, const struct TerrainComponent& terrain, GpuMesh& output);
     bool loadTexture(const std::string& assetPath, unsigned int& output);
     void loadCameraSettings();
     void saveCameraSettings() const;
@@ -70,6 +80,7 @@ private:
     std::string assetDirectory_;
     std::string projectDirectory_;
     std::unordered_map<std::string, GpuMesh> meshCache_;
+    std::unordered_map<EntityId, TerrainGpuMesh> terrainMeshCache_;
     std::unordered_map<std::string, CpuMesh> cpuMeshCache_;
     std::unordered_map<std::string, std::filesystem::file_time_type> failedMeshLoads_;
     std::unordered_map<std::string, GpuTexture> textureCache_;
