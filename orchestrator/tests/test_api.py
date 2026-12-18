@@ -583,9 +583,24 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert approved.status_code == 200, approved.text
     assert script.exists()
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
-    assert "CREATE_SCENE\t" in bridge
-    assert "CREATE_ENTITY\tPlayer" in bridge
-    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in bridge
+    lines = bridge.splitlines()
+    assert lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert lines[1] == task_id
+    assert int(lines[2]) == len(lines) - 3
+    assert "CREATE_SCENE\tPrototipo_Jogavel" in lines
+    assert "CREATE_ENTITY\tPlayer" in lines
+    assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
+    mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
+    assert len(mesh_lines) == 2
+    for line in mesh_lines:
+        _, _entity, asset_path = line.split("\t")
+        mesh = project / "Assets" / asset_path
+        assert mesh.is_file()
+        mesh_text = mesh.read_text(encoding="utf-8")
+        assert "\nv " in "\n" + mesh_text
+        assert "\nf " in "\n" + mesh_text
+    assert (project / "Assets" / "Scripts" / "third_person_camera.lua").is_file()
     task = client.get(f"/api/tasks/{task_id}").json()
     assert task["status"] == "approved"
 
