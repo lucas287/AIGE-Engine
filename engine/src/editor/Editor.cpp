@@ -2959,10 +2959,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     }
     Scene& activeScene = *workingScene;
 
+    std::string applyError;
+    if (!validateApprovedPlanTargets(activeScene, actions, applyError)) {
+        rejectPlan(applyError);
+        return;
+    }
     SceneSnapshot before;
     if (!createsScene) pushUndo(activeScene);
     EntityId lastCreated = InvalidEntity;
-    std::string applyError;
     if (!applyApprovedPlanActions(activeScene, actions, before, lastCreated, applyError)) {
         rejectPlan(applyError);
         return;
