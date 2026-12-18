@@ -1147,6 +1147,7 @@ def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
     }
 
 
+@app.post("/api/projects/current/check")
 @app.post("/api/projects/{project}/check")
 def check_project_and_engine(project: str, request: ProjectCheckRequest):
     """Combine read-only project diagnosis with the fixed, allowlisted CTest suite."""
