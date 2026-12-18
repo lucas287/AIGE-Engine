@@ -120,9 +120,8 @@ int main() {
         placementScene.setPhysics(structure, structurePhysics);
 
         const EntityId obstacle = placementScene.createEntity("Obstacle");
-        TransformComponent obstacleTransform;
-        obstacleTransform.value.position = glm::vec3(obstacleX, obstacleY, 0.0f);
-        placementScene.setTransform(obstacle, obstacleTransform);
+        placementScene.transform(obstacle)->value.position =
+            glm::vec3(obstacleX, obstacleY, 0.0f);
         PhysicsComponent obstaclePhysics;
         obstaclePhysics.body.isStatic = obstacleStatic;
         obstaclePhysics.body.useGravity = false;
