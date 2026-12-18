@@ -50,6 +50,7 @@ add_executable(aige_runtime
     src/scripting/ScriptSystem.cpp
     src/editor/Editor.cpp
     src/ai/ApprovedPlanProtocol.cpp
+    src/ai/ApprovedPlanFields.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
@@ -100,6 +101,7 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_protocol_tests
         tests/ApprovedPlanProtocolTests.cpp
         src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
     )
     target_include_directories(aige_approved_plan_protocol_tests PRIVATE include)
 
