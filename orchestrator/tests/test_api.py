@@ -315,11 +315,35 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 2
+    assert sum(action["type"] == "create_entity" for action in plan) == 17
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
     assert sum(action["type"] == "create_lua_script" for action in plan) == 2
+    # The API normalizes composite blueprints into ordinary editor actions
+    # before returning a plan; verify the resulting independently editable parts.
+    assert not any(action["type"] == "create_composite" for action in plan)
+    assert len(plan) <= 100
+    expected_parts = {
+        "Campfire": 9,
+        "OakTree": 3,
+        "RockCluster": 3,
+    }
+    for composite_name, part_count in expected_parts.items():
+        parts = {name for name in created_names if name.startswith(composite_name + "_")}
+        assert len(parts) == part_count
+        assert all(
+            any(action["type"] == "create_primitive"
+                and action["entity_id"] == name
+                for action in plan)
+            for name in parts
+        )
+        assert all(
+            any(action["type"] == "set_material"
+                and action["entity_id"] == name
+                for action in plan)
+            for name in parts
+        )
     assert any(action["type"] == "set_physics" and action.get("is_static") is True for action in plan)
     assert any(action["type"] == "set_physics" and action.get("use_gravity") is True for action in plan)
     assert any(action["type"] == "set_camera" and action.get("primary") is True for action in plan)
@@ -592,7 +616,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 2
+    assert len(mesh_lines) == 17
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
