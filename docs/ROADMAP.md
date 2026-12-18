@@ -49,7 +49,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Lua player movement prototype with normalized diagonal movement, sprint and yaw-relative movement
 - [x] Lua physics bridge for grounded checks and jumping
 - [ ] Animation and full character controller
-- [ ] Terrain, navigation and world streaming
+- [ ] Terrain, navigation and world streaming — staged design in [PROCEDURAL_TERRAIN_PLAN.md](PROCEDURAL_TERRAIN_PLAN.md); implementation not started
 
 ## AI development workflow
 
