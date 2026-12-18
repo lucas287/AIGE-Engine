@@ -1,0 +1,66 @@
+#include "aige/ai/ApprovedPlanAction.hpp"
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* label) {
+    if (ok) std::cout << "[PASS] " << label << '\n';
+    else { std::cerr << "[FAIL] " << label << '\n'; ++failures; }
+}
+bool parse(std::vector<std::string> fields, aige::ApprovedPlanAction& action,
+           std::string& error, bool allowScene = false) {
+    return aige::parseApprovedPlanAction(fields, allowScene, action, error);
+}
+}
+int main() {
+    aige::ApprovedPlanAction a; std::string error;
+    check(parse({"CREATE_SCENE","Demo"},a,error,true) && a.name=="Demo",
+          "parse scene creation only when explicitly allowed");
+    check(!parse({"CREATE_SCENE","Demo"},a,error,false),
+          "reject scene creation outside the first action");
+    check(parse({"CREATE_ENTITY","Player"},a,error) && a.name=="Player",
+          "parse entity creation");
+    check(parse({"SET_TRANSFORM","Player","1","2","3","","","","1","1","1"},a,error) &&
+          a.hasPosition && a.hasScale && !a.hasRotation && a.position.y==2.0f,
+          "parse partial transforms and preserve omitted components");
+    check(!parse({"SET_TRANSFORM","Player","","","","","","","","",""},a,error),
+          "reject an empty transform");
+    check(!parse({"SET_TRANSFORM","Player","1","2","3","","","","0","1","1"},a,error),
+          "reject non-positive transform scale");
+    check(parse({"SET_MATERIAL","Player","0.2","0.3","0.4","0.5","0.6"},a,error) &&
+          a.metallic==0.6f, "parse bounded material values");
+    check(!parse({"SET_MATERIAL","Player","2","0","0","0.5","0"},a,error),
+          "reject out-of-range material values");
+    check(parse({"SET_PHYSICS","Player","10","0.2","1","0","0.5","1","2"},a,error) &&
+          a.physicsUseGravity && !a.physicsIsStatic && a.physicsHalfExtents.z==2.0f,
+          "parse physics properties and boolean flags");
+    check(!parse({"SET_PHYSICS","Player","10","0.2","yes","0","0.5","1","2"},a,error),
+          "reject malformed physics flags");
+    check(parse({"SET_CAMERA","Camera","70","0.1","500","1"},a,error) &&
+          a.primaryCamera && a.fovDegrees==70.0f, "parse camera settings");
+    check(!parse({"SET_CAMERA","Camera","180","0.1","500","1"},a,error),
+          "reject invalid camera field of view");
+    check(parse({"SET_DIRECTIONAL_LIGHT","Sun","1","0.9","0.8","2"},a,error) &&
+          a.lightIntensity==2.0f, "parse directional light settings");
+    check(!parse({"SET_DIRECTIONAL_LIGHT","Sun","1","2","0.8","2"},a,error),
+          "reject invalid directional light color");
+    check(parse({"SET_MESH","Player","Models/player.obj"},a,error) &&
+          a.scriptPath=="Models/player.obj", "parse relative OBJ asset path");
+    check(!parse({"SET_MESH","Player","../player.obj"},a,error),
+          "reject OBJ traversal path");
+    check(!parse({"SET_MESH","Player","C:\\player.obj"},a,error),
+          "reject absolute OBJ path");
+    check(parse({"ATTACH_LUA_SCRIPT","Player","Scripts/player.lua"},a,error),
+          "parse Lua script attachment path");
+    check(parse({"UPDATE_LUA_SCRIPT","Player","Scripts/player.lua"},a,error),
+          "parse Lua script update path");
+    check(!parse({"ATTACH_LUA_SCRIPT","Player","../player.lua"},a,error),
+          "reject Lua traversal path");
+    check(!parse({"CREATE_ENTITY","Player","extra"},a,error),
+          "reject extra action fields");
+    if (failures) return 1;
+    std::cout << "All approved-plan action parser tests passed.\n";
+    return 0;
+}
