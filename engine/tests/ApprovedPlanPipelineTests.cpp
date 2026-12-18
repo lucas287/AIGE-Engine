@@ -1,5 +1,6 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -20,7 +21,7 @@ std::string validPlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "10\n"
+        "12\n"
         "CREATE_SCENE\tPlayableDemo\n"
         "CREATE_ENTITY\tPlayer\n"
         "SET_TRANSFORM\tPlayer\t1\t2\t3\t\t\t\t1\t1\t1\n"
@@ -30,7 +31,9 @@ std::string validPlan() {
         "SET_CAMERA\tPlayer\t75\t0.1\t500\t1\n"
         "SET_DIRECTIONAL_LIGHT\tPlayer\t1\t0.9\t0.8\t2\n"
         "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n"
-        "CREATE_TERRAIN\tWorldTerrain\t33\t33\t1\t42\t3\t0.08\t4\t10\t0\t-5\n";
+        "CREATE_TERRAIN\tWorldTerrain\t33\t33\t1\t42\t3\t0.08\t4\t10\t0\t-5\n"
+        "CREATE_ENTITY\tOakTree\n"
+        "SET_TRANSFORM\tOakTree\t12\t0.5\t-5\t\t\t\t1\t1\t1\tWorldTerrain\n";
 }
 }
 
@@ -97,6 +100,20 @@ int main() {
           scene.terrain(terrainEntity)->depth == 33 &&
           scene.transform(terrainEntity)->value.position == glm::vec3(10,0,-5),
           "generate and position terrain from the approved plan");
+    EntityId treeEntity = InvalidEntity;
+    for (EntityId id : scene.entities()) {
+        const auto* entityName = scene.name(id);
+        if (entityName && entityName->value == "OakTree") treeEntity = id;
+    }
+    Heightfield expectedTerrain;
+    const auto* terrainData = scene.terrain(terrainEntity);
+    float expectedHeight = 0.0f;
+    const bool expectedSample = Heightfield::fromSamples(terrainData->width, terrainData->depth,
+        terrainData->cellSize, terrainData->origin, terrainData->samples, expectedTerrain) &&
+        expectedTerrain.sampleHeight(2.0f, 0.0f, expectedHeight);
+    check(treeEntity != InvalidEntity && expectedSample && scene.transform(treeEntity) &&
+          near(scene.transform(treeEntity)->value.position.y, expectedHeight + 0.5f),
+          "snap generated tree to sampled terrain height plus clearance");
 
 
     const fs::path testRoot =
@@ -114,7 +131,7 @@ int main() {
     Scene reopened;
     check(reopened.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
-    check(reopened.entities().size() == 2,
+    check(reopened.entities().size() == 3,
           "reopened scene contains the expected entity count");
     EntityId reopenedPlayer = InvalidEntity;
     EntityId reopenedTerrain = InvalidEntity;
@@ -151,6 +168,16 @@ int main() {
           reopened.terrain(reopenedTerrain)->samples.size() == 1089 &&
           reopened.transform(reopenedTerrain)->value.position == glm::vec3(10,0,-5),
           "reopened scene preserves generated terrain data and transform");
+    EntityId reopenedTree = InvalidEntity;
+    for (EntityId id : reopened.entities()) {
+        const auto* entityName = reopened.name(id);
+        if (entityName && entityName->value == "OakTree") reopenedTree = id;
+    }
+    check(reopenedTree != InvalidEntity && reopened.transform(reopenedTree) &&
+          treeEntity != InvalidEntity &&
+          near(reopened.transform(reopenedTree)->value.position.y,
+               scene.transform(treeEntity)->value.position.y),
+          "persist terrain-adjusted object placement");
 
     const std::size_t stableEntityCount = reopened.entities().size();
     std::istringstream malformed(validPlan() + "UNDECLARED_EXTRA_RECORD\n");
