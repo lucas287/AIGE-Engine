@@ -24,7 +24,7 @@ int main() {
         std::istringstream input(document("3",
             "CREATE_SCENE\tDemo\n"
             "CREATE_ENTITY\tPlayer\n"
-            "SET_TRANSFORM\\tPlayer\\t1\\t2\\t3\\t\\t\\t\\t1\\t1\\t1\\n"));
+            "SET_TRANSFORM\tPlayer\t1\t2\t3\t\t\t\t1\t1\t1\n"));
         std::string taskId, error;
         std::vector<ApprovedPlanAction> actions;
         check(readApprovedPlanDocument(input, taskId, actions, error),
