@@ -444,6 +444,43 @@ def test_ai_material_action_is_serialized_after_approval(tmp_path, monkeypatch):
     assert lines[4] == "SET_MATERIAL\tPlayer\t0.1\t0.3\t0.9\t0.25\t0.0"
 
 
+def test_approval_serializes_procedural_terrain_action(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Crie terreno"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain", "terrain_width": 65,
+         "terrain_depth": 33, "terrain_cell_size": 1.5, "terrain_seed": 42,
+         "terrain_amplitude": 5.0, "terrain_frequency": 0.08,
+         "terrain_octaves": 4, "position": [10.0, 2.0, -5.0]}
+    ]})
+    assert planned.status_code == 200
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "CREATE_TERRAIN\tWorldTerrain\t65\t33\t1.5\t42\t5.0\t0.08\t4\t10.0\t2.0\t-5.0"
+
+
+def test_approval_rejects_out_of_budget_procedural_terrain(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={"project": "demo", "instruction": "Crie terreno"}).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "Huge", "terrain_width": 1025,
+         "terrain_depth": 1025, "terrain_cell_size": 1.0, "terrain_seed": 1,
+         "terrain_amplitude": 4.0, "terrain_frequency": 0.08, "terrain_octaves": 4}
+    ]})
+    assert planned.status_code == 200
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 422
+
+
 def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)

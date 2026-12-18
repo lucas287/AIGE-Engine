@@ -22,6 +22,13 @@ int main() {
           "reject scene creation outside the first action");
     check(parse({"CREATE_ENTITY","Player"},a,error) && a.name=="Player",
           "parse entity creation");
+    check(parse({"CREATE_TERRAIN","WorldTerrain","65","65","1","1337","4","0.08","4","10","2","-5"},a,error) &&
+          a.terrainWidth==65 && a.terrainDepth==65 && a.terrainSeed==1337 &&
+          a.position==glm::vec3(10,2,-5), "parse bounded procedural terrain generation");
+    check(!parse({"CREATE_TERRAIN","WorldTerrain","1025","1025","1","1","4","0.08","4","0","0","0"},a,error),
+          "reject terrain dimensions above the sample budget");
+    check(!parse({"CREATE_TERRAIN","WorldTerrain","65","65","0","1","4","0.08","4","0","0","0"},a,error),
+          "reject invalid terrain cell size");
     check(parse({"SET_TRANSFORM","Player","1","2","3","","","","1","1","1"},a,error) &&
           a.hasPosition && a.hasScale && !a.hasRotation && a.position.y==2.0f,
           "parse partial transforms and preserve omitted components");

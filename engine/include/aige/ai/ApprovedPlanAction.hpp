@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -34,6 +35,13 @@ struct ApprovedPlanAction {
     float physicsRestitution{0.0f};
     bool physicsUseGravity{true};
     bool physicsIsStatic{false};
+    std::uint32_t terrainWidth{65};
+    std::uint32_t terrainDepth{65};
+    std::uint32_t terrainSeed{1337};
+    std::uint32_t terrainOctaves{4};
+    float terrainCellSize{1.0f};
+    float terrainAmplitude{4.0f};
+    float terrainFrequency{0.08f};
 };
 
 // Parses and validates action syntax and value ranges. Filesystem existence,

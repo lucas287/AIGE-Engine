@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
+#include <cstdint>
 
 namespace aige {
 namespace {
@@ -44,6 +46,37 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
     if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 &&
         isValidApprovedPlanLabel(fields[1])) {
         action.type = fields[0]; action.name = fields[1]; return true;
+    }
+    if (fields[0] == "CREATE_TERRAIN" && fields.size() == 12 &&
+        isValidApprovedPlanLabel(fields[1])) {
+        float width = 0.0f, depth = 0.0f, seed = 0.0f, octaves = 0.0f;
+        if (!parseApprovedPlanFloat(fields[2], width) ||
+            !parseApprovedPlanFloat(fields[3], depth) ||
+            !parseApprovedPlanFloat(fields[4], action.terrainCellSize) ||
+            !parseApprovedPlanFloat(fields[5], seed) ||
+            !parseApprovedPlanFloat(fields[6], action.terrainAmplitude) ||
+            !parseApprovedPlanFloat(fields[7], action.terrainFrequency) ||
+            !parseApprovedPlanFloat(fields[8], octaves) ||
+            !parseApprovedPlanFloat(fields[9], action.position.x) ||
+            !parseApprovedPlanFloat(fields[10], action.position.y) ||
+            !parseApprovedPlanFloat(fields[11], action.position.z))
+            return bad("parametros de terreno invalidos.");
+        if (width < 2 || width > 1025 || depth < 2 || depth > 1025 ||
+            std::floor(width) != width || std::floor(depth) != depth ||
+            static_cast<double>(width) * depth > 1048576.0 ||
+            seed < 0 || seed > 4294967040.0f || std::floor(seed) != seed ||
+            octaves < 1 || octaves > 8 || std::floor(octaves) != octaves ||
+            action.terrainCellSize < 0.1f || action.terrainCellSize > 100.0f ||
+            action.terrainAmplitude < 0.0f || action.terrainAmplitude > 1000.0f ||
+            action.terrainFrequency < 0.001f || action.terrainFrequency > 10.0f)
+            return bad("parametros de terreno fora dos limites.");
+        action.type = fields[0]; action.name = fields[1];
+        action.terrainWidth = static_cast<std::uint32_t>(width);
+        action.terrainDepth = static_cast<std::uint32_t>(depth);
+        action.terrainSeed = static_cast<std::uint32_t>(seed);
+        action.terrainOctaves = static_cast<std::uint32_t>(octaves);
+        action.hasPosition = true;
+        return true;
     }
     if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 &&
         isValidApprovedPlanLabel(fields[1])) {

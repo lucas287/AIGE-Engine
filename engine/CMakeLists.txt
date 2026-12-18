@@ -129,6 +129,7 @@ if(BUILD_TESTING)
         tests/ApprovedPlanExecutorTests.cpp
         src/ai/ApprovedPlanExecutor.cpp
         src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_approved_plan_executor_tests PRIVATE include "${GLM_INCLUDE_DIR}")
 
@@ -140,6 +141,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
         src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_approved_plan_pipeline_tests PRIVATE include "${GLM_INCLUDE_DIR}")
 

@@ -20,7 +20,7 @@ std::string validPlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "9\n"
+        "10\n"
         "CREATE_SCENE\tPlayableDemo\n"
         "CREATE_ENTITY\tPlayer\n"
         "SET_TRANSFORM\tPlayer\t1\t2\t3\t\t\t\t1\t1\t1\n"
@@ -29,7 +29,8 @@ std::string validPlan() {
         "SET_PHYSICS\tPlayer\t5\t0.1\t1\t0\t0.5\t1\t0.5\n"
         "SET_CAMERA\tPlayer\t75\t0.1\t500\t1\n"
         "SET_DIRECTIONAL_LIGHT\tPlayer\t1\t0.9\t0.8\t2\n"
-        "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n";
+        "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n"
+        "CREATE_TERRAIN\tWorldTerrain\t33\t33\t1\t42\t3\t0.08\t4\t10\t0\t-5\n";
 }
 }
 
@@ -43,7 +44,7 @@ int main() {
     check(readApprovedPlanDocument(input, taskId, actions, error),
           "parse a complete playable-scene plan");
     check(taskId == "task-0123456789abcdef0123456789abcdef" &&
-          actions.size() == 9 && actions.front().type == "CREATE_SCENE",
+          actions.size() == 10 && actions.front().type == "CREATE_SCENE",
           "preserve task identity and ordered scene actions");
 
     Scene scene;
@@ -54,34 +55,49 @@ int main() {
     EntityId lastCreated = InvalidEntity;
     check(applyApprovedPlanActions(scene, actions, before, lastCreated, error),
           "execute parsed plan against a fresh scene");
-    check(lastCreated != InvalidEntity && scene.exists(lastCreated) &&
-          scene.name(lastCreated) && scene.name(lastCreated)->value == "Player",
+    EntityId playerEntity = InvalidEntity;
+    for (EntityId id : scene.entities()) {
+        const auto* entityName = scene.name(id);
+        if (entityName && entityName->value == "Player") playerEntity = id;
+    }
+    check(playerEntity != InvalidEntity && scene.exists(playerEntity),
           "create and resolve the planned player entity");
 
-    const auto* transform = scene.transform(lastCreated);
+    const auto* transform = scene.transform(playerEntity);
     check(transform && transform->value.position == glm::vec3(1, 2, 3),
           "apply player transform");
-    check(scene.mesh(lastCreated) &&
-          scene.mesh(lastCreated)->assetId == "Models/player.obj",
+    check(scene.mesh(playerEntity) &&
+          scene.mesh(playerEntity)->assetId == "Models/player.obj",
           "apply relative mesh reference");
-    check(scene.material(lastCreated) &&
-          near(scene.material(lastCreated)->roughness, 0.35f) &&
-          near(scene.material(lastCreated)->metallic, 0.2f),
+    check(scene.material(playerEntity) &&
+          near(scene.material(playerEntity)->roughness, 0.35f) &&
+          near(scene.material(playerEntity)->metallic, 0.2f),
           "apply material properties");
-    check(scene.physics(lastCreated) &&
-          near(scene.physics(lastCreated)->body.mass, 5.0f) &&
-          scene.physics(lastCreated)->body.useGravity &&
-          !scene.physics(lastCreated)->body.isStatic,
+    check(scene.physics(playerEntity) &&
+          near(scene.physics(playerEntity)->body.mass, 5.0f) &&
+          scene.physics(playerEntity)->body.useGravity &&
+          !scene.physics(playerEntity)->body.isStatic,
           "apply dynamic physics configuration");
-    check(scene.camera(lastCreated) && scene.camera(lastCreated)->primary &&
-          near(scene.camera(lastCreated)->verticalFovDegrees, 75.0f),
+    check(scene.camera(playerEntity) && scene.camera(playerEntity)->primary &&
+          near(scene.camera(playerEntity)->verticalFovDegrees, 75.0f),
           "apply primary camera configuration");
-    check(scene.directionalLight(lastCreated) &&
-          near(scene.directionalLight(lastCreated)->intensity, 2.0f),
+    check(scene.directionalLight(playerEntity) &&
+          near(scene.directionalLight(playerEntity)->intensity, 2.0f),
           "apply directional light configuration");
-    check(scene.script(lastCreated) &&
-          scene.script(lastCreated)->assetPath == "Scripts/player.lua",
+    check(scene.script(playerEntity) &&
+          scene.script(playerEntity)->assetPath == "Scripts/player.lua",
           "attach the planned Lua controller");
+    EntityId terrainEntity = InvalidEntity;
+    for (EntityId id : scene.entities()) {
+        const auto* entityName = scene.name(id);
+        if (entityName && entityName->value == "WorldTerrain") terrainEntity = id;
+    }
+    check(terrainEntity != InvalidEntity && scene.terrain(terrainEntity) &&
+          scene.terrain(terrainEntity)->width == 33 &&
+          scene.terrain(terrainEntity)->depth == 33 &&
+          scene.transform(terrainEntity)->value.position == glm::vec3(10,0,-5),
+          "generate and position terrain from the approved plan");
+
 
     const fs::path testRoot =
         fs::temp_directory_path() / "AIGE_ApprovedPlanPipelineTests";
@@ -98,10 +114,15 @@ int main() {
     Scene reopened;
     check(reopened.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
-    check(reopened.entities().size() == 1,
+    check(reopened.entities().size() == 2,
           "reopened scene contains the expected entity count");
-    const EntityId reopenedPlayer = reopened.entities().empty()
-        ? InvalidEntity : reopened.entities().front();
+    EntityId reopenedPlayer = InvalidEntity;
+    EntityId reopenedTerrain = InvalidEntity;
+    for (EntityId id : reopened.entities()) {
+        const auto* entityName = reopened.name(id);
+        if (entityName && entityName->value == "Player") reopenedPlayer = id;
+        if (entityName && entityName->value == "WorldTerrain") reopenedTerrain = id;
+    }
     check(reopenedPlayer != InvalidEntity &&
           reopened.name(reopenedPlayer) &&
           reopened.name(reopenedPlayer)->value == "Player",
@@ -126,6 +147,10 @@ int main() {
     check(reopened.script(reopenedPlayer) &&
           reopened.script(reopenedPlayer)->assetPath == "Scripts/player.lua",
           "reopened scene preserves Lua attachment");
+    check(reopenedTerrain != InvalidEntity && reopened.terrain(reopenedTerrain) &&
+          reopened.terrain(reopenedTerrain)->samples.size() == 1089 &&
+          reopened.transform(reopenedTerrain)->value.position == glm::vec3(10,0,-5),
+          "reopened scene preserves generated terrain data and transform");
 
     const std::size_t stableEntityCount = reopened.entities().size();
     std::istringstream malformed(validPlan() + "UNDECLARED_EXTRA_RECORD\n");
