@@ -1,4 +1,5 @@
 #include "aige/scene/Scene.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -160,6 +161,20 @@ int main() {
     invalidRamp.body.isStatic = false;
     check(!scene.setPhysics(player, invalidRamp), "reject dynamic ramp colliders");
 
+    aige::TerrainComponent terrainData;
+    terrainData.width = 3;
+    terrainData.depth = 2;
+    terrainData.cellSize = 2.0f;
+    terrainData.origin = {-4.0f, 7.0f};
+    terrainData.samples = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+    check(scene.setTerrain(player, terrainData), "assign valid terrain component");
+    aige::TerrainComponent invalidTerrain = terrainData;
+    invalidTerrain.samples.pop_back();
+    check(!scene.setTerrain(player, invalidTerrain), "reject terrain with mismatched sample count");
+    invalidTerrain = terrainData;
+    invalidTerrain.samples[0] = std::numeric_limits<float>::quiet_NaN();
+    check(!scene.setTerrain(player, invalidTerrain), "reject non-finite terrain sample");
+
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
@@ -186,6 +201,9 @@ int main() {
           scene.camera(player)->primary, "snapshot restores camera component");
     check(scene.directionalLight(player) && near(scene.directionalLight(player)->intensity, 2.5f) &&
           near(scene.directionalLight(player)->color.g, 0.9f), "snapshot restores directional light component");
+    check(scene.terrain(player) && scene.terrain(player)->width == 3 &&
+          scene.terrain(player)->depth == 2 && near(scene.terrain(player)->cellSize, 2.0f) &&
+          near(scene.terrain(player)->samples[5], 5.0f), "snapshot restores terrain samples and layout");
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
@@ -224,6 +242,13 @@ int main() {
     check(loaded.directionalLight(player) && near(loaded.directionalLight(player)->intensity, 2.5f) &&
           near(loaded.directionalLight(player)->color.r, 1.0f),
           "scene file roundtrip preserves directional light component");
+    check(loaded.terrain(player) && loaded.terrain(player)->width == 3 &&
+          loaded.terrain(player)->depth == 2 && near(loaded.terrain(player)->cellSize, 2.0f) &&
+          near(loaded.terrain(player)->origin.x, -4.0f) &&
+          near(loaded.terrain(player)->origin.y, 7.0f) &&
+          loaded.terrain(player)->samples.size() == 6 &&
+          near(loaded.terrain(player)->samples[4], 4.0f),
+          "scene file roundtrip preserves terrain geometry data");
 
     const auto nextEntity = loaded.createEntity("After Load");
     check(nextEntity == snapshot.nextId, "version 3 load preserves next entity ID");
