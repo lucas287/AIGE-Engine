@@ -35,7 +35,8 @@ def test_mock_playable_prototype_is_a_complete_bounded_vertical_slice():
     camera = matching("set_camera", "Main Camera")[0]
     assert camera["primary"] is True
     camera_controller = matching("create_lua_script", "Main Camera")[0]
-    assert "entity.get_position_by_name('Player')" in camera_controller["script_content"]
+    assert "local PLAYER_NAME='Player'" in camera_controller["script_content"]
+    assert "entity.get_position_by_name(PLAYER_NAME)" in camera_controller["script_content"]
     assert "input.get_mouse_delta()" in camera_controller["script_content"]
 
     assert matching("set_directional_light", "Directional Light")
