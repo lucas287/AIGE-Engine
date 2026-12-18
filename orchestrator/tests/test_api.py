@@ -1,4 +1,5 @@
 import json
+import pytest
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from app import main, providers
