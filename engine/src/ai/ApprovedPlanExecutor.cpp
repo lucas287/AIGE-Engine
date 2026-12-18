@@ -129,6 +129,18 @@ bool applyApprovedPlanActions(Scene& scene,
                     const float localZ = action.position.z - terrainTransform->value.position.z;
                     if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
                         return fail("posicao solicitada esta fora dos limites do terreno.");
+                    if (action.hasTerrainFootprint) {
+                        HeightfieldFootprint footprint;
+                        if (!heightfield.analyzeFootprint(localX, localZ,
+                                action.terrainFootprintHalfWidth,
+                                action.terrainFootprintHalfDepth, footprint))
+                            return fail("area da construcao ultrapassa os limites do terreno.");
+                        if (footprint.maxSlopeDegrees > action.terrainMaxSlopeDegrees)
+                            return fail("inclinacao do terreno excede o limite da construcao.");
+                        if (footprint.maxHeight - footprint.minHeight >
+                            action.terrainMaxHeightVariation)
+                            return fail("variacao de altura excede o limite da construcao.");
+                    }
                     transform->value.position.y = terrainTransform->value.position.y +
                                                   sampledHeight + action.position.y;
                 }

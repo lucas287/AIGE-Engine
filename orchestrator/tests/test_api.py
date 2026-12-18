@@ -490,6 +490,56 @@ def test_approval_serializes_terrain_aware_object_placement(tmp_path, monkeypatc
     assert lines[5] == "SET_TRANSFORM\tOakTree\t4.0\t0.35\t-2.0\t\t\t\t\t\t\tWorldTerrain"
 
 
+
+def test_terrain_aware_construction_serializes_footprint_constraints(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Construa uma casa no terreno"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain", "terrain_width": 33,
+         "terrain_depth": 33, "terrain_cell_size": 1.0, "terrain_seed": 42,
+         "terrain_amplitude": 0.0, "terrain_frequency": 0.08, "terrain_octaves": 4},
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [4.0, 0.0, -2.0], "terrain_entity_id": "WorldTerrain",
+         "terrain_footprint_half_extents": [3.0, 2.0],
+         "terrain_max_slope_degrees": 12.0,
+         "terrain_max_height_variation": 0.5},
+    ]})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[5].endswith("WorldTerrain\t3.0\t2.0\t12.0\t0.5")
+
+
+def test_construction_footprint_constraints_require_valid_values(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Construa uma casa"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain",
+         "terrain_footprint_half_extents": [3.0, 2.0],
+         "terrain_max_slope_degrees": 90.0,
+         "terrain_max_height_variation": 0.5},
+    ]})
+    assert planned.status_code == 422
+    assert "less_than_equal" in planned.text
+
 def test_terrain_aware_placement_requires_position(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)

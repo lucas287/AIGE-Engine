@@ -52,6 +52,9 @@ class PlannedAction(BaseModel):
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
+    terrain_footprint_half_extents: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    terrain_max_slope_degrees: float | None = Field(default=None, ge=0.0, le=89.0)
+    terrain_max_height_variation: float | None = Field(default=None, ge=0.0, le=1000.0)
     rotation: list[float] | None = None
     scale: list[float] | None = None
     base_color: list[float] | None = None
@@ -2146,7 +2149,21 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Terrain-aware placement requires a position")
             if all(value == "" for value in vectors):
                 raise HTTPException(status_code=422, detail="Transform must change at least one vector")
-            if terrain_target:
+            footprint = action.get("terrain_footprint_half_extents")
+            max_slope = action.get("terrain_max_slope_degrees")
+            max_height_variation = action.get("terrain_max_height_variation")
+            has_footprint = footprint is not None or max_slope is not None or max_height_variation is not None
+            if has_footprint:
+                if (not terrain_target or not isinstance(footprint, list) or len(footprint) != 2 or
+                        any(not isinstance(v, (int, float)) or not __import__("math").isfinite(v) or not 0 < v <= 1000 for v in footprint) or
+                        not isinstance(max_slope, (int, float)) or not __import__("math").isfinite(max_slope) or not 0 <= max_slope <= 89 or
+                        not isinstance(max_height_variation, (int, float)) or not __import__("math").isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
+                    raise HTTPException(status_code=422, detail="Construction footprint constraints are invalid")
+            if terrain_target and has_footprint:
+                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
+                                       *(str(v) for v in footprint), str(max_slope),
+                                       str(max_height_variation)))
+            elif terrain_target:
                 editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target))
             else:
                 editor_actions.append(("SET_TRANSFORM", target, *vectors))
