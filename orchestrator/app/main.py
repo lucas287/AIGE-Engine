@@ -2146,7 +2146,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Terrain-aware placement requires a position")
             if all(value == "" for value in vectors):
                 raise HTTPException(status_code=422, detail="Transform must change at least one vector")
-            editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target or ""))
+            if terrain_target:
+                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target))
+            else:
+                editor_actions.append(("SET_TRANSFORM", target, *vectors))
         elif action_type in {"attach_lua_script", "create_lua_script", "update_lua_script"}:
             target = action.get("entity_id", "")
             script_path = action.get("script_path", "")
