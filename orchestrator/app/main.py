@@ -233,6 +233,11 @@ def find_player_spawn_overlap_warnings(actions: list[dict]) -> list[dict]:
     This is a conservative axis-aligned check. It ignores rotation and is advisory:
     intentional spawn volumes or unusual collider layouts still need human review.
     """
+    # API plans are Pydantic PlannedAction instances; unit tests may pass dictionaries.
+    actions = [
+        action.model_dump() if hasattr(action, "model_dump") else action
+        for action in actions
+    ]
     names = {
         action.get("name")
         for action in actions
