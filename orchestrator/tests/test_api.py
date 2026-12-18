@@ -2956,3 +2956,55 @@ def test_lua_script_update_rejects_non_utf8_existing_script(tmp_path):
     )
     with pytest.raises(ValueError, match="must be UTF-8"):
         main.validate_lua_script_update(project, action, {})
+
+def test_explicit_project_root_is_workspace_bounded_and_used_by_tasks(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "meu jogo"
+    scripts = project / "Assets" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "player.lua").write_text("return 1\\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    rejected = client.post("/api/tasks", json={
+        "project": "meu jogo", "project_root": str(outside),
+        "instruction": "Inspecione o projeto",
+    })
+    assert rejected.status_code == 400
+
+    created = client.post("/api/tasks", json={
+        "project": "meu jogo", "project_root": str(project),
+        "instruction": "Inspecione o projeto",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    task = main.read_task(task_id)
+    assert task["project_root"] == str(project.resolve())
+
+
+def test_explicit_project_root_is_passed_to_allowlisted_ctest(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CTestTestfile.cmake").write_text("# configured tests", encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.shutil, "which", lambda name: "ctest" if name == "ctest" else None)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="100% tests passed", stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_allowlisted_tests(main.TestRunRequest(
+        suite="gameplay", project_root=str(project)
+    ))
+    assert result["status"] == "passed"
+    assert captured["env"]["AIGE_PROJECT_ROOT"] == str(project.resolve())
+

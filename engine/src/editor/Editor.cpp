@@ -2110,14 +2110,16 @@ void Editor::drawAiPanel() {
 
         ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiInstruction_[0] == '\0');
         if (ImGui::Button("Gerar plano com IA", ImVec2(-1.0f, 0.0f))) {
-            const std::string project = currentProject_.rootPath().filename().string();
+            const std::string project = currentProject_.name();
+            const std::string projectRoot = currentProject_.rootPath().string();
             const std::string instruction = aiInstruction_;
             const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
             aiJobStatus_ = "Gerando plano em segundo plano...";
             aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
-            aiJob_ = std::async(std::launch::async, [project, instruction, provider]() {
+            aiJob_ = std::async(std::launch::async, [project, projectRoot, instruction, provider]() {
                 std::string response, error;
                 std::string body = "{\"project\":\"" + escapeJson(project) +
+                    "\",\"project_root\":\"" + escapeJson(projectRoot) +
                     "\",\"instruction\":\"" + escapeJson(instruction) + "\"}";
                 if (!postOrchestrator(L"/api/tasks", body, response, error)) return error;
                 std::string taskId = readJsonString(response, "task_id");
@@ -2204,22 +2206,24 @@ void Editor::drawAiPanel() {
         aiRepairApproved_ = false;
         aiRepairStatus_ = "Compilando a engine, executando testes e analisando o resultado...";
         aiJobKind_ = 4;
-        aiJob_ = std::async(std::launch::async, []() {
+        const std::string projectRoot = currentProject_.rootPath().string();
+        aiJob_ = std::async(std::launch::async, [projectRoot]() {
             std::string response, error;
-            if (!postOrchestrator(L"/api/repairs/build-check", "{\"suite\":\"all\"}", response, error)) return error;
+            const std::string body = "{\"suite\":\"all\",\"project_root\":\"" + escapeJson(projectRoot) + "\"}";
+            if (!postOrchestrator(L"/api/repairs/build-check", body, response, error)) return error;
             return response;
         });
     }
     if (ImGui::Button("Analisar projeto + testar engine", ImVec2(-1.0f, 0.0f))) {
-        const std::string project = currentProject_.rootPath().filename().string();
+        const std::string projectRoot = currentProject_.rootPath().string();
         aiProjectCheckPreview_.clear();
         aiRepairStatus_ = "Analisando os arquivos do projeto e executando os testes da engine...";
         aiJobKind_ = 7;
-        aiJob_ = std::async(std::launch::async, [project]() {
+        aiJob_ = std::async(std::launch::async, [projectRoot]() {
             std::string response, error;
-            const std::wstring endpoint = L"/api/projects/" +
-                std::wstring(project.begin(), project.end()) + L"/check";
-            const std::string body = "{\"suite\":\"all\",\"question\":\"Analise o projeto e verifique os testes automatizados da engine.\"}";
+            const std::wstring endpoint = L"/api/projects/current/check";
+            const std::string body = "{\"suite\":\"all\",\"project_root\":\"" + escapeJson(projectRoot) +
+                "\",\"question\":\"Analise o projeto e verifique os testes automatizados da engine.\"}";
             if (!postOrchestrator(endpoint, body, response, error)) return error;
             return response;
         });
@@ -2233,9 +2237,11 @@ void Editor::drawAiPanel() {
             aiRepairApproved_ = false;
             aiRepairStatus_ = "Preparando proposta limitada; nenhum arquivo sera alterado ainda...";
             aiJobKind_ = 4;
-            aiJob_ = std::async(std::launch::async, []() {
+            const std::string projectRoot = currentProject_.rootPath().string();
+            aiJob_ = std::async(std::launch::async, [projectRoot]() {
                 std::string response, error;
-                if (!postOrchestrator(L"/api/repairs/build-check", "{\"suite\":\"all\"}", response, error)) return error;
+                const std::string body = "{\"suite\":\"all\",\"project_root\":\"" + escapeJson(projectRoot) + "\"}";
+                if (!postOrchestrator(L"/api/repairs/build-check", body, response, error)) return error;
                 return response;
             });
         }
