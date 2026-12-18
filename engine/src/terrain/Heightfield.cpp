@@ -129,6 +129,8 @@ bool Heightfield::valid() const {
            count <= MaxSamples && samples_.size() == count &&
            finite(cellSize_) && cellSize_ > 0.0f &&
            finite(origin_.x) && finite(origin_.y) &&
+           finite(origin_.x + static_cast<float>(width_ - 1) * cellSize_) &&
+           finite(origin_.y + static_cast<float>(depth_ - 1) * cellSize_) &&
            std::all_of(samples_.begin(), samples_.end(), finite);
 }
 
