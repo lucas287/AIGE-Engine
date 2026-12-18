@@ -63,19 +63,32 @@ int main() {
     check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
+    const EntityId generatedPlayer = last;
     const auto stable=scene.createSnapshot();
-    std::vector<ApprovedPlanAction> invalid;
-    auto first=action("CREATE_ENTITY"); first.name="Should Not Exist"; invalid.push_back(first);
-    invalid.push_back(action("SET_TRANSFORM","Missing Target"));
-    check(!validateApprovedPlanTargets(scene,invalid,error) &&
+    std::vector<ApprovedPlanAction> missingTarget;
+    auto missingCreate=action("CREATE_ENTITY"); missingCreate.name="Should Not Exist";
+    missingTarget.push_back(missingCreate);
+    missingTarget.push_back(action("SET_TRANSFORM","Missing Target"));
+    check(!validateApprovedPlanTargets(scene,missingTarget,error) &&
           error.find("inexistente")!=std::string::npos,
           "preflight missing targets without mutating the scene");
+
+    std::vector<ApprovedPlanAction> invalid;
+    auto first=action("CREATE_ENTITY"); first.name="Should Not Exist"; invalid.push_back(first);
+    auto invalidMaterial=action("SET_MATERIAL","Should Not Exist");
+    invalidMaterial.baseColor=glm::vec3(2.0f,0.2f,0.3f);
+    invalid.push_back(invalidMaterial);
     check(!applyApprovedPlanActions(scene,invalid,before,last,error) &&
-          error.find("inexistente")!=std::string::npos,
-          "reject a batch with a missing target before mutation");
+          error.find("material")!=std::string::npos,
+          "reject an invalid component after an earlier mutation");
+    bool leakedEntity=false;
+    for (const EntityId id : scene.entities()) {
+        const NameComponent* entityName=scene.name(id);
+        if (entityName && entityName->value=="Should Not Exist") leakedEntity=true;
+    }
     check(scene.createSnapshot().entities.size()==stable.entities.size() &&
-          scene.exists(last) && !scene.exists(InvalidEntity),
-          "preserve the scene when batch validation fails");
+          scene.exists(generatedPlayer) && !leakedEntity,
+          "roll back the entire scene after a mid-batch failure");
 
     std::vector<ApprovedPlanAction> duplicate;
     auto duplicateCreate=action("CREATE_ENTITY"); duplicateCreate.name="Player"; duplicate.push_back(duplicateCreate);
