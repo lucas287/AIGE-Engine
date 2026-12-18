@@ -80,6 +80,50 @@ def test_playable_scene_report_passes_complete_player_setup():
 
 
 
+def test_player_spawn_clearance_passes_when_player_stands_above_floor():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4],
+         "is_static": False, "use_gravity": True},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "set_transform", "entity_id": "Floor", "position": [0.0, -0.25, 0.0]},
+        {"type": "set_physics", "entity_id": "Floor", "half_extents": [20.0, 0.25, 20.0],
+         "is_static": True, "use_gravity": False},
+    ]
+
+    warnings = main.find_player_spawn_overlap_warnings(actions)
+    assert warnings == []
+    report = main.build_construction_report(actions, warnings)
+    check = next(item for item in report["checks"]
+                 if item["code"] == "player_spawn_clearance")
+    assert check["status"] == "passed"
+
+
+def test_player_spawn_clearance_warns_when_player_starts_inside_obstacle():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 0.5, 0.0]},
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4],
+         "is_static": False, "use_gravity": True},
+        {"type": "create_entity", "name": "StoneWall"},
+        {"type": "set_transform", "entity_id": "StoneWall", "position": [0.0, 0.0, 0.0]},
+        {"type": "set_physics", "entity_id": "StoneWall", "half_extents": [1.0, 1.0, 1.0],
+         "is_static": True, "use_gravity": False},
+    ]
+
+    warnings = main.find_player_spawn_overlap_warnings(actions)
+    assert len(warnings) == 1
+    assert warnings[0]["code"] == "player_spawn_inside_static_collider"
+    assert warnings[0]["entities"] == ["Player", "StoneWall"]
+    report = main.build_construction_report(actions, warnings)
+    check = next(item for item in report["checks"]
+                 if item["code"] == "player_spawn_clearance")
+    assert check["status"] == "warning"
+    assert report["status"] == "review_required"
+
+
+
 def test_playable_scene_report_warns_if_default_camera_is_disabled():
     report = main.build_construction_report([
         {"type": "create_scene", "name": "Prototype"},
