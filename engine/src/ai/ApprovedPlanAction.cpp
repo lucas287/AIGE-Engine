@@ -78,7 +78,7 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         action.hasPosition = true;
         return true;
     }
-    if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 &&
+    if (fields[0] == "SET_TRANSFORM" && (fields.size() == 11 || fields.size() == 12) &&
         isValidApprovedPlanLabel(fields[1])) {
         action.type = fields[0]; action.target = fields[1];
         float* values[] = {&action.position.x, &action.position.y, &action.position.z,
@@ -94,6 +94,11 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         }
         if (!action.hasPosition && !action.hasRotation && !action.hasScale)
             return bad("transformacao vazia.");
+        if (fields.size() == 12 && !fields[11].empty()) {
+            if (!isValidApprovedPlanLabel(fields[11]) || !action.hasPosition)
+                return bad("alvo de terreno invalido ou sem posicao.");
+            action.terrainTarget = fields[11];
+        }
         if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0))
             return bad("escala precisa ser positiva.");
         return true;
