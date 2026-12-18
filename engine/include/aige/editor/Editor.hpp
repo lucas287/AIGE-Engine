@@ -91,6 +91,13 @@ private:
     std::string selectedScriptPath_;
     MaterialComponent materialClipboard_{};
     bool hasMaterialClipboard_{false};
+    int terrainWidth_{65};
+    int terrainDepth_{65};
+    int terrainSeed_{1337};
+    int terrainOctaves_{4};
+    float terrainCellSize_{1.0f};
+    float terrainAmplitude_{4.0f};
+    float terrainFrequency_{0.08f};
     bool aiPanelOpen_{true};
     int aiProvider_{0}; // 0 = OpenAI, 1 = mock
     char aiInstruction_[4096]{};
