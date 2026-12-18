@@ -70,7 +70,7 @@ bool applyApprovedPlanActions(Scene& scene,
 
     for (const auto& action : actions) {
         if (action.type == "CREATE_SCENE") continue;
-        if (action.type == "CREATE_ENTITY") {
+        if (action.type == "CREATE_ENTITY" || action.type == "CREATE_TERRAIN") {
             lastCreated = scene.createEntity(action.name);
             if (lastCreated == InvalidEntity)
                 return fail("nao foi possivel criar todos os objetos.");
