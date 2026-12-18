@@ -2110,14 +2110,16 @@ void Editor::drawAiPanel() {
 
         ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiInstruction_[0] == '\0');
         if (ImGui::Button("Gerar plano com IA", ImVec2(-1.0f, 0.0f))) {
-            const std::string project = currentProject_.rootPath().filename().string();
+            const std::string project = currentProject_.name();
+            const std::string projectRoot = currentProject_.rootPath().string();
             const std::string instruction = aiInstruction_;
             const std::string provider = aiProvider_ == 0 ? "openai" : "mock";
             aiJobStatus_ = "Gerando plano em segundo plano...";
             aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
-            aiJob_ = std::async(std::launch::async, [project, instruction, provider]() {
+            aiJob_ = std::async(std::launch::async, [project, projectRoot, instruction, provider]() {
                 std::string response, error;
                 std::string body = "{\"project\":\"" + escapeJson(project) +
+                    "\",\"project_root\":\"" + escapeJson(projectRoot) +
                     "\",\"instruction\":\"" + escapeJson(instruction) + "\"}";
                 if (!postOrchestrator(L"/api/tasks", body, response, error)) return error;
                 std::string taskId = readJsonString(response, "task_id");
