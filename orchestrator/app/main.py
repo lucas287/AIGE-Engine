@@ -345,11 +345,13 @@ class ApprovalRequest(BaseModel):
     confirm: bool = False
 
 class TaskRequest(BaseModel):
-    project: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    project: str = Field(min_length=1, max_length=128)
+    project_root: str | None = Field(default=None, max_length=1024)
     instruction: str = Field(min_length=1, max_length=8000)
 
 
 class ProjectDiagnosisRequest(BaseModel):
+    project_root: str | None = Field(default=None, max_length=1024)
     question: str = Field(default="Analise os problemas e riscos deste projeto.", min_length=1, max_length=2000)
 
 
@@ -373,6 +375,26 @@ def project_path(name: str) -> Path:
     if path == WORKSPACE or WORKSPACE not in path.parents:
         raise HTTPException(status_code=400, detail="Invalid project path")
     return path
+
+def resolve_project_root(project_root: str) -> Path:
+    candidate = Path(project_root)
+    if not candidate.is_absolute():
+        raise HTTPException(status_code=400, detail="Project root must be an absolute path")
+    try:
+        resolved = candidate.resolve(strict=True)
+        workspace = WORKSPACE.resolve(strict=True)
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Project root was not found") from exc
+    if resolved != workspace and workspace not in resolved.parents:
+        raise HTTPException(status_code=400, detail="Project root must stay inside AIGE_WORKSPACE")
+    if not resolved.is_dir():
+        raise HTTPException(status_code=404, detail="Project root is not a directory")
+    return resolved
+
+
+def task_project_root(task: dict) -> Path:
+    configured = task.get("project_root")
+    return resolve_project_root(configured) if isinstance(configured, str) and configured else project_path(task["project"])
 
 def audit(event: dict):
     AUDIT.parent.mkdir(parents=True, exist_ok=True)
