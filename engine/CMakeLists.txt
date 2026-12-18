@@ -131,6 +131,17 @@ if(BUILD_TESTING)
     )
     target_include_directories(aige_approved_plan_executor_tests PRIVATE include "${GLM_INCLUDE_DIR}")
 
+    add_executable(aige_approved_plan_pipeline_tests
+        tests/ApprovedPlanPipelineTests.cpp
+        src/ai/ApprovedPlanDocument.cpp
+        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
+        src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanExecutor.cpp
+        src/scene/Scene.cpp
+    )
+    target_include_directories(aige_approved_plan_pipeline_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+
     add_executable(aige_approved_plan_fields_tests
         tests/ApprovedPlanFieldsTests.cpp
         src/ai/ApprovedPlanFields.cpp
@@ -242,6 +253,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_action_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_executor_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_approved_plan_pipeline_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_document_tests PRIVATE /W4 /permissive-)
     else()
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -257,6 +269,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_action_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_executor_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_approved_plan_pipeline_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_document_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
@@ -274,5 +287,6 @@ if(BUILD_TESTING)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
     add_test(NAME aige_approved_plan_action_tests COMMAND aige_approved_plan_action_tests)
     add_test(NAME aige_approved_plan_executor_tests COMMAND aige_approved_plan_executor_tests)
+    add_test(NAME aige_approved_plan_pipeline_tests COMMAND aige_approved_plan_pipeline_tests)
     add_test(NAME aige_approved_plan_document_tests COMMAND aige_approved_plan_document_tests)
 endif()
