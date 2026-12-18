@@ -2,6 +2,7 @@
 #include "aige/project/Project.hpp"
 #include "aige/ai/ApprovedPlanProtocol.hpp"
 #include "aige/ai/ApprovedPlanFields.hpp"
+#include "aige/ai/ApprovedPlanAction.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -2837,89 +2838,24 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         return;
     }
 
-    struct ApprovedAction {
-        std::string type;
-        std::string target;
-        std::string name;
-        std::string scriptPath;
-        std::filesystem::path stagedScriptFile;
-        std::filesystem::path scriptBackupFile;
-        glm::vec3 position{};
-        glm::vec3 rotation{};
-        glm::vec3 scale{1.0f};
-        bool hasPosition{false};
-        bool hasRotation{false};
-        bool hasScale{false};
-        glm::vec3 baseColor{0.8f};
-        float roughness{0.5f};
-        float metallic{0.0f};
-        float fovDegrees{60.0f};
-        float nearPlane{0.1f};
-        float farPlane{1000.0f};
-        bool primaryCamera{false};
-        glm::vec3 lightColor{1.0f};
-        float lightIntensity{1.0f};
-        glm::vec3 physicsHalfExtents{0.5f};
-        float physicsMass{1.0f};
-        float physicsRestitution{0.0f};
-        bool physicsUseGravity{true};
-        bool physicsIsStatic{false};
-    };
-    std::vector<ApprovedAction> actions;
+    std::vector<ApprovedPlanAction> actions;
     actions.reserve(actionCount);
     std::string line;
     while (std::getline(input, line)) {
         const auto fields = splitApprovedPlanFields(line);
-        if (fields.empty()) { rejectPlan("acao vazia."); return; }
-        ApprovedAction action;
-        if (fields[0] == "CREATE_SCENE" && fields.size() == 2 && isValidApprovedPlanLabel(fields[1]) &&
-            actions.empty() && std::all_of(fields[1].begin(), fields[1].end(), [](unsigned char ch) {
-                return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                       (ch >= '0' && ch <= '9') || ch == ' ' || ch == '-' || ch == '_';
-            })) {
-            action.type = fields[0];
-            action.name = fields[1];
-        } else if (fields[0] == "CREATE_ENTITY" && fields.size() == 2 && isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.name = fields[1];
-        } else if (fields[0] == "SET_TRANSFORM" && fields.size() == 11 && isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.target = fields[1];
-            float* vectors[] = {&action.position.x, &action.position.y, &action.position.z,
-                                &action.rotation.x, &action.rotation.y, &action.rotation.z,
-                                &action.scale.x, &action.scale.y, &action.scale.z};
-            for (std::size_t i = 0; i < 9; ++i) {
-                if (fields[i + 2].empty()) continue;
-                if (!parseApprovedPlanFloat(fields[i + 2], *vectors[i])) {
-                    rejectPlan("valor de transformacao invalido."); return;
-                }
-                if (i < 3) action.hasPosition = true;
-                else if (i < 6) action.hasRotation = true;
-                else action.hasScale = true;
-            }
-            if (!action.hasPosition && !action.hasRotation && !action.hasScale) {
-                rejectPlan("transformacao vazia."); return;
-            }
-            if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0)) {
-                rejectPlan("escala precisa ser positiva."); return;
-            }
-        } else if (fields[0] == "SET_MESH" && fields.size() == 3 &&
-                   isValidApprovedPlanLabel(fields[1]) && !fields[2].empty() && fields[2].size() <= 240) {
-            action.type = fields[0];
-            action.target = fields[1];
-            action.scriptPath = fields[2];
-            const std::filesystem::path relative(action.scriptPath);
-            if (relative.is_absolute() || relative.has_root_name() ||
-                relative.has_root_directory() || relative.extension() != ".obj") {
-                rejectPlan("caminho do modelo OBJ invalido."); return;
-            }
-            for (const auto& part : relative) {
-                if (part == "." || part == "..") { rejectPlan("caminho do modelo OBJ invalido."); return; }
-            }
+        ApprovedPlanAction action;
+        std::string actionError;
+        if (!parseApprovedPlanAction(fields, actions.empty(), action, actionError)) {
+            rejectPlan(actionError);
+            return;
+        }
+
+        if (action.type == "SET_MESH") {
             std::error_code pathError;
             const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), pathError);
             if (pathError) { rejectPlan("pasta Assets indisponivel."); return; }
-            const auto meshFile = std::filesystem::weakly_canonical(assetsRoot / relative, pathError);
+            const auto meshFile = std::filesystem::weakly_canonical(
+                assetsRoot / std::filesystem::path(action.scriptPath), pathError);
             if (pathError || !std::filesystem::is_regular_file(meshFile, pathError) || pathError) {
                 rejectPlan("modelo OBJ nao encontrado em Assets."); return;
             }
@@ -2928,88 +2864,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 std::any_of(relativeCheck.begin(), relativeCheck.end(), [](const auto& part) { return part == ".."; })) {
                 rejectPlan("modelo OBJ fora de Assets."); return;
             }
-        } else if (fields[0] == "SET_MATERIAL" && fields.size() == 7 && isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.target = fields[1];
-            if (!parseApprovedPlanFloat(fields[2], action.baseColor.r) ||
-                !parseApprovedPlanFloat(fields[3], action.baseColor.g) ||
-                !parseApprovedPlanFloat(fields[4], action.baseColor.b) ||
-                !parseApprovedPlanFloat(fields[5], action.roughness) ||
-                !parseApprovedPlanFloat(fields[6], action.metallic) ||
-                action.baseColor.r < 0 || action.baseColor.r > 1 ||
-                action.baseColor.g < 0 || action.baseColor.g > 1 ||
-                action.baseColor.b < 0 || action.baseColor.b > 1 ||
-                action.roughness < 0.04f || action.roughness > 1.0f ||
-                action.metallic < 0.0f || action.metallic > 1.0f) {
-                rejectPlan("valores de material invalidos."); return;
-            }
-        } else if (fields[0] == "SET_PHYSICS" && fields.size() == 9 &&
-                   isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.target = fields[1];
-            if (!parseApprovedPlanFloat(fields[2], action.physicsMass) ||
-                !parseApprovedPlanFloat(fields[3], action.physicsRestitution) ||
-                !parseApprovedPlanFloat(fields[6], action.physicsHalfExtents.x) ||
-                !parseApprovedPlanFloat(fields[7], action.physicsHalfExtents.y) ||
-                !parseApprovedPlanFloat(fields[8], action.physicsHalfExtents.z) ||
-                (fields[4] != "0" && fields[4] != "1") ||
-                (fields[5] != "0" && fields[5] != "1") ||
-                action.physicsMass < 0.05f || action.physicsMass > 10000.0f ||
-                action.physicsRestitution < 0.0f || action.physicsRestitution > 1.0f ||
-                action.physicsHalfExtents.x < 0.05f || action.physicsHalfExtents.x > 1000.0f ||
-                action.physicsHalfExtents.y < 0.05f || action.physicsHalfExtents.y > 1000.0f ||
-                action.physicsHalfExtents.z < 0.05f || action.physicsHalfExtents.z > 1000.0f) {
-                rejectPlan("configuracao fisica invalida."); return;
-            }
-            action.physicsUseGravity = fields[4] == "1";
-            action.physicsIsStatic = fields[5] == "1";
-        } else if (fields[0] == "SET_CAMERA" && fields.size() == 6 &&
-                   isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.target = fields[1];
-            if (!parseApprovedPlanFloat(fields[2], action.fovDegrees) ||
-                !parseApprovedPlanFloat(fields[3], action.nearPlane) ||
-                !parseApprovedPlanFloat(fields[4], action.farPlane) ||
-                (fields[5] != "0" && fields[5] != "1") ||
-                action.fovDegrees < 1.0f || action.fovDegrees > 179.0f ||
-                action.nearPlane < 0.001f || action.nearPlane > 99999.0f ||
-                action.farPlane <= action.nearPlane || action.farPlane > 100000.0f) {
-                rejectPlan("configuracao de camera invalida."); return;
-            }
-            action.primaryCamera = fields[5] == "1";
-        } else if (fields[0] == "SET_DIRECTIONAL_LIGHT" && fields.size() == 6 &&
-                   isValidApprovedPlanLabel(fields[1])) {
-            action.type = fields[0];
-            action.target = fields[1];
-            if (!parseApprovedPlanFloat(fields[2], action.lightColor.r) ||
-                !parseApprovedPlanFloat(fields[3], action.lightColor.g) ||
-                !parseApprovedPlanFloat(fields[4], action.lightColor.b) ||
-                !parseApprovedPlanFloat(fields[5], action.lightIntensity) ||
-                action.lightColor.r < 0.0f || action.lightColor.r > 1.0f ||
-                action.lightColor.g < 0.0f || action.lightColor.g > 1.0f ||
-                action.lightColor.b < 0.0f || action.lightColor.b > 1.0f ||
-                action.lightIntensity < 0.0f || action.lightIntensity > 100.0f) {
-                rejectPlan("configuracao de luz direcional invalida."); return;
-            }
-        } else if ((fields[0] == "ATTACH_LUA_SCRIPT" || fields[0] == "UPDATE_LUA_SCRIPT") &&
-                   fields.size() == 3 && isValidApprovedPlanLabel(fields[1]) &&
-                   !fields[2].empty() && fields[2].size() <= 240) {
-            const bool isUpdate = fields[0] == "UPDATE_LUA_SCRIPT";
-            action.type = fields[0];
-            action.target = fields[1];
-            action.scriptPath = fields[2];
-            const std::filesystem::path relative(action.scriptPath);
-            if (relative.is_absolute() || relative.has_root_name() ||
-                relative.has_root_directory() || relative.extension() != ".lua") {
-                rejectPlan("caminho do script invalido."); return;
-            }
-            for (const auto& part : relative) {
-                if (part == "." || part == "..") { rejectPlan("caminho do script invalido."); return; }
-            }
+        } else if (action.type == "ATTACH_LUA_SCRIPT" || action.type == "UPDATE_LUA_SCRIPT") {
+            const bool isUpdate = action.type == "UPDATE_LUA_SCRIPT";
             std::error_code pathError;
             const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), pathError);
             if (pathError) { rejectPlan("pasta Assets indisponivel."); return; }
-            const auto scriptFile = std::filesystem::weakly_canonical(assetsRoot / relative, pathError);
+            const auto scriptFile = std::filesystem::weakly_canonical(
+                assetsRoot / std::filesystem::path(action.scriptPath), pathError);
             if (pathError || !std::filesystem::is_regular_file(scriptFile, pathError) || pathError) {
                 rejectPlan("script Lua nao encontrado em Assets."); return;
             }
@@ -3025,13 +2886,14 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                 const auto stagedRoot = std::filesystem::weakly_canonical(aiRoot / "staged" / taskId, pathError);
                 if (pathError) { rejectPlan("pasta de atualizacao Lua preparada indisponivel."); return; }
                 auto stagedCursor = stagedRoot;
-                for (const auto& part : relative) {
+                for (const auto& part : std::filesystem::path(action.scriptPath)) {
                     stagedCursor /= part;
                     if (std::filesystem::is_symlink(stagedCursor, pathError) || pathError) {
                         rejectPlan("arquivo Lua preparado contem caminho simbolico invalido."); return;
                     }
                 }
-                sourceFile = std::filesystem::weakly_canonical(stagedRoot / relative, pathError);
+                sourceFile = std::filesystem::weakly_canonical(
+                    stagedRoot / std::filesystem::path(action.scriptPath), pathError);
                 if (pathError || !std::filesystem::is_regular_file(sourceFile, pathError) || pathError) {
                     rejectPlan("arquivo Lua preparado nao encontrado."); return;
                 }
@@ -3041,7 +2903,8 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                     rejectPlan("arquivo Lua preparado fora da pasta permitida."); return;
                 }
                 action.stagedScriptFile = sourceFile;
-                action.scriptBackupFile = aiRoot / "backups" / taskId / relative;
+                action.scriptBackupFile = aiRoot / "backups" / taskId /
+                    std::filesystem::path(action.scriptPath);
                 const auto backupFile = std::filesystem::weakly_canonical(action.scriptBackupFile, pathError);
                 if (pathError || !std::filesystem::is_regular_file(backupFile, pathError) || pathError) {
                     rejectPlan("backup do script Lua nao encontrado."); return;
@@ -3061,10 +2924,8 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             if (!scriptSystem_.validateSource(scriptSource, scriptError)) {
                 rejectPlan("sintaxe Lua invalida: " + scriptError); return;
             }
-        } else {
-            rejectPlan("acao desconhecida ou campos invalidos.");
-            return;
         }
+
         actions.push_back(std::move(action));
         if (actions.size() > actionCount) { rejectPlan("mais acoes que o declarado."); return; }
     }
