@@ -37,6 +37,18 @@ int main() {
           "parse explicit terrain-aware placement with vertical clearance");
     check(!parse({"SET_TRANSFORM","OakTree","","","","","","","1","1","1","WorldTerrain"},a,error),
           "reject terrain snapping without an explicit position");
+    check(parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                       "3","2","18","0.75"},a,error) &&
+          a.hasTerrainFootprint && a.terrainFootprintHalfWidth==3.0f &&
+          a.terrainFootprintHalfDepth==2.0f && a.terrainMaxSlopeDegrees==18.0f &&
+          a.terrainMaxHeightVariation==0.75f,
+          "parse terrain footprint and construction slope limits");
+    check(!parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                        "3","2","90","0.75"},a,error),
+          "reject construction slope limits above 89 degrees");
+    check(!parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                        "3","2","18","-0.1"},a,error),
+          "reject negative construction height variation");
     check(!parse({"SET_TRANSFORM","Player","","","","","","","","",""},a,error),
           "reject an empty transform");
     check(!parse({"SET_TRANSFORM","Player","1","2","3","","","","0","1","1"},a,error),
