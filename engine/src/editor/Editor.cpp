@@ -1,7 +1,6 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
-#include "aige/ai/ApprovedPlanProtocol.hpp"
-#include "aige/ai/ApprovedPlanFields.hpp"
+#include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 
