@@ -180,6 +180,41 @@ int main() {
     check(!system.isRunning(), "system stops");
     check(system.activeScriptCount() == 0, "stop clears script instances");
 
+    // Play startup is atomic: one broken enabled script must not leave a partial game running.
+    aige::Scene partialFailureScene;
+    const auto validBeforeFailure = partialFailureScene.createEntity("Valid Before Failure");
+    const auto missingScriptEntity = partialFailureScene.createEntity("Missing Script");
+    writeFile(root / "Assets" / "valid_before_failure.lua",
+        "function OnStart() end\\nfunction OnUpdate(dt) end\\n");
+    check(partialFailureScene.setScript(validBeforeFailure,
+        aige::ScriptComponent{"valid_before_failure.lua", true}),
+        "attach valid script before missing-script startup failure");
+    check(partialFailureScene.setScript(missingScriptEntity,
+        aige::ScriptComponent{"missing.lua", true}),
+        "attach enabled script whose file is missing");
+    aige::ScriptSystem partialFailureSystem;
+    check(!partialFailureSystem.start(partialFailureScene, (root / "Assets").string()),
+        "reject startup when any enabled Lua script file is missing");
+    check(!partialFailureSystem.isRunning() && partialFailureSystem.activeScriptCount() == 0,
+        "failed startup clears every previously created Lua instance");
+    check(!partialFailureSystem.lastError().empty(),
+        "missing-script startup failure exposes a useful diagnostic");
+
+    aige::Scene onStartFailureScene;
+    const auto onStartFailureEntity = onStartFailureScene.createEntity("OnStart Failure");
+    writeFile(root / "Assets" / "on_start_failure.lua",
+        "function OnStart() error('intentional startup failure') end\\n");
+    check(onStartFailureScene.setScript(onStartFailureEntity,
+        aige::ScriptComponent{"on_start_failure.lua", true}),
+        "attach script with a failing OnStart callback");
+    aige::ScriptSystem onStartFailureSystem;
+    check(!onStartFailureSystem.start(onStartFailureScene, (root / "Assets").string()),
+        "reject startup when an enabled script OnStart callback fails");
+    check(!onStartFailureSystem.isRunning() && onStartFailureSystem.activeScriptCount() == 0,
+        "OnStart failure leaves no partially running script system");
+    check(onStartFailureSystem.lastError().find("OnStart failed") != std::string::npos,
+        "OnStart failure reports which lifecycle callback failed");
+
     // A fresh run must reload script state and invoke OnStart exactly once.
     check(system.start(scene, (root / "Assets").string()), "restart script system");
     system.update(scene, 0.1f);
