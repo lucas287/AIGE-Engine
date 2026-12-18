@@ -103,6 +103,58 @@ int main() {
           error.find("ambiguo")!=std::string::npos,
           "reject ambiguous pre-existing target names");
 
+    const auto runFootprintPlacement = [&](float obstacleX, float obstacleY, bool obstacleStatic,
+                                           bool expectSuccess, const char* label) {
+        Scene placementScene;
+        const EntityId ground = placementScene.createEntity("Ground");
+        TerrainComponent terrain;
+        terrain.width = 5; terrain.depth = 5; terrain.cellSize = 1.0f;
+        terrain.origin = glm::vec2(-2.0f);
+        terrain.samples.assign(25, 0.0f);
+        placementScene.setTerrain(ground, terrain);
+
+        const EntityId structure = placementScene.createEntity("Structure");
+        PhysicsComponent structurePhysics;
+        structurePhysics.body.isStatic = true;
+        structurePhysics.body.useGravity = false;
+        placementScene.setPhysics(structure, structurePhysics);
+
+        const EntityId obstacle = placementScene.createEntity("Obstacle");
+        TransformComponent obstacleTransform;
+        obstacleTransform.value.position = glm::vec3(obstacleX, obstacleY, 0.0f);
+        placementScene.setTransform(obstacle, obstacleTransform);
+        PhysicsComponent obstaclePhysics;
+        obstaclePhysics.body.isStatic = obstacleStatic;
+        obstaclePhysics.body.useGravity = false;
+        placementScene.setPhysics(obstacle, obstaclePhysics);
+
+        auto place = action("SET_TRANSFORM", "Structure");
+        place.hasPosition = true;
+        place.position = glm::vec3(0.0f);
+        place.terrainTarget = "Ground";
+        place.hasTerrainFootprint = true;
+        place.terrainFootprintHalfWidth = 0.5f;
+        place.terrainFootprintHalfDepth = 0.5f;
+        place.terrainMaxSlopeDegrees = 45.0f;
+        place.terrainMaxHeightVariation = 1.0f;
+        const glm::vec3 originalPosition = placementScene.transform(structure)->value.position;
+        const bool applied = applyApprovedPlanActions(placementScene, {place}, before, last, error);
+        check(applied == expectSuccess, label);
+        if (!expectSuccess) {
+            check(error.find("colisor estatico") != std::string::npos &&
+                  placementScene.transform(structure)->value.position == originalPosition,
+                  "reject overlapping construction and roll back its transform");
+        }
+    };
+    runFootprintPlacement(0.75f, 0.0f, true, false,
+                          "reject construction overlapping a static collider");
+    runFootprintPlacement(1.0f, 0.0f, true, true,
+                          "allow construction footprints that only touch a static collider");
+    runFootprintPlacement(0.0f, 3.0f, true, true,
+                          "ignore static colliders separated vertically");
+    runFootprintPlacement(0.0f, 0.0f, false, true,
+                          "ignore dynamic colliders during static construction placement");
+
     if (failures) return 1;
     std::cout << "All approved-plan executor tests passed.\n";
     return 0;
