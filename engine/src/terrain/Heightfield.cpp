@@ -57,7 +57,10 @@ bool Heightfield::generate(std::uint32_t width, std::uint32_t depth,
     if (width < 2 || depth < 2 || width > MaxDimension || depth > MaxDimension ||
         count > MaxSamples || !finite(cellSize) || cellSize <= 0.0f ||
         !finite(origin.x) || !finite(origin.y) || !finite(amplitude) ||
-        amplitude < 0.0f || !finite(frequency) || frequency <= 0.0f ||
+        amplitude < 0.0f || amplitude > 100000.0f ||
+        !finite(frequency) || frequency <= 0.0f || frequency > 1.0f ||
+        !finite(origin.x + static_cast<float>(width - 1) * cellSize) ||
+        !finite(origin.y + static_cast<float>(depth - 1) * cellSize) ||
         octaves < 1 || octaves > 8) {
         return false;
     }
@@ -103,6 +106,8 @@ bool Heightfield::fromSamples(std::uint32_t width, std::uint32_t depth,
         count > MaxSamples || samples.size() != count ||
         !finite(cellSize) || cellSize <= 0.0f ||
         !finite(origin.x) || !finite(origin.y) ||
+        !finite(origin.x + static_cast<float>(width - 1) * cellSize) ||
+        !finite(origin.y + static_cast<float>(depth - 1) * cellSize) ||
         !std::all_of(samples.begin(), samples.end(), finite)) {
         return false;
     }
