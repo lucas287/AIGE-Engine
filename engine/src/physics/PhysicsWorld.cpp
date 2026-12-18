@@ -1,4 +1,5 @@
 #include "aige/physics/PhysicsWorld.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,41 @@ bool finiteVec3(const glm::vec3& value) {
 
 float inverseMass(const RigidBody& body) {
     return body.isStatic ? 0.0f : 1.0f / body.mass;
+}
+
+// Heightfields currently use an unrotated, positive-scale transform. This
+// keeps the physics query identical to the local-space mesh coordinates.
+bool terrainHeightAt(const Scene& scene, float worldX, float worldZ, float& worldHeight) {
+    bool found = false;
+    float highest = -std::numeric_limits<float>::infinity();
+    for (EntityId id : scene.entities()) {
+        const TerrainComponent* terrain = scene.terrain(id);
+        const TransformComponent* transform = scene.transform(id);
+        if (!terrain || !transform) continue;
+        const auto& tr = transform->value;
+        if (std::abs(tr.rotation.x) > 1.0e-5f ||
+            std::abs(tr.rotation.y) > 1.0e-5f ||
+            std::abs(tr.rotation.z) > 1.0e-5f ||
+            tr.scale.x <= 0.0f || tr.scale.y <= 0.0f || tr.scale.z <= 0.0f)
+            continue;
+
+        Heightfield heightfield;
+        if (!Heightfield::fromSamples(terrain->width, terrain->depth,
+                                      terrain->cellSize, terrain->origin,
+                                      terrain->samples, heightfield))
+            continue;
+        float localHeight = 0.0f;
+        const float localX = (worldX - tr.position.x) / tr.scale.x;
+        const float localZ = (worldZ - tr.position.z) / tr.scale.z;
+        if (!heightfield.sampleHeight(localX, localZ, localHeight)) continue;
+        const float surface = tr.position.y + localHeight * tr.scale.y;
+        if (finite(surface) && surface > highest) {
+            highest = surface;
+            found = true;
+        }
+    }
+    if (found) worldHeight = highest;
+    return found;
 }
 
 } // namespace
@@ -130,6 +166,13 @@ bool PhysicsWorld::isGrounded(const Scene& scene, EntityId entity, float toleran
         if (gap >= -tolerance && gap <= tolerance &&
             delta.x < playerExtent.x + otherExtent.x &&
             delta.z < playerExtent.z + otherExtent.z) return true;
+    }
+
+    float terrainSurface = 0.0f;
+    if (terrainHeightAt(scene, transform->value.position.x,
+                        transform->value.position.z, terrainSurface)) {
+        const float gap = playerBottom - terrainSurface;
+        if (gap >= -tolerance && gap <= tolerance) return true;
     }
 
     for (const auto& [rampId, ramp] : ramps_) {
@@ -311,6 +354,13 @@ bool PhysicsWorld::moveCharacter(Scene& scene, EntityId entity,
                 if (height <= maxStepHeight && height >= -maxStepHeight)
                     bestSupport = std::max(bestSupport, surface);
             }
+            float terrainSurface = 0.0f;
+            if (terrainHeightAt(scene, transform->value.position.x,
+                                transform->value.position.z, terrainSurface)) {
+                const float height = terrainSurface - feet;
+                if (height <= maxStepHeight && height >= -maxStepHeight)
+                    bestSupport = std::max(bestSupport, terrainSurface);
+            }
             if (std::isfinite(bestSupport))
                 transform->value.position.y = bestSupport + playerExtent.y + skin;
         }
@@ -434,6 +484,26 @@ void PhysicsWorld::simulate(Scene& scene, float deltaSeconds) {
                     b.body.velocity += impulse * invB;
                 }
             }
+        }
+    }
+
+    // Resolve downward motion against static heightfield surfaces after box
+    // contacts. The same sampled triangles are used by rendering and queries.
+    for (EntityId id : ids) {
+        BodyEntry& entry = bodies_.at(id);
+        if (entry.body.isStatic || entry.body.velocity.y > 0.0f) continue;
+        TransformComponent* transform = scene.transform(id);
+        if (!transform) continue;
+        const glm::vec3 extent = entry.collider.halfExtents *
+                                 glm::abs(transform->value.scale);
+        float surface = 0.0f;
+        if (!terrainHeightAt(scene, transform->value.position.x,
+                             transform->value.position.z, surface))
+            continue;
+        const float bottom = transform->value.position.y - extent.y;
+        if (bottom <= surface + 0.001f) {
+            transform->value.position.y = surface + extent.y;
+            entry.body.velocity.y = 0.0f;
         }
     }
 }
