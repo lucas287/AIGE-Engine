@@ -517,7 +517,7 @@ def test_terrain_aware_construction_serializes_footprint_constraints(tmp_path, m
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[5].endswith("WorldTerrain\\t3.0\\t2.0\\t12.0\\t0.5")
+    assert lines[5].endswith("WorldTerrain\t3.0\t2.0\t12.0\t0.5")
 
 
 def test_construction_footprint_constraints_require_valid_values(tmp_path, monkeypatch):
