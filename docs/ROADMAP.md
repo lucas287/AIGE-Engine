@@ -49,7 +49,10 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Lua player movement prototype with normalized diagonal movement, sprint and yaw-relative movement
 - [x] Lua physics bridge for grounded checks and jumping
 - [ ] Animation and full character controller
-- [ ] Terrain, navigation and world streaming — staged design in [PROCEDURAL_TERRAIN_PLAN.md](PROCEDURAL_TERRAIN_PLAN.md); implementation not started
+- [x] Deterministic heightfield terrain generation, scene persistence, rendering and character collision (initial implementation)
+- [x] Editor controls to generate, regenerate and remove terrain with bounded dimensions, seed and noise settings
+- [ ] AI terrain-generation action and terrain-aware construction planning
+- [ ] Terrain collision caching, navigation and world streaming
 
 ## AI development workflow
 

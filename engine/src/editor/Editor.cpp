@@ -3,6 +3,7 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -1629,6 +1630,83 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
+
+    ImGui::Separator();
+    ImGui::Text("Terreno procedural");
+
+    if (const TerrainComponent* terrain = scene.terrain(selectedEntity_)) {
+        ImGui::Text("Terreno atual: %u x %u", terrain->width, terrain->depth);
+        ImGui::TextDisabled("Amostras: %zu | Celula: %.2f", terrain->samples.size(), terrain->cellSize);
+    } else {
+        ImGui::TextDisabled("Este objeto ainda nao possui terreno.");
+    }
+
+    ImGui::TextWrapped("Gere uma superficie de altura com ruido deterministico. O terreno sera salvo junto com a cena.");
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputInt("Largura (vertices)", &terrainWidth_);
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputInt("Profundidade (vertices)", &terrainDepth_);
+    terrainWidth_ = std::clamp(terrainWidth_, 2, 1024);
+    terrainDepth_ = std::clamp(terrainDepth_, 2, 1024);
+    while (static_cast<std::uint64_t>(terrainWidth_) * static_cast<std::uint64_t>(terrainDepth_) >
+           Heightfield::MaxSamples) {
+        if (terrainDepth_ >= terrainWidth_) --terrainDepth_;
+        else --terrainWidth_;
+    }
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::DragFloat("Tamanho da celula", &terrainCellSize_, 0.05f, 0.1f, 100.0f, "%.2f");
+    terrainCellSize_ = glm::clamp(terrainCellSize_, 0.1f, 100.0f);
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::DragFloat("Amplitude", &terrainAmplitude_, 0.1f, 0.0f, 1000.0f, "%.2f");
+    terrainAmplitude_ = glm::clamp(terrainAmplitude_, 0.0f, 1000.0f);
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::DragFloat("Frequencia", &terrainFrequency_, 0.005f, 0.001f, 10.0f, "%.3f");
+    terrainFrequency_ = glm::clamp(terrainFrequency_, 0.001f, 10.0f);
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputInt("Semente", &terrainSeed_);
+    terrainSeed_ = std::max(0, terrainSeed_);
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::SliderInt("Camadas de ruido", &terrainOctaves_, 1, 8);
+
+    if (ImGui::Button("Gerar / atualizar terreno", ImVec2(-1.0f, 0.0f))) {
+        Heightfield generated;
+        const glm::vec2 origin(
+            -0.5f * static_cast<float>(terrainWidth_ - 1) * terrainCellSize_,
+            -0.5f * static_cast<float>(terrainDepth_ - 1) * terrainCellSize_);
+        if (Heightfield::generate(
+                static_cast<std::uint32_t>(terrainWidth_),
+                static_cast<std::uint32_t>(terrainDepth_),
+                terrainCellSize_, origin,
+                static_cast<std::uint32_t>(terrainSeed_),
+                terrainAmplitude_, terrainFrequency_,
+                static_cast<std::uint32_t>(terrainOctaves_), generated)) {
+            TerrainComponent component;
+            component.width = generated.width();
+            component.depth = generated.depth();
+            component.cellSize = generated.cellSize();
+            component.origin = generated.origin();
+            component.samples = generated.samples();
+            pushUndo(scene);
+            if (scene.setTerrain(selectedEntity_, component)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Terreno procedural gerado e aplicado ao objeto.";
+            } else {
+                statusMessage_ = "O terreno foi gerado, mas a cena rejeitou os dados.";
+            }
+        } else {
+            statusMessage_ = "Nao foi possivel gerar o terreno com esses parametros.";
+        }
+    }
+    if (scene.terrain(selectedEntity_)) {
+        if (ImGui::Button("Remover terreno", ImVec2(-1.0f, 0.0f))) {
+            pushUndo(scene);
+            if (scene.removeTerrain(selectedEntity_)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Terreno removido do objeto.";
+            }
+        }
+    }
+    ImGui::TextDisabled("A origem e centralizada no objeto. A rotacao do terreno ainda nao e suportada pela fisica.");
 
     ImGui::Separator();
     ImGui::Text("Camera");
