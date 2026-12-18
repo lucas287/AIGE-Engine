@@ -1,5 +1,4 @@
 #include "aige/scene/Scene.hpp"
-#include "aige/terrain/Heightfield.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -103,9 +102,21 @@ bool finiteTransform(const Transform& value) {
 }
 
 bool validTerrain(const TerrainComponent& value) {
-    Heightfield field;
-    return Heightfield::fromSamples(value.width, value.depth, value.cellSize,
-                                    value.origin, value.samples, field);
+    constexpr std::uint32_t maxDimension = 1025;
+    constexpr std::uint64_t maxSamples = 1'048'576;
+    if (value.width < 2 || value.depth < 2 ||
+        value.width > maxDimension || value.depth > maxDimension ||
+        static_cast<std::uint64_t>(value.width) * value.depth > maxSamples ||
+        value.samples.size() != static_cast<std::size_t>(value.width) * value.depth ||
+        !std::isfinite(value.cellSize) || value.cellSize <= 0.0f ||
+        !std::isfinite(value.origin.x) || !std::isfinite(value.origin.y)) {
+        return false;
+    }
+    const float maxX = value.origin.x + static_cast<float>(value.width - 1) * value.cellSize;
+    const float maxZ = value.origin.y + static_cast<float>(value.depth - 1) * value.cellSize;
+    if (!std::isfinite(maxX) || !std::isfinite(maxZ)) return false;
+    return std::all_of(value.samples.begin(), value.samples.end(),
+                       [](float sample) { return std::isfinite(sample); });
 }
 
 } // namespace
