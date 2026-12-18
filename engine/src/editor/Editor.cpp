@@ -1,7 +1,6 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
-#include "aige/ai/ApprovedPlanProtocol.hpp"
-#include "aige/ai/ApprovedPlanFields.hpp"
+#include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 
@@ -2832,25 +2831,16 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     std::istringstream input(contents);
     std::string taskId;
-    std::size_t actionCount = 0;
-    std::string headerError;
-    if (!readApprovedPlanHeader(input, taskId, actionCount, headerError)) {
-        rejectPlan(headerError);
+    std::vector<ApprovedPlanAction> actions;
+    std::string documentError;
+    if (!readApprovedPlanDocument(input, taskId, actions, documentError)) {
+        rejectPlan(documentError);
         return;
     }
 
-    std::vector<ApprovedPlanAction> actions;
-    actions.reserve(actionCount);
-    std::string line;
-    while (std::getline(input, line)) {
-        const auto fields = splitApprovedPlanFields(line);
-        ApprovedPlanAction action;
-        std::string actionError;
-        if (!parseApprovedPlanAction(fields, actions.empty(), action, actionError)) {
-            rejectPlan(actionError);
-            return;
-        }
-
+    // The document reader validates the complete protocol before any filesystem work.
+    // Keep project-bound path checks and Lua source validation in the editor layer.
+    for (auto& action : actions) {
         if (action.type == "SET_MESH") {
             std::error_code pathError;
             const auto assetsRoot = std::filesystem::weakly_canonical(currentProject_.assetsPath(), pathError);
@@ -2927,10 +2917,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             }
         }
 
-        actions.push_back(std::move(action));
-        if (actions.size() > actionCount) { rejectPlan("mais acoes que o declarado."); return; }
     }
-    if (actions.size() != actionCount) { rejectPlan("quantidade de acoes nao corresponde ao arquivo."); return; }
 
     const bool createsScene = !actions.empty() && actions.front().type == "CREATE_SCENE";
     Scene generatedScene;
