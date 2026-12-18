@@ -52,6 +52,9 @@ class PlannedAction(BaseModel):
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
+    terrain_footprint_half_extents: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    terrain_max_slope_degrees: float | None = Field(default=None, ge=0.0, le=89.0)
+    terrain_max_height_variation: float | None = Field(default=None, ge=0.0, le=1000.0)
     rotation: list[float] | None = None
     scale: list[float] | None = None
     base_color: list[float] | None = None
