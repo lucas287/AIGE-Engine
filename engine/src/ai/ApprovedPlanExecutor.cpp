@@ -2,6 +2,7 @@
 #include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 namespace aige {
@@ -48,6 +49,27 @@ bool buildTargetMap(const Scene& scene,
         }
     }
     return true;
+}
+
+bool overlapsStaticCollider(const Scene& scene, EntityId candidateId,
+                            const glm::vec3& center, const glm::vec3& halfExtents) {
+    for (const EntityId otherId : scene.entities()) {
+        if (otherId == candidateId) continue;
+        const PhysicsComponent* physics = scene.physics(otherId);
+        const TransformComponent* transform = scene.transform(otherId);
+        if (!physics || !physics->body.isStatic || !transform) continue;
+
+        const glm::vec3 otherHalf(
+            physics->collider.halfExtents.x * std::abs(transform->value.scale.x),
+            physics->collider.halfExtents.y * std::abs(transform->value.scale.y),
+            physics->collider.halfExtents.z * std::abs(transform->value.scale.z));
+        const glm::vec3 delta = center - transform->value.position;
+        if (std::abs(delta.x) < halfExtents.x + otherHalf.x &&
+            std::abs(delta.y) < halfExtents.y + otherHalf.y &&
+            std::abs(delta.z) < halfExtents.z + otherHalf.z)
+            return true;
+    }
+    return false;
 }
 }
 
@@ -147,6 +169,20 @@ bool applyApprovedPlanActions(Scene& scene,
             }
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
             if (action.hasScale) transform->value.scale = action.scale;
+            if (action.hasTerrainFootprint && !action.terrainTarget.empty()) {
+                const PhysicsComponent* candidatePhysics = scene.physics(targets[action.target]);
+                const float halfHeight = candidatePhysics
+                    ? candidatePhysics->collider.halfExtents.y *
+                      std::abs(transform->value.scale.y)
+                    : 0.5f * std::abs(transform->value.scale.y);
+                const glm::vec3 footprintHalfExtents(
+                    action.terrainFootprintHalfWidth,
+                    halfHeight,
+                    action.terrainFootprintHalfDepth);
+                if (overlapsStaticCollider(scene, targets[action.target],
+                                           transform->value.position, footprintHalfExtents))
+                    return fail("area da construcao sobrepoe um colisor estatico.");
+            }
         } else if (action.type == "SET_MESH") {
             if (!scene.setMesh(targets[action.target], action.scriptPath))
                 return fail("modelo OBJ nao aplicado.");
