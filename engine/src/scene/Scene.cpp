@@ -679,7 +679,7 @@ bool Scene::loadFromFile(const std::string& path) {
             if (hasTerrain == 1) {
                 if (!(file >> terrainValue.width >> terrainValue.depth >> terrainValue.cellSize
                           >> terrainValue.origin.x >> terrainValue.origin.y >> terrainSampleCount) ||
-                    terrainSampleCount > Heightfield::MaxSamples ||
+                    terrainSampleCount > 1'048'576 ||
                     terrainSampleCount != static_cast<std::uint64_t>(terrainValue.width) * terrainValue.depth) return false;
                 terrainValue.samples.resize(static_cast<std::size_t>(terrainSampleCount));
                 for (float& sample : terrainValue.samples) if (!(file >> sample)) return false;
