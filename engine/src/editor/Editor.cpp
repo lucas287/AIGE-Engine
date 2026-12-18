@@ -3,6 +3,7 @@
 #include "aige/ai/ApprovedPlanProtocol.hpp"
 #include "aige/ai/ApprovedPlanFields.hpp"
 #include "aige/ai/ApprovedPlanAction.hpp"
+#include "aige/ai/ApprovedPlanExecutor.hpp"
 
 #include "imgui.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -2958,109 +2959,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     }
     Scene& activeScene = *workingScene;
 
-    std::unordered_map<std::string, EntityId> targets;
-    std::vector<std::string> plannedNames;
-    for (const EntityId id : activeScene.entities()) {
-        if (const NameComponent* entityName = activeScene.name(id)) {
-            if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
-            else targets.emplace(entityName->value, id);
-        }
-    }
-    for (const auto& action : actions) {
-        if (action.type == "CREATE_SCENE") continue;
-        if (action.type == "CREATE_ENTITY") {
-            if (targets.contains(action.name)) { rejectPlan("nome de objeto duplicado ou ambiguo."); return; }
-            targets.emplace(action.name, InvalidEntity);
-            plannedNames.push_back(action.name);
-        } else {
-            const auto target = targets.find(action.target);
-            const bool isPlanned = std::find(plannedNames.begin(), plannedNames.end(), action.target) != plannedNames.end();
-            if (target == targets.end() || (target->second == InvalidEntity && !isPlanned)) {
-                rejectPlan("objeto alvo inexistente ou ambiguo: " + action.target); return;
-            }
-        }
-    }
-
-    const SceneSnapshot before = activeScene.createSnapshot();
+    SceneSnapshot before;
     if (!createsScene) pushUndo(activeScene);
     EntityId lastCreated = InvalidEntity;
-    for (const auto& action : actions) {
-        if (action.type == "CREATE_SCENE") continue;
-        if (action.type == "CREATE_ENTITY") {
-            lastCreated = activeScene.createEntity(action.name);
-            if (lastCreated == InvalidEntity) {
-                activeScene.restoreSnapshot(before);
-                rejectPlan("nao foi possivel criar todos os objetos."); return;
-            }
-            targets[action.name] = lastCreated;
-        } else if (action.type == "SET_TRANSFORM") {
-            TransformComponent* transform = activeScene.transform(targets[action.target]);
-            if (!transform) { activeScene.restoreSnapshot(before); rejectPlan("transformacao nao aplicada."); return; }
-            if (action.hasPosition) transform->value.position = action.position;
-            if (action.hasRotation) transform->value.rotationEuler = action.rotation;
-            if (action.hasScale) transform->value.scale = action.scale;
-        } else if (action.type == "SET_MESH") {
-            if (!activeScene.setMesh(targets[action.target], action.scriptPath)) {
-                activeScene.restoreSnapshot(before); rejectPlan("modelo OBJ nao aplicado."); return;
-            }
-        } else if (action.type == "SET_MATERIAL") {
-            MaterialComponent material = activeScene.material(targets[action.target])
-                ? *activeScene.material(targets[action.target]) : MaterialComponent{};
-            material.baseColor = action.baseColor;
-            material.roughness = action.roughness;
-            material.metallic = action.metallic;
-            if (!activeScene.setMaterial(targets[action.target], material)) {
-                activeScene.restoreSnapshot(before); rejectPlan("material nao aplicado."); return;
-            }
-        } else if (action.type == "SET_PHYSICS") {
-            PhysicsComponent physics = activeScene.physics(targets[action.target])
-                ? *activeScene.physics(targets[action.target]) : PhysicsComponent{};
-            physics.collider.halfExtents = action.physicsHalfExtents;
-            physics.body.mass = action.physicsMass;
-            physics.body.restitution = action.physicsRestitution;
-            physics.body.velocity = glm::vec3(0.0f);
-            physics.body.useGravity = action.physicsUseGravity;
-            physics.body.isStatic = action.physicsIsStatic;
-            physics.isRamp = false;
-            if (!activeScene.setPhysics(targets[action.target], physics)) {
-                activeScene.restoreSnapshot(before); rejectPlan("corpo fisico nao aplicado."); return;
-            }
-        } else if (action.type == "SET_CAMERA") {
-            CameraComponent camera = activeScene.camera(targets[action.target])
-                ? *activeScene.camera(targets[action.target]) : CameraComponent{};
-            camera.verticalFovDegrees = action.fovDegrees;
-            camera.nearPlane = action.nearPlane;
-            camera.farPlane = action.farPlane;
-            camera.primary = action.primaryCamera;
-            if (!activeScene.setCamera(targets[action.target], camera)) {
-                activeScene.restoreSnapshot(before); rejectPlan("camera nao aplicada."); return;
-            }
-            if (camera.primary) {
-                for (const EntityId id : activeScene.entities()) {
-                    if (id == targets[action.target]) continue;
-                    const CameraComponent* other = activeScene.camera(id);
-                    if (other && other->primary) {
-                        CameraComponent nonPrimary = *other;
-                        nonPrimary.primary = false;
-                        if (!activeScene.setCamera(id, nonPrimary)) {
-                            activeScene.restoreSnapshot(before); rejectPlan("nao foi possivel definir a camera principal."); return;
-                        }
-                    }
-                }
-            }
-        } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
-            DirectionalLightComponent light = activeScene.directionalLight(targets[action.target])
-                ? *activeScene.directionalLight(targets[action.target]) : DirectionalLightComponent{};
-            light.color = action.lightColor;
-            light.intensity = action.lightIntensity;
-            if (!activeScene.setDirectionalLight(targets[action.target], light)) {
-                activeScene.restoreSnapshot(before); rejectPlan("luz direcional nao aplicada."); return;
-            }
-        } else if (action.type == "ATTACH_LUA_SCRIPT" || action.type == "UPDATE_LUA_SCRIPT") {
-            if (!activeScene.setScript(targets[action.target], ScriptComponent{action.scriptPath, true})) {
-                activeScene.restoreSnapshot(before); rejectPlan("nao foi possivel anexar o script."); return;
-            }
-        }
+    std::string applyError;
+    if (!applyApprovedPlanActions(activeScene, actions, before, lastCreated, applyError)) {
+        rejectPlan(applyError);
+        return;
     }
 
     // Preflight every destination against the approval-time backup before changing any live asset.
