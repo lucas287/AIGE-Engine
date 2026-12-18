@@ -174,6 +174,11 @@ int main() {
     invalidTerrain = terrainData;
     invalidTerrain.samples[0] = std::numeric_limits<float>::quiet_NaN();
     check(!scene.setTerrain(player, invalidTerrain), "reject non-finite terrain sample");
+    const auto terrainCopyEntity = scene.duplicateEntity(player, "Terrain Copy");
+    check(terrainCopyEntity != aige::InvalidEntity && scene.terrain(terrainCopyEntity) &&
+          scene.terrain(terrainCopyEntity)->samples.size() == terrainData.samples.size() &&
+          near(scene.terrain(terrainCopyEntity)->samples[2], 2.0f),
+          "duplicate preserves independent terrain component data");
 
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
@@ -260,6 +265,17 @@ int main() {
         version2 << "2 1\n";
         version2 << "1 \"Version Two\" 0 0 0 0 0 0 1 1 1\n";
     }
+    const fs::path version9File = testDir / "version9.aige";
+    {
+        std::ofstream version9(version9File);
+        version9 << "AIGE_SCENE 9\\n2 1\\n";
+        version9 << "1 \\"Version Nine\\" 0 0 0 0 0 0 1 1 1 \\"\\" 0 0 0 0 0\\n";
+    }
+    Scene version9Scene;
+    check(version9Scene.loadFromFile(version9File.string()), "load legacy version 9 scene");
+    check(version9Scene.entities().size() == 1 && !version9Scene.terrain(version9Scene.entities().front()),
+          "version 9 scene loads without terrain data");
+
     Scene version2Scene;
     check(version2Scene.loadFromFile(version2File.string()), "load legacy version 2 scene");
     check(version2Scene.entities().size() == 1 && !version2Scene.mesh(version2Scene.entities().front()),
