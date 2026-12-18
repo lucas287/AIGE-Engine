@@ -4,6 +4,7 @@
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -175,10 +176,16 @@ int main() {
     ObjMeshData playerMesh;
     ObjMeshData floorMesh;
     std::string meshError;
-    check(ObjLoader::load(assets / runtimeScene.mesh(player)->assetId, playerMesh, &meshError) &&
+    const MeshComponent* playerMeshComponent = player != InvalidEntity
+        ? runtimeScene.mesh(player) : nullptr;
+    const MeshComponent* floorMeshComponent = floor != InvalidEntity
+        ? runtimeScene.mesh(floor) : nullptr;
+    check(playerMeshComponent &&
+          ObjLoader::load(assets / playerMeshComponent->assetId, playerMesh, &meshError) &&
           !playerMesh.positions.empty() && !playerMesh.indices.empty(),
           "import the generated player OBJ through the production mesh loader");
-    check(ObjLoader::load(assets / runtimeScene.mesh(floor)->assetId, floorMesh, &meshError) &&
+    check(floorMeshComponent &&
+          ObjLoader::load(assets / floorMeshComponent->assetId, floorMesh, &meshError) &&
           !floorMesh.positions.empty() && !floorMesh.indices.empty(),
           "import the generated floor OBJ through the production mesh loader");
 
