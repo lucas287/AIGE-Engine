@@ -101,6 +101,24 @@ bool finiteTransform(const Transform& value) {
            value.scale.x > 0.0f && value.scale.y > 0.0f && value.scale.z > 0.0f;
 }
 
+bool validTerrain(const TerrainComponent& value) {
+    constexpr std::uint32_t maxDimension = 1025;
+    constexpr std::uint64_t maxSamples = 1'048'576;
+    if (value.width < 2 || value.depth < 2 ||
+        value.width > maxDimension || value.depth > maxDimension ||
+        static_cast<std::uint64_t>(value.width) * value.depth > maxSamples ||
+        value.samples.size() != static_cast<std::size_t>(value.width) * value.depth ||
+        !std::isfinite(value.cellSize) || value.cellSize <= 0.0f ||
+        !std::isfinite(value.origin.x) || !std::isfinite(value.origin.y)) {
+        return false;
+    }
+    const float maxX = value.origin.x + static_cast<float>(value.width - 1) * value.cellSize;
+    const float maxZ = value.origin.y + static_cast<float>(value.depth - 1) * value.cellSize;
+    if (!std::isfinite(maxX) || !std::isfinite(maxZ)) return false;
+    return std::all_of(value.samples.begin(), value.samples.end(),
+                       [](float sample) { return std::isfinite(sample); });
+}
+
 } // namespace
 
 EntityId Scene::createEntity(const std::string& name) {
@@ -138,6 +156,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const CameraComponent* sourceCamera = camera(source);
     const bool hasCameraCopy = sourceCamera != nullptr;
     const CameraComponent cameraCopy = sourceCamera ? *sourceCamera : CameraComponent{};
+    const TerrainComponent* sourceTerrain = terrain(source);
+    const bool hasTerrainCopy = sourceTerrain != nullptr;
+    const TerrainComponent terrainCopy = sourceTerrain ? *sourceTerrain : TerrainComponent{};
     const DirectionalLightComponent* sourceLight = directionalLight(source);
     const bool hasLightCopy = sourceLight != nullptr;
     const DirectionalLightComponent lightCopy = sourceLight ? *sourceLight : DirectionalLightComponent{};
@@ -171,6 +192,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
+    if (hasTerrainCopy && !setTerrain(duplicate, terrainCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
     if (hasLightCopy && !setDirectionalLight(duplicate, lightCopy)) {
         destroyEntity(duplicate);
         return InvalidEntity;
@@ -189,6 +214,7 @@ bool Scene::destroyEntity(EntityId id) {
     scripts_.erase(id);
     cameras_.erase(id);
     directionalLights_.erase(id);
+    terrains_.erase(id);
     return true;
 }
 
@@ -227,7 +253,9 @@ SceneSnapshot Scene::createSnapshot() const {
                                          camera(id) ? *camera(id) : CameraComponent{},
                                          camera(id) != nullptr,
                                          directionalLight(id) ? *directionalLight(id) : DirectionalLightComponent{},
-                                         directionalLight(id) != nullptr});
+                                         directionalLight(id) != nullptr,
+                                         terrain(id) ? *terrain(id) : TerrainComponent{},
+                                         terrain(id) != nullptr});
         }
     }
     return snapshot;
@@ -249,6 +277,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             (entity.hasScript && !validScriptAssetPath(entity.script.assetPath)) ||
             (entity.hasCamera && !validCamera(entity.camera)) ||
             (entity.hasDirectionalLight && !validDirectionalLight(entity.directionalLight)) ||
+            (entity.hasTerrain && !validTerrain(entity.terrain)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -267,6 +296,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.cameras_.emplace(entity.id, entity.camera);
         if (entity.hasDirectionalLight)
             restored.directionalLights_.emplace(entity.id, entity.directionalLight);
+        if (entity.hasTerrain)
+            restored.terrains_.emplace(entity.id, entity.terrain);
     }
 
     *this = std::move(restored);
@@ -388,6 +419,23 @@ bool Scene::removeDirectionalLight(EntityId id) {
     return true;
 }
 
+const TerrainComponent* Scene::terrain(EntityId id) const {
+    const auto it = terrains_.find(id);
+    return it == terrains_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setTerrain(EntityId id, const TerrainComponent& value) {
+    if (!exists(id) || !validTerrain(value)) return false;
+    terrains_[id] = value;
+    return true;
+}
+
+bool Scene::removeTerrain(EntityId id) {
+    if (!exists(id)) return false;
+    terrains_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -404,8 +452,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 9 adds camera and directional-light components.
-        file << "AIGE_SCENE 9\n";
+        // Version 10 adds persistent heightfield terrain samples.
+        file << "AIGE_SCENE 10\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -469,6 +517,13 @@ bool Scene::saveToFile(const std::string& path) const {
                 file << ' ' << 1 << ' ' << lightValue->color.r << ' ' << lightValue->color.g
                      << ' ' << lightValue->color.b << ' ' << lightValue->intensity;
             } else { file << " 0"; }
+            if (const TerrainComponent* terrainValue = terrain(id)) {
+                if (!validTerrain(*terrainValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << terrainValue->width << ' ' << terrainValue->depth
+                     << ' ' << terrainValue->cellSize << ' ' << terrainValue->origin.x
+                     << ' ' << terrainValue->origin.y << ' ' << terrainValue->samples.size();
+                for (const float sample : terrainValue->samples) file << ' ' << sample;
+            } else { file << " 0"; }
             file << '\n';
         }
 
@@ -516,7 +571,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9)) {
+        (version < 1 || version > 10)) {
         return false;
     }
 
@@ -556,6 +611,9 @@ bool Scene::loadFromFile(const std::string& path) {
         int cameraPrimary = 0;
         DirectionalLightComponent lightValue{};
         int hasLight = 0;
+        TerrainComponent terrainValue{};
+        int hasTerrain = 0;
+        std::uint64_t terrainSampleCount = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -616,12 +674,25 @@ bool Scene::loadFromFile(const std::string& path) {
                                       >> lightValue.color.b >> lightValue.intensity)) return false;
         }
 
+        if (version >= 10) {
+            if (!(file >> hasTerrain) || (hasTerrain != 0 && hasTerrain != 1)) return false;
+            if (hasTerrain == 1) {
+                if (!(file >> terrainValue.width >> terrainValue.depth >> terrainValue.cellSize
+                          >> terrainValue.origin.x >> terrainValue.origin.y >> terrainSampleCount) ||
+                    terrainSampleCount > 1'048'576 ||
+                    terrainSampleCount != static_cast<std::uint64_t>(terrainValue.width) * terrainValue.depth) return false;
+                terrainValue.samples.resize(static_cast<std::size_t>(terrainSampleCount));
+                for (float& sample : terrainValue.samples) if (!(file >> sample)) return false;
+            }
+        }
+
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
             (hasMaterial == 1 && !validMaterial(materialValue)) ||
             (hasScript == 1 && !validScriptAssetPath(scriptValue.assetPath)) ||
             (hasCamera == 1 && !validCamera(cameraValue)) ||
             (hasLight == 1 && !validDirectionalLight(lightValue)) ||
+            (hasTerrain == 1 && !validTerrain(terrainValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -636,6 +707,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (hasScript == 1 && !loaded.setScript(id, scriptValue)) return false;
         if (hasCamera == 1 && !loaded.setCamera(id, cameraValue)) return false;
         if (hasLight == 1 && !loaded.setDirectionalLight(id, lightValue)) return false;
+        if (hasTerrain == 1 && !loaded.setTerrain(id, terrainValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
