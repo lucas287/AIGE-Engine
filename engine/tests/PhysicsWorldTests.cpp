@@ -156,6 +156,66 @@ int main() {
           stepScene.transform(stepPlayer)->value.position.x > 0.49f,
           "character climbs a low step without getting stuck");
 
+    // Heightfield terrain is a walkable static surface for characters.
+    aige::Scene terrainScene;
+    aige::PhysicsWorld terrainWorld({0.0f, -9.81f, 0.0f});
+    const auto terrainPlayer = terrainScene.createEntity("Terrain Player");
+    const auto terrainEntity = terrainScene.createEntity("Heightfield Terrain");
+    aige::TerrainComponent terrain;
+    terrain.width = 3;
+    terrain.depth = 3;
+    terrain.cellSize = 1.0f;
+    terrain.origin = {-1.0f, -1.0f};
+    terrain.samples = {0.0f, 0.5f, 1.0f,
+                       0.0f, 0.5f, 1.0f,
+                       0.0f, 0.5f, 1.0f};
+    check(terrainScene.setTerrain(terrainEntity, terrain),
+          "attach sloped heightfield terrain to scene");
+    terrainScene.transform(terrainPlayer)->value.position = {-0.5f, 0.75f, 0.0f};
+    aige::RigidBody terrainPlayerBody;
+    terrainPlayerBody.useGravity = false;
+    check(terrainWorld.addBoxBody(terrainPlayer, {{0.25f, 0.5f, 0.25f}},
+                                  terrainPlayerBody),
+          "register character above heightfield terrain");
+    check(terrainWorld.isGrounded(terrainScene, terrainPlayer, 0.08f),
+          "grounded query recognizes heightfield surface");
+    check(terrainWorld.jump(terrainScene, terrainPlayer, 4.0f),
+          "character can jump from heightfield terrain");
+    terrainWorld.rigidBody(terrainPlayer)->velocity.y = 0.0f;
+    terrainScene.transform(terrainPlayer)->value.position.y = 0.75f;
+    check(terrainWorld.moveCharacter(terrainScene, terrainPlayer,
+                                     {0.5f, 0.0f, 0.0f}, 0.6f),
+          "character can traverse uphill over heightfield");
+    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.0f, 0.01f),
+          "character height follows the sampled terrain slope");
+    check(terrainWorld.moveCharacter(terrainScene, terrainPlayer,
+                                     {0.5f, 0.0f, 0.0f}, 0.6f),
+          "character can continue over the terrain crest");
+    check(near(terrainScene.transform(terrainPlayer)->value.position.y, 1.25f, 0.01f),
+          "character follows terrain elevation at the next sample");
+
+    aige::Scene fallingTerrainScene;
+    aige::PhysicsWorld fallingTerrainWorld({0.0f, -9.81f, 0.0f});
+    const auto fallingTerrainPlayer = fallingTerrainScene.createEntity("Falling Terrain Player");
+    const auto flatTerrainEntity = fallingTerrainScene.createEntity("Flat Heightfield");
+    aige::TerrainComponent flatTerrain;
+    flatTerrain.width = 2;
+    flatTerrain.depth = 2;
+    flatTerrain.samples = {1.0f, 1.0f, 1.0f, 1.0f};
+    check(fallingTerrainScene.setTerrain(flatTerrainEntity, flatTerrain),
+          "attach flat heightfield for falling-body test");
+    fallingTerrainScene.transform(fallingTerrainPlayer)->value.position = {0.5f, 3.0f, 0.5f};
+    aige::RigidBody fallingTerrainBody;
+    check(fallingTerrainWorld.addBoxBody(fallingTerrainPlayer, {{0.25f, 0.5f, 0.25f}},
+                                         fallingTerrainBody),
+          "register falling body above terrain");
+    for (int i = 0; i < 90; ++i)
+        fallingTerrainWorld.step(fallingTerrainScene, 1.0f / 60.0f);
+    check(near(fallingTerrainScene.transform(fallingTerrainPlayer)->value.position.y, 1.5f, 0.02f),
+          "gravity lands dynamic body on heightfield without tunneling");
+    check(near(fallingTerrainWorld.rigidBody(fallingTerrainPlayer)->velocity.y, 0.0f),
+          "heightfield landing cancels downward velocity");
+
     aige::Scene ceilingScene;
     aige::PhysicsWorld ceilingWorld({0.0f, 0.0f, 0.0f});
     const auto ceilingPlayer = ceilingScene.createEntity("Ceiling Player");

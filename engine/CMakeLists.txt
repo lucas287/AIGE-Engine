@@ -168,6 +168,7 @@ if(BUILD_TESTING)
         tests/PhysicsWorldTests.cpp
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_physics_tests PRIVATE
         include
@@ -215,6 +216,7 @@ if(BUILD_TESTING)
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/core/Log.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_script_system_tests PRIVATE
         include
@@ -237,6 +239,7 @@ if(BUILD_TESTING)
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/core/Log.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_playable_project_integration_tests PRIVATE
         include
@@ -252,6 +255,7 @@ if(BUILD_TESTING)
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/core/Log.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_lua_runtime_tests PRIVATE
         include
