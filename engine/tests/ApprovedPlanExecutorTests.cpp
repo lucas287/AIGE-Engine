@@ -67,6 +67,9 @@ int main() {
     std::vector<ApprovedPlanAction> invalid;
     auto first=action("CREATE_ENTITY"); first.name="Should Not Exist"; invalid.push_back(first);
     invalid.push_back(action("SET_TRANSFORM","Missing Target"));
+    check(!validateApprovedPlanTargets(scene,invalid,error) &&
+          error.find("inexistente")!=std::string::npos,
+          "preflight missing targets without mutating the scene");
     check(!applyApprovedPlanActions(scene,invalid,before,last,error) &&
           error.find("inexistente")!=std::string::npos,
           "reject a batch with a missing target before mutation");
