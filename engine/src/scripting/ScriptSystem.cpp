@@ -86,7 +86,8 @@ bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory, Physi
             lastError_ = "Invalid or unavailable Lua script for entity " + std::to_string(id) +
                 ": " + component->assetPath;
             log(LogLevel::Error, lastError_);
-            continue;
+            stop();
+            return false;
         }
 
         auto instance = std::make_unique<ScriptInstance>();
@@ -95,17 +96,18 @@ bool ScriptSystem::start(Scene& scene, const std::string& assetsDirectory, Physi
             lastError_ = "Failed to initialize script for entity " + std::to_string(id) +
                 ": " + instance->runtime.lastError();
             log(LogLevel::Error, lastError_);
-            continue;
+            stop();
+            return false;
         }
         if (physicsWorld) instance->runtime.bindPhysicsWorld(*physicsWorld);
         if (!instance->runtime.callFunction("OnStart")) {
             lastError_ = "OnStart failed for entity " + std::to_string(id) +
                 ": " + instance->runtime.lastError();
             log(LogLevel::Error, lastError_);
-            instance->failed = true;
-        } else {
-            instance->started = true;
+            stop();
+            return false;
         }
+        instance->started = true;
         scripts_.emplace(id, std::move(instance));
     }
 
