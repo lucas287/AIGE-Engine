@@ -35,6 +35,16 @@ bool buildTargetMap(const Scene& scene,
                 error = "objeto alvo inexistente ou ambiguo: " + action.target;
                 return false;
             }
+            if (!action.terrainTarget.empty()) {
+                const auto terrain = targets.find(action.terrainTarget);
+                const bool terrainPlanned = std::find(plannedNames.begin(), plannedNames.end(),
+                                                       action.terrainTarget) != plannedNames.end();
+                if (terrain == targets.end() ||
+                    (terrain->second == InvalidEntity && !terrainPlanned)) {
+                    error = "terreno de referencia inexistente ou ambiguo: " + action.terrainTarget;
+                    return false;
+                }
+            }
         }
     }
     return true;
@@ -100,7 +110,29 @@ bool applyApprovedPlanActions(Scene& scene,
         } else if (action.type == "SET_TRANSFORM") {
             TransformComponent* transform = scene.transform(targets[action.target]);
             if (!transform) return fail("transformacao nao aplicada.");
-            if (action.hasPosition) transform->value.position = action.position;
+            if (action.hasPosition) {
+                transform->value.position = action.position;
+                if (!action.terrainTarget.empty()) {
+                    const auto terrainIt = targets.find(action.terrainTarget);
+                    if (terrainIt == targets.end() || terrainIt->second == InvalidEntity)
+                        return fail("terreno de referencia inexistente ou ambiguo.");
+                    const TerrainComponent* terrain = scene.terrain(terrainIt->second);
+                    const TransformComponent* terrainTransform = scene.transform(terrainIt->second);
+                    if (!terrain || !terrainTransform)
+                        return fail("entidade de referencia nao possui terreno.");
+                    Heightfield heightfield;
+                    if (!Heightfield::fromSamples(terrain->width, terrain->depth,
+                            terrain->cellSize, terrain->origin, terrain->samples, heightfield))
+                        return fail("dados do terreno de referencia invalidos.");
+                    float sampledHeight = 0.0f;
+                    const float localX = action.position.x - terrainTransform->value.position.x;
+                    const float localZ = action.position.z - terrainTransform->value.position.z;
+                    if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
+                        return fail("posicao solicitada esta fora dos limites do terreno.");
+                    transform->value.position.y = terrainTransform->value.position.y +
+                                                  sampledHeight + action.position.y;
+                }
+            }
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
             if (action.hasScale) transform->value.scale = action.scale;
         } else if (action.type == "SET_MESH") {
