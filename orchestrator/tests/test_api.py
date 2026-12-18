@@ -3023,3 +3023,44 @@ def test_explicit_project_root_is_passed_to_allowlisted_ctest(tmp_path, monkeypa
     assert result["status"] == "passed"
     assert captured["env"]["AIGE_PROJECT_ROOT"] == str(project.resolve())
 
+
+
+def test_approval_rolls_back_generated_obj_and_lua_when_handoff_publish_fails(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a playable player",
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt)\\n  physics.move_character(0, 0, 0)\\nend"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    original_write_text = main.Path.write_text
+
+    def fail_handoff_publish(path, data, *args, **kwargs):
+        if path.name == f"{task_id}.tmp" and path.parent.name == "ai":
+            raise OSError("simulated handoff publication failure")
+        return original_write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(main.Path, "write_text", fail_handoff_publish)
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 500
+
+    assets = project / "Assets"
+    assert not (assets / "Scripts" / "player.lua").exists()
+    generated_meshes = list((assets / "AIGE_Generated").glob("*.obj"))
+    assert generated_meshes == []
+    ai_directory = project / ".aige" / "ai"
+    assert not (ai_directory / "approved.plan").exists()
+    assert not (ai_directory / f"{task_id}.tmp").exists()
+    assert main.read_task(task_id)["status"] == "planned"
