@@ -3237,3 +3237,94 @@ def test_openai_generate_plan_rejects_provider_actions_outside_schema(tmp_path, 
 
     assert response.status_code == 502
     assert "Provider returned an invalid plan" in response.json()["detail"]
+
+
+def test_generated_path_warns_when_static_obstacle_blocks_the_route(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a trail around a clearing"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {
+            "type": "create_composite", "name": "Trail",
+            "parts": [{
+                "name": "SegmentA", "primitive": "cube",
+                "position": [0, 0.05, 0], "scale": [4, 0.1, 1],
+                "collision": False,
+            }],
+        },
+        {
+            "type": "create_composite", "name": "Boulder",
+            "position": [0, 0.5, 0],
+            "parts": [{
+                "name": "Stone", "primitive": "cube",
+                "scale": [1, 1, 1], "collision": True,
+            }],
+        },
+        {
+            "type": "create_composite", "name": "Ground",
+            "position": [0, -0.25, 0],
+            "parts": [{
+                "name": "Floor", "primitive": "cube",
+                "scale": [20, 0.5, 20], "collision": True,
+            }],
+        },
+    ]})
+    assert response.status_code == 200, response.text
+    warnings = response.json()["spatial_warnings"]
+    path_warning = next(item for item in warnings
+                        if item["code"] == "generated_path_obstructed")
+    assert path_warning["entities"] == ["Trail_SegmentA", "Boulder_Stone"]
+    assert "Trail_SegmentA" in path_warning["message"]
+    report_check = next(item for item in response.json()["construction_report"]["checks"]
+                        if item["code"] == "path_clearance")
+    assert report_check["status"] == "warning"
+
+
+def test_generated_path_clearance_ignores_ground_and_distant_obstacles(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a clear trail"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {
+            "type": "create_composite", "name": "Path",
+            "parts": [{
+                "name": "Segment", "primitive": "cube",
+                "position": [0, 0.05, 0], "scale": [4, 0.1, 1],
+                "collision": False,
+            }],
+        },
+        {
+            "type": "create_composite", "name": "Ground",
+            "position": [0, -0.25, 0],
+            "parts": [{
+                "name": "Floor", "primitive": "cube",
+                "scale": [20, 0.5, 20], "collision": True,
+            }],
+        },
+        {
+            "type": "create_composite", "name": "Tree",
+            "position": [5, 0, 0],
+            "parts": [{
+                "name": "Trunk", "primitive": "cube",
+                "scale": [1, 2, 1], "collision": True,
+            }],
+        },
+    ]})
+    assert response.status_code == 200, response.text
+    assert not any(item["code"] == "generated_path_obstructed"
+                   for item in response.json()["spatial_warnings"])
+    report_check = next(item for item in response.json()["construction_report"]["checks"]
+                        if item["code"] == "path_clearance")
+    assert report_check["status"] == "passed"

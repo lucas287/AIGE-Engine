@@ -227,6 +227,43 @@ def find_composite_overlap_warnings(colliders: list[dict]) -> list[dict]:
     return warnings
 
 
+def find_path_obstruction_warnings(path_parts: list[dict], colliders: list[dict]) -> list[dict]:
+    """Warn when a generated path segment is materially blocked by another static collider.
+
+    Path bounds come from visual composite-part scales. Ground/floor colliders are
+    ignored because paths are expected to sit on the ground. Bounds are axis-aligned
+    and advisory; rotations and curved geometry are not evaluated.
+    """
+    warnings = []
+    ground_tokens = ("ground", "floor", "terrain")
+    for path in path_parts:
+        for collider in colliders:
+            if collider["entity_id"] == path["entity_id"]:
+                continue
+            if any(token in collider["entity_id"].casefold() for token in ground_tokens):
+                continue
+            overlap = [
+                min(path["position"][axis] + path["half_extents"][axis],
+                    collider["position"][axis] + collider["half_extents"][axis])
+                - max(path["position"][axis] - path["half_extents"][axis],
+                      collider["position"][axis] - collider["half_extents"][axis])
+                for axis in range(3)
+            ]
+            if all(depth > 0.02 for depth in overlap):
+                warnings.append({
+                    "code": "generated_path_obstructed",
+                    "entities": [path["entity_id"], collider["entity_id"]],
+                    "overlap_depth": [round(value, 4) for value in overlap],
+                    "message": (
+                        f"Generated path segment '{path['entity_id']}' intersects "
+                        f"static obstacle '{collider['entity_id']}'; move the obstacle "
+                        "or reroute the path to preserve player clearance."
+                    ),
+                    "approximation": "Axis-aligned visual path bounds and static collider bounds; rotations are not included.",
+                })
+    return warnings
+
+
 def find_player_spawn_overlap_warnings(actions: list[dict]) -> list[dict]:
     """Warn when a gravity-driven player starts materially inside a static collider.
 
@@ -329,6 +366,9 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
         {"code": "player_spawn_clearance",
          "status": "warning" if "player_spawn_inside_static_collider" in warning_codes else "passed",
          "message": "The player spawn intersects a static collider; review the spawn position." if "player_spawn_inside_static_collider" in warning_codes else "No player spawn overlap with static colliders was detected."},
+        {"code": "path_clearance",
+         "status": "warning" if "generated_path_obstructed" in warning_codes else "passed",
+         "message": "One or more generated path segments intersect static obstacles." if "generated_path_obstructed" in warning_codes else "No generated path obstruction was detected."},
     ]
     # A newly created scene that explicitly includes a player should be a usable
     # starting point, not merely a collection of entities. These are structural
@@ -1650,6 +1690,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     composite_colliders = []
     collider_size_warnings = []
     primitive_collider_warnings = []
+    path_parts = []
 
     # Every entity created by one plan must have a unique name. Composite parts
     # become ordinary scene entities named "<composite>_<part>", so validate
@@ -1688,6 +1729,12 @@ def propose_plan(task_id: str, request: PlanRequest):
             if any(len(vector) != 3 or any(not math.isfinite(v) for v in vector) for vector in vectors):
                 raise HTTPException(status_code=422, detail="Composite vectors must contain 3 finite numbers")
             world_position = [base[index] + part.position[index] for index in range(3)]
+            if any(token in action.name.casefold() for token in ("path", "trail", "road", "track")):
+                path_parts.append({
+                    "entity_id": f"{action.name}_{part.name}",
+                    "position": world_position,
+                    "half_extents": [value * 0.5 for value in part.scale],
+                })
             if (any(abs(v) > 100000 for v in part.position + part.rotation)
                     or any(not math.isfinite(v) or abs(v) > 100000 for v in world_position)
                     or any(not 0.001 <= v <= 10000 for v in part.scale)
@@ -1828,6 +1875,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     task["plan"] = validated
     task["spatial_warnings"] = (
         find_composite_overlap_warnings(composite_colliders)
+        + find_path_obstruction_warnings(path_parts, composite_colliders)
         + collider_size_warnings
         + primitive_collider_warnings
         + find_player_spawn_overlap_warnings(normalized_actions)
