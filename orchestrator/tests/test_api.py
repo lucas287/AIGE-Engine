@@ -2378,6 +2378,9 @@ def test_openai_planner_prompt_guides_structural_buildings_and_static_collision(
     assert "cylinder trunk" in system_prompt
     assert "walkable routes" in system_prompt
     assert "static box colliders" in system_prompt
+    assert "blueprint with a name beginning Path or Trail" in system_prompt
+    assert "thin, flat cube parts" in system_prompt
+    assert "construction validator" in system_prompt
 
 
 def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_overflow(tmp_path, monkeypatch):
