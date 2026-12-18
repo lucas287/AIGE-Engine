@@ -375,6 +375,49 @@ void Renderer::focusSelectedEntity(const Scene& scene) {
     cameraDistance_ = glm::clamp(radius * 3.0f, 2.0f, 40.0f);
 }
 
+void Renderer::focusScene(const Scene& scene) {
+    glm::vec3 boundsMin(std::numeric_limits<float>::max());
+    glm::vec3 boundsMax(std::numeric_limits<float>::lowest());
+    bool foundRenderable = false;
+
+    for (const EntityId id : scene.entities()) {
+        const TransformComponent* transform = scene.transform(id);
+        const MeshComponent* mesh = scene.mesh(id);
+        if (!transform || !mesh || mesh->assetId.empty()) continue;
+
+        GpuMesh importedMesh;
+        if (!loadMesh(mesh->assetId, importedMesh)) continue;
+
+        const glm::mat4 model =
+            glm::translate(glm::mat4(1.0f), transform->value.position) *
+            rotationFromEuler(transform->value.rotationEuler) *
+            glm::scale(glm::mat4(1.0f), transform->value.scale);
+
+        for (int corner = 0; corner < 8; ++corner) {
+            const glm::vec3 local(
+                (corner & 1) ? importedMesh.boundsMax.x : importedMesh.boundsMin.x,
+                (corner & 2) ? importedMesh.boundsMax.y : importedMesh.boundsMin.y,
+                (corner & 4) ? importedMesh.boundsMax.z : importedMesh.boundsMin.z
+            );
+            const glm::vec3 world = glm::vec3(model * glm::vec4(local, 1.0f));
+            boundsMin = glm::min(boundsMin, world);
+            boundsMax = glm::max(boundsMax, world);
+            foundRenderable = true;
+        }
+    }
+
+    if (!foundRenderable) {
+        focusSelectedEntity(scene);
+        return;
+    }
+
+    cameraTarget_ = (boundsMin + boundsMax) * 0.5f;
+    const float radius = glm::length(boundsMax - cameraTarget_);
+    constexpr float halfFovRadians = glm::radians(22.5f);
+    const float fitDistance = radius / std::sin(halfFovRadians) * 1.15f;
+    cameraDistance_ = glm::clamp(fitDistance, 2.0f, 100.0f);
+}
+
 void Renderer::processEvent(const SDL_Event& event, Scene& scene) {
     if (!activeWindow) return;
 
