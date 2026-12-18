@@ -357,6 +357,7 @@ class ProjectDiagnosisRequest(BaseModel):
 
 class TestRunRequest(BaseModel):
     suite: Literal["all", "physics", "gameplay"] = "all"
+    project_root: str | None = Field(default=None, max_length=1024)
 
 
 class ProjectCheckRequest(BaseModel):
@@ -424,7 +425,7 @@ def projects():
 
 @app.get("/api/projects/{project}/context")
 def project_context(project: str):
-    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
+    root = project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     files = []
@@ -804,7 +805,7 @@ def inspect_project_files(root: Path) -> dict:
 @app.get("/api/projects/{project}/inspect")
 def inspect_project(project: str):
     """Return a bounded, read-only manifest and source snapshot for AI project understanding."""
-    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
+    root = project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     result = inspect_project_files(root)
@@ -1092,7 +1093,7 @@ def diagnose_project(project: str):
 @app.post("/api/projects/{project}/diagnose/ai")
 def diagnose_project_with_ai(project: str, request: ProjectDiagnosisRequest):
     """Ask the configured model to explain bounded project evidence; read-only."""
-    root = project_path(project)
+    root = resolve_project_root(request.project_root) if request.project_root else project_path(project)
     if not root.is_dir():
         raise HTTPException(status_code=404, detail="Project not found")
     inspected = inspect_project_files(root)
