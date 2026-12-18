@@ -1,0 +1,149 @@
+#include "aige/ai/ApprovedPlanDocument.hpp"
+#include "aige/ai/ApprovedPlanExecutor.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+int failures = 0;
+void check(bool condition, const char* label) {
+    if (condition) std::cout << "[PASS] " << label << '\n';
+    else { std::cerr << "[FAIL] " << label << '\n'; ++failures; }
+}
+bool near(float a, float b) { return std::fabs(a - b) < 0.0001f; }
+
+std::string validPlan() {
+    return
+        "AIGE_APPROVED_PLAN_V1\n"
+        "task-0123456789abcdef0123456789abcdef\n"
+        "9\n"
+        "CREATE_SCENE\tPlayableDemo\n"
+        "CREATE_ENTITY\tPlayer\n"
+        "SET_TRANSFORM\tPlayer\t1\t2\t3\t\t\t\t1\t1\t1\n"
+        "SET_MESH\tPlayer\tModels/player.obj\n"
+        "SET_MATERIAL\tPlayer\t0.4\t0.5\t0.6\t0.35\t0.2\n"
+        "SET_PHYSICS\tPlayer\t5\t0.1\t1\t0\t0.5\t1\t0.5\n"
+        "SET_CAMERA\tPlayer\t75\t0.1\t500\t1\n"
+        "SET_DIRECTIONAL_LIGHT\tPlayer\t1\t0.9\t0.8\t2\n"
+        "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua\n";
+}
+}
+
+int main() {
+    namespace fs = std::filesystem;
+    using namespace aige;
+
+    std::string taskId, error;
+    std::vector<ApprovedPlanAction> actions;
+    std::istringstream input(validPlan());
+    check(readApprovedPlanDocument(input, taskId, actions, error),
+          "parse a complete playable-scene plan");
+    check(taskId == "task-0123456789abcdef0123456789abcdef" &&
+          actions.size() == 9 && actions.front().type == "CREATE_SCENE",
+          "preserve task identity and ordered scene actions");
+
+    Scene scene;
+    check(validateApprovedPlanTargets(scene, actions, error),
+          "preflight all planned entity references before mutation");
+
+    SceneSnapshot before;
+    EntityId lastCreated = InvalidEntity;
+    check(applyApprovedPlanActions(scene, actions, before, lastCreated, error),
+          "execute parsed plan against a fresh scene");
+    check(lastCreated != InvalidEntity && scene.exists(lastCreated) &&
+          scene.name(lastCreated) && scene.name(lastCreated)->value == "Player",
+          "create and resolve the planned player entity");
+
+    const auto* transform = scene.transform(lastCreated);
+    check(transform && transform->value.position == glm::vec3(1, 2, 3),
+          "apply player transform");
+    check(scene.mesh(lastCreated) &&
+          scene.mesh(lastCreated)->assetId == "Models/player.obj",
+          "apply relative mesh reference");
+    check(scene.material(lastCreated) &&
+          near(scene.material(lastCreated)->roughness, 0.35f) &&
+          near(scene.material(lastCreated)->metallic, 0.2f),
+          "apply material properties");
+    check(scene.physics(lastCreated) &&
+          near(scene.physics(lastCreated)->body.mass, 5.0f) &&
+          scene.physics(lastCreated)->body.useGravity &&
+          !scene.physics(lastCreated)->body.isStatic,
+          "apply dynamic physics configuration");
+    check(scene.camera(lastCreated) && scene.camera(lastCreated)->primary &&
+          near(scene.camera(lastCreated)->verticalFovDegrees, 75.0f),
+          "apply primary camera configuration");
+    check(scene.directionalLight(lastCreated) &&
+          near(scene.directionalLight(lastCreated)->intensity, 2.0f),
+          "apply directional light configuration");
+    check(scene.script(lastCreated) &&
+          scene.script(lastCreated)->assetPath == "Scripts/player.lua",
+          "attach the planned Lua controller");
+
+    const fs::path testRoot =
+        fs::temp_directory_path() / "AIGE_ApprovedPlanPipelineTests";
+    std::error_code fsError;
+    fs::remove_all(testRoot, fsError);
+    fsError.clear();
+    fs::create_directories(testRoot, fsError);
+    check(!fsError, "create isolated scene persistence directory");
+
+    const fs::path scenePath = testRoot / "PlayableDemo.aige";
+    check(scene.saveToFile(scenePath.string()),
+          "persist the generated scene to an AIGE scene file");
+
+    Scene reopened;
+    check(reopened.loadFromFile(scenePath.string()),
+          "reopen the generated scene from disk");
+    check(reopened.entities().size() == 1,
+          "reopened scene contains the expected entity count");
+    const EntityId reopenedPlayer = reopened.entities().empty()
+        ? InvalidEntity : reopened.entities().front();
+    check(reopenedPlayer != InvalidEntity &&
+          reopened.name(reopenedPlayer) &&
+          reopened.name(reopenedPlayer)->value == "Player",
+          "reopened scene preserves player identity");
+    check(reopened.transform(reopenedPlayer) &&
+          reopened.transform(reopenedPlayer)->value.position == glm::vec3(1, 2, 3),
+          "reopened scene preserves transform");
+    check(reopened.mesh(reopenedPlayer) &&
+          reopened.mesh(reopenedPlayer)->assetId == "Models/player.obj" &&
+          reopened.material(reopenedPlayer) &&
+          near(reopened.material(reopenedPlayer)->metallic, 0.2f),
+          "reopened scene preserves mesh and material");
+    check(reopened.physics(reopenedPlayer) &&
+          near(reopened.physics(reopenedPlayer)->body.mass, 5.0f) &&
+          reopened.physics(reopenedPlayer)->body.useGravity,
+          "reopened scene preserves physics");
+    check(reopened.camera(reopenedPlayer) &&
+          reopened.camera(reopenedPlayer)->primary &&
+          reopened.directionalLight(reopenedPlayer) &&
+          near(reopened.directionalLight(reopenedPlayer)->intensity, 2.0f),
+          "reopened scene preserves camera and lighting");
+    check(reopened.script(reopenedPlayer) &&
+          reopened.script(reopenedPlayer)->assetPath == "Scripts/player.lua",
+          "reopened scene preserves Lua attachment");
+
+    const std::size_t stableEntityCount = reopened.entities().size();
+    std::istringstream malformed(validPlan() + "UNDECLARED_EXTRA_RECORD\n");
+    std::vector<ApprovedPlanAction> rejectedActions;
+    std::string rejectedTask, rejectedError;
+    check(!readApprovedPlanDocument(malformed, rejectedTask,
+                                    rejectedActions, rejectedError) &&
+          rejectedActions.empty(),
+          "reject malformed trailing content before execution");
+    check(reopened.entities().size() == stableEntityCount &&
+          reopened.exists(reopenedPlayer),
+          "rejected plan leaves the persisted scene unchanged");
+
+    fs::remove_all(testRoot, fsError);
+    if (failures != 0) {
+        std::cerr << failures << " pipeline test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All approved-plan pipeline tests passed.\n";
+    return 0;
+}
