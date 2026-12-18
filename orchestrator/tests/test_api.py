@@ -2854,3 +2854,92 @@ def test_approval_serializes_native_scene_creation_for_editor_bridge(tmp_path, m
     assert "CREATE_SCENE\tFloresta" in bridge
     assert "CREATE_ENTITY\tArvore" in bridge
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
+
+def test_lua_script_update_accepts_safe_existing_script_and_records_diff(tmp_path):
+    project = tmp_path / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    script.write_text("function OnUpdate(dt)\\nend\\n", encoding="utf-8")
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/player.lua",
+        script_content="function OnUpdate(dt)\\n  entity.translate(1, 0, 0)\\nend\\n",
+    )
+    item = {}
+    main.validate_lua_script_update(project, action, item)
+    assert len(item["script_before_sha256"]) == 64
+    assert "--- a/Assets/Scripts/player.lua" in item["script_diff"]
+    assert "+  entity.translate(1, 0, 0)" in item["script_diff"]
+
+
+@pytest.mark.parametrize("script_path", [
+    "../outside.lua", "Scripts/../outside.lua", "/tmp/player.lua",
+    "Scripts\\\\player.lua", "Scripts/player.txt", "Other/player.lua",
+    "C:/temp/player.lua",
+])
+def test_lua_script_update_rejects_unsafe_paths(tmp_path, script_path):
+    project = tmp_path / "demo"
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path=script_path, script_content="return true",
+    )
+    with pytest.raises(ValueError, match="safe relative path"):
+        main.validate_lua_script_update(project, action, {})
+
+
+@pytest.mark.parametrize("script_content", ["", "  \\n", "return \\x00true", "é" * 9000])
+def test_lua_script_update_rejects_empty_nul_or_oversized_source(tmp_path, script_content):
+    project = tmp_path / "demo"
+    assets = project / "Assets" / "Scripts"
+    assets.mkdir(parents=True)
+    (assets / "player.lua").write_text("return true\\n", encoding="utf-8")
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/player.lua", script_content=script_content,
+    )
+    with pytest.raises(ValueError, match="non-empty text up to 16 KB"):
+        main.validate_lua_script_update(project, action, {})
+
+
+def test_lua_script_update_rejects_missing_existing_script(tmp_path):
+    project = tmp_path / "demo"
+    (project / "Assets" / "Scripts").mkdir(parents=True)
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/missing.lua", script_content="return true",
+    )
+    with pytest.raises(ValueError, match="must already exist"):
+        main.validate_lua_script_update(project, action, {})
+
+
+def test_lua_script_update_rejects_symlinked_script(tmp_path):
+    project = tmp_path / "demo"
+    scripts = project / "Assets" / "Scripts"
+    scripts.mkdir(parents=True)
+    outside = tmp_path / "outside.lua"
+    outside.write_text("return true\\n", encoding="utf-8")
+    link = scripts / "player.lua"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available on this platform")
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/player.lua", script_content="return false",
+    )
+    with pytest.raises(ValueError, match="cannot contain symlinks"):
+        main.validate_lua_script_update(project, action, {})
+
+
+def test_lua_script_update_rejects_non_utf8_existing_script(tmp_path):
+    project = tmp_path / "demo"
+    scripts = project / "Assets" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "player.lua").write_bytes(b"\\xff\\xfe")
+    action = main.PlannedAction(
+        type="update_lua_script", entity_id="Player",
+        script_path="Scripts/player.lua", script_content="return true",
+    )
+    with pytest.raises(ValueError, match="must be UTF-8"):
+        main.validate_lua_script_update(project, action, {})
+
