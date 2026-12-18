@@ -98,16 +98,17 @@ The build commands, source directory, build directory, configuration, parallelis
 
 The editor's `Criar com IA` panel connects to the local orchestrator at `127.0.0.1:8765`. It creates a task, requests a proposal, displays the returned plan, and waits for explicit approval. After approval, the editor applies the one-shot handoff when a project is open and play mode is stopped. The panel then polls the task endpoint until the editor writes a matching result receipt, and reports when the actions are applied. If the editor has not applied the plan within the polling window, use **Verificar aplicacao** to check again.
 
-## Current limitations
+## Current capabilities and limitations
 
-- `create_scene` is planning metadata only; it does not create or switch a scene file yet.
-- The approved editor bridge currently applies `create_entity`, `set_transform`, `set_mesh`, `set_material`, `set_physics`, `set_camera`, `set_directional_light`, and `attach_lua_script`. Meshes must exist as OBJ files under `Assets` when the editor applies the plan.
-- The planner can request `create_primitive` for `cube`, `plane`, or `sphere`. After approval, the orchestrator generates a small deterministic OBJ under `Assets/AIGE_Generated` and converts the action into the existing `SET_MESH` editor command. This creates basic geometry, not detailed or sculpted 3D models.
-- The planner can also propose `create_lua_script`: after explicit approval, the orchestrator creates a new file under `Assets` (never overwriting an existing file) and sends a normal attach action to the editor. Generated scripts are limited to 16 KB.
-- Scene actions are applied to the currently open scene as one undoable transaction. If an action fails, the editor restores the pre-application scene snapshot.
-- The bridge is local and file-based; the editor and service must share the same project filesystem.
-- This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet.
-- No arbitrary shell or terminal execution is provided.
+- `create_scene` creates a new `.aige` scene under the project's `Scenes` directory, seeds the default camera/light rig, saves the scene, and opens it in the editor. The destination must not already exist.
+- The approved editor bridge applies entity creation, transforms, meshes, materials, physics, cameras, directional lights, and Lua script attachment/update. Targets are resolved by unique entity name.
+- `create_primitive` supports `cube`, `plane`, `sphere`, `cylinder`, and `cone`. The orchestrator writes a deterministic OBJ under `Assets/AIGE_Generated` and sends a mesh assignment to the editor. These are basic procedural meshes, not detailed or sculpted models.
+- `create_lua_script` writes a new UTF-8 script under `Assets` only after approval, refuses to overwrite an existing asset, and then asks the editor to attach it. Generated scripts are limited to 16 KB.
+- `update_lua_script` is restricted to existing scripts under `Assets/Scripts`. The proposal records a SHA-256 snapshot and diff; approval rechecks the exact original bytes, stages the replacement, and keeps a backup before the editor attaches the updated script.
+- A new scene is saved by the native editor after its actions have been applied. Actions on an existing scene are applied as one undoable transaction; failures restore the pre-application scene snapshot. The editor writes a result receipt only after successful application.
+- The bridge is local and file-based; the editor and orchestrator must share the same project filesystem. The editor must have the project open and be out of play mode to consume an approved plan.
+- The mock playable-prototype plan is a deterministic integration fixture, not proof of runtime gameplay. Structural plan checks and CTest do not replace launching the game and verifying movement, camera behavior, collision, and visual quality.
+- This is not yet a complete natural-language game creator or a public online service. Do not expose the local API to the internet. No arbitrary shell or terminal execution is provided.
 
 
 ## Human-approved AI source repairs
