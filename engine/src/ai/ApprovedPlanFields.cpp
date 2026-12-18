@@ -29,6 +29,12 @@ bool isValidApprovedPlanLabel(const std::string& value) {
 }
 
 bool parseApprovedPlanFloat(const std::string& value, float& output) {
+    if (value.empty() || std::any_of(value.begin(), value.end(), [](unsigned char ch) {
+            return ch == ' ' || ch == '\\t' || ch == '\\r' || ch == '\\n' ||
+                   ch == '\\f' || ch == '\\v';
+        })) {
+        return false;
+    }
     try {
         std::size_t used = 0;
         const float parsed = std::stof(value, &used);
