@@ -43,12 +43,6 @@ class CompositePart(BaseModel):
     roughness: float = 0.7
     metallic: float = 0.0
     collision: bool = False
-    auto_place: bool | None = None
-    placement_half_height: float | None = Field(default=None, ge=0.0, le=1000.0)
-    placement_search_radius: float | None = Field(default=None, ge=0.0, le=100.0)
-    placement_grid_step: float | None = Field(default=None, gt=0.0, le=100.0)
-    placement_clearance: float | None = Field(default=None, ge=0.0, le=10.0)
-    placement_candidate_budget: int | None = Field(default=None, ge=1, le=5000)
     model_config = {"extra": "forbid"}
 
 
@@ -1749,20 +1743,36 @@ def propose_plan(task_id: str, request: PlanRequest):
         if action.auto_place is True:
             if not action.parts:
                 raise HTTPException(status_code=422, detail={"code": "auto_placement_configuration_required", "message": "Composite auto-placement requires at least one part."})
-            min_x = min(part.position[0] - part.scale[0] * 0.5 for part in action.parts)
-            max_x = max(part.position[0] + part.scale[0] * 0.5 for part in action.parts)
-            min_y = min(part.position[1] - part.scale[1] * 0.5 for part in action.parts)
-            max_y = max(part.position[1] + part.scale[1] * 0.5 for part in action.parts)
-            min_z = min(part.position[2] - part.scale[2] * 0.5 for part in action.parts)
-            max_z = max(part.position[2] + part.scale[2] * 0.5 for part in action.parts)
+            # Validate geometry before deriving bounds or invoking the solver. This
+            # keeps malformed vectors from producing misleading placement results.
+            for part in action.parts:
+                if (len(part.position) != 3 or len(part.scale) != 3
+                        or any(not math.isfinite(value) or abs(value) > 100000 for value in part.position)
+                        or any(not math.isfinite(value) or not 0.001 <= value <= 10000 for value in part.scale)):
+                    raise HTTPException(status_code=422, detail="Composite part transform, collider size, or material is outside supported ranges")
+            min_x = min(part.position[0] - abs(part.scale[0]) * 0.5 for part in action.parts)
+            max_x = max(part.position[0] + abs(part.scale[0]) * 0.5 for part in action.parts)
+            min_y = min(part.position[1] - abs(part.scale[1]) * 0.5 for part in action.parts)
+            max_y = max(part.position[1] + abs(part.scale[1]) * 0.5 for part in action.parts)
+            min_z = min(part.position[2] - abs(part.scale[2]) * 0.5 for part in action.parts)
+            max_z = max(part.position[2] + abs(part.scale[2]) * 0.5 for part in action.parts)
             center_offset = [(min_x + max_x) * 0.5, (min_y + max_y) * 0.5, (min_z + max_z) * 0.5]
-            footprint = [(max_x - min_x) * 0.5, (max_z - min_z) * 0.5]
+            derived_footprint = [(max_x - min_x) * 0.5, (max_z - min_z) * 0.5]
+            if action.placement_footprint_half_extents is not None:
+                override = action.placement_footprint_half_extents
+                if len(override) != 2 or any(not math.isfinite(value) or value < 0 for value in override):
+                    raise HTTPException(status_code=422, detail={"code": "invalid_auto_placement_configuration", "message": "placement_footprint_half_extents must contain two finite non-negative values."})
+                footprint = [max(derived_footprint[i], override[i]) for i in range(2)]
+            else:
+                footprint = derived_footprint
+            derived_half_height = (max_y - min_y) * 0.5
+            half_height = max(derived_half_height, action.placement_half_height or 0.0)
             requested_center = [base[i] + center_offset[i] for i in range(3)]
             try:
                 placement = solve_construction_placement(
                     requested_center, footprint,
                     list(request.existing_static_colliders) + list(composite_colliders),
-                    half_height=(max_y - min_y) * 0.5,
+                    half_height=half_height,
                     clearance=action.placement_clearance if action.placement_clearance is not None else 0.15,
                     search_radius=action.placement_search_radius if action.placement_search_radius is not None else 8.0,
                     grid_step=action.placement_grid_step if action.placement_grid_step is not None else 1.0,
