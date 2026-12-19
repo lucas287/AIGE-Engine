@@ -180,9 +180,23 @@ int main() {
           near(scene.terrain(terrainCopyEntity)->samples[2], 2.0f),
           "duplicate preserves independent terrain component data");
 
+    aige::InteractableComponent interactable;
+    interactable.prompt = "Open chest";
+    interactable.maxDistance = 2.5f;
+    check(scene.setInteractable(player, interactable), "assign valid interactable component");
+    aige::InteractableComponent invalidInteractable = interactable;
+    invalidInteractable.maxDistance = 0.0f;
+    check(!scene.setInteractable(player, invalidInteractable), "reject zero interactable distance");
+    invalidInteractable = interactable;
+    invalidInteractable.prompt = "   ";
+    check(!scene.setInteractable(player, invalidInteractable), "reject blank interaction prompt");
+
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
+    check(scene.interactable(player) && scene.interactable(player)->prompt == "Open chest" &&
+          near(scene.interactable(player)->maxDistance, 2.5f),
+          "snapshot preserves interaction prompt and range");
     check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
           scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
     auto duplicateIdSnapshot = snapshot;
@@ -247,6 +261,10 @@ int main() {
     check(loaded.directionalLight(player) && near(loaded.directionalLight(player)->intensity, 2.5f) &&
           near(loaded.directionalLight(player)->color.r, 1.0f),
           "scene file roundtrip preserves directional light component");
+    check(loaded.interactable(player) && loaded.interactable(player)->enabled &&
+          loaded.interactable(player)->prompt == "Open chest" &&
+          near(loaded.interactable(player)->maxDistance, 2.5f),
+          "scene file roundtrip preserves interaction settings");
     check(loaded.terrain(player) && loaded.terrain(player)->width == 3 &&
           loaded.terrain(player)->depth == 2 && near(loaded.terrain(player)->cellSize, 2.0f) &&
           near(loaded.terrain(player)->origin.x, -4.0f) &&
