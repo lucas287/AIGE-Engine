@@ -3668,3 +3668,41 @@ def test_composite_auto_placement_honors_larger_vertical_clearance(tmp_path, mon
     transform = next(item for item in response.json()["plan"]
                      if item["type"] == "set_transform")
     assert transform["position"] != [0, 0, 0]
+
+
+
+def test_outdoor_environment_report_passes_with_route_and_landmark():
+    actions = [
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "create_composite", "name": "Path_To_Camp", "parts": []},
+        {"type": "create_composite", "name": "OakTree", "parts": []},
+    ]
+    report = main.build_construction_report(actions, [])
+    check = next(item for item in report["checks"]
+                 if item["code"] == "outdoor_environment_composition")
+    assert check["status"] == "passed"
+    assert "named route blueprint" in check["message"]
+
+
+def test_outdoor_environment_report_warns_when_route_or_landmark_is_missing():
+    actions = [
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "create_composite", "name": "RockCluster", "parts": []},
+    ]
+    report = main.build_construction_report(actions, [])
+    check = next(item for item in report["checks"]
+                 if item["code"] == "outdoor_environment_composition")
+    assert check["status"] == "warning"
+    assert "Path/Trail" in check["message"]
+    assert report["status"] == "review_required"
+
+
+def test_non_terrain_scene_does_not_receive_outdoor_composition_warning():
+    report = main.build_construction_report([
+        {"type": "create_scene", "name": "DungeonRoom"},
+        {"type": "create_composite", "name": "StoneArch", "parts": []},
+    ], [])
+    assert not any(
+        item["code"] == "outdoor_environment_composition"
+        for item in report["checks"]
+    )
