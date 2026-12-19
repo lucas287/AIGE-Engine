@@ -3536,3 +3536,27 @@ def test_auto_placement_fails_with_stable_code_when_search_is_blocked(tmp_path, 
     ]})
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "static_collider_blocked"
+
+
+def test_auto_placement_avoids_existing_scene_static_collider(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={
+        "existing_static_colliders": [{
+            "entity_id": "Scenes/Main.aige::1",
+            "position": [0, 0, 0],
+            "half_extents": [2, 1, 2],
+            "is_static": True,
+        }],
+        "scene_obstacle_context_complete": True,
+        "actions": [
+            {"type": "create_entity", "name": "Cabin"},
+            {"type": "set_transform", "entity_id": "Cabin", "position": [0, 0, 0],
+             "auto_place": True, "placement_footprint_half_extents": [1, 1],
+             "placement_search_radius": 4, "placement_grid_step": 1},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item.get("entity_id") == "Cabin" and item["type"] == "set_transform")
+    assert transform["position"] != [0, 0, 0]
+    assert response.json()["placement_reports"][0]["scope"] == "existing scene and current-plan static colliders"
