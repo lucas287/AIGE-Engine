@@ -55,6 +55,16 @@ int main() {
     check(runtime.executeString("assert(input.was_action_released('jump'))"),
           "action release transition is detected");
     runtime.endInputFrame();
+    runtime.setKeyDown("E", true);
+    check(runtime.executeString("assert(input.is_action_down('interact') and input.was_action_pressed('interact'))"),
+          "default interaction action maps to E and reports its press");
+    runtime.endInputFrame();
+    check(runtime.executeString("assert(input.is_action_down('interact') and not input.was_action_pressed('interact'))"),
+          "interaction press transition lasts one frame while E remains held");
+    runtime.setKeyDown("E", false);
+    check(runtime.executeString("assert(not input.is_action_down('interact') and input.was_action_released('interact'))"),
+          "default interaction action reports E release");
+    runtime.endInputFrame();
     check(runtime.executeString("input.clear_action('jump'); input.bind_action('jump', 'j')"),
           "rebind jump action to a custom key");
     runtime.setKeyDown("J", true);
