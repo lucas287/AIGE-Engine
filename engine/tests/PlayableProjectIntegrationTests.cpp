@@ -40,7 +40,7 @@ std::string playablePlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "15\n"
+        "18\n"
         "CREATE_SCENE\tPlayableDemo\n"
         "CREATE_TERRAIN\tWorldTerrain\t65\t65\t1\t1337\t0\t0.08\t4\t0\t0\t0\n"
         "CREATE_ENTITY\tFloor\n"
@@ -51,6 +51,9 @@ std::string playablePlan() {
         "SET_MESH\tPlayer\tModels/player.obj\n"
         "SET_PHYSICS\tPlayer\t1\t0\t1\t0\t0.5\t0.5\t0.5\n"
         "ATTACH_LUA_SCRIPT\tPlayer\tcharacter_controller.lua\n"
+        "CREATE_ENTITY\tWall\n"
+        "SET_TRANSFORM\tWall\t0\t1\t-2\t\t\t\t1\t1\t1\n"
+        "SET_PHYSICS\tWall\t1\t0\t0\t1\t2\t2\t0.5\n"
         "CREATE_ENTITY\tMain Camera\n"
         "SET_CAMERA\tMain Camera\t60\t0.1\t1000\t1\n"
         "CREATE_ENTITY\tSun\n"
@@ -127,7 +130,7 @@ int main() {
     std::istringstream planInput(playablePlan());
     check(readApprovedPlanDocument(planInput, taskId, actions, error),
           "parse a complete AI playable-project plan");
-    check(actions.size() == 15 && taskId == "task-0123456789abcdef0123456789abcdef",
+    check(actions.size() == 18 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
     // Mirror the editor's project-bound asset checks before applying the plan.
@@ -150,8 +153,8 @@ int main() {
     EntityId lastCreated = InvalidEntity;
     check(applyApprovedPlanActions(generatedScene, actions, before, lastCreated, error),
           "execute the approved AI plan against a new scene");
-    check(generatedScene.entities().size() == 5,
-          "create terrain, floor, player, camera, and light entities");
+    check(generatedScene.entities().size() == 6,
+          "create terrain, floor, player, wall, camera, and light entities");
 
     const fs::path scenePath = scenes / "PlayableDemo.aige";
     check(generatedScene.saveToFile(scenePath.string()),
@@ -160,12 +163,13 @@ int main() {
     Scene runtimeScene;
     check(runtimeScene.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
-    check(runtimeScene.entities().size() == 5,
+    check(runtimeScene.entities().size() == 6,
           "reopened scene preserves all generated entities");
 
     EntityId terrain = InvalidEntity;
     EntityId floor = InvalidEntity;
     EntityId player = InvalidEntity;
+    EntityId wall = InvalidEntity;
     EntityId camera = InvalidEntity;
     EntityId sun = InvalidEntity;
     for (const EntityId id : runtimeScene.entities()) {
@@ -174,12 +178,14 @@ int main() {
         if (name->value == "WorldTerrain") terrain = id;
         else if (name->value == "Floor") floor = id;
         else if (name->value == "Player") player = id;
+        else if (name->value == "Wall") wall = id;
         else if (name->value == "Main Camera") camera = id;
         else if (name->value == "Sun") sun = id;
     }
     check(terrain != InvalidEntity && runtimeScene.terrain(terrain) &&
           floor != InvalidEntity && player != InvalidEntity &&
-          camera != InvalidEntity && sun != InvalidEntity,
+          wall != InvalidEntity && runtimeScene.physics(wall) &&
+          runtimeScene.physics(wall)->body.isStatic && camera != InvalidEntity && sun != InvalidEntity,
           "resolve terrain and all generated gameplay entities after reload");
     check(camera != InvalidEntity && runtimeScene.camera(camera) &&
           runtimeScene.camera(camera)->primary &&
@@ -215,8 +221,9 @@ int main() {
         body.isStatic = component->body.isStatic;
         return physics.addBoxBody(id, collider, body);
     };
-    check(player != InvalidEntity && addSceneBody(player),
-          "build the runtime player collision body from generated scene components");
+    check(player != InvalidEntity && addSceneBody(player) && wall != InvalidEntity &&
+          addSceneBody(wall),
+          "build generated player and static wall collision bodies from scene components");
     for (int frame = 0; frame < 300; ++frame)
         physics.step(runtimeScene, 1.0f / 60.0f);
     check(terrain != InvalidEntity && physics.isGrounded(runtimeScene, player) &&
@@ -299,6 +306,18 @@ int main() {
     check(physics.isGrounded(runtimeScene, player) && playerTransform &&
           std::abs(playerTransform->value.position.y - groundedY) < 0.05f,
           "generated player lands back on procedural terrain after jumping");
+
+    // Reset the player to a clear approach and drive the production Lua
+    // controller repeatedly into the generated static wall.
+    if (playerTransform) playerTransform->value.position = {0.0f, groundedY, 0.0f};
+    if (playerBody) playerBody->velocity = glm::vec3(0.0f);
+    scripts.setKeyDown("W", true);
+    for (int frame = 0; frame < 10; ++frame) scripts.update(runtimeScene, 0.1f);
+    scripts.setKeyDown("W", false);
+    scripts.update(runtimeScene, 0.016f);
+    check(playerTransform && playerTransform->value.position.z > -1.01f &&
+          playerTransform->value.position.z < -0.9f,
+          "generated player controller stops at a generated static wall without passing through");
     scripts.stop();
     check(!scripts.isRunning() && scripts.activeScriptCount() == 0,
           "stop the generated gameplay session cleanly");
