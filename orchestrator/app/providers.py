@@ -38,6 +38,12 @@ ACTION_SCHEMA = {
     "terrain_cell_size":{"type":["number","null"]},"terrain_seed":{"type":["integer","null"]},
     "terrain_amplitude":{"type":["number","null"]},"terrain_frequency":{"type":["number","null"]},
     "terrain_octaves":{"type":["integer","null"]},
+   "auto_place":{"type":["boolean","null"]},
+   "placement_half_height":{"type":["number","null"]},
+   "placement_search_radius":{"type":["number","null"]},
+   "placement_grid_step":{"type":["number","null"]},
+   "placement_clearance":{"type":["number","null"]},
+   "placement_candidate_budget":{"type":["integer","null"]},
    "parts":{"type":["array","null"],"maxItems":20,"items":{
     "type":"object","additionalProperties":False,
     "properties":{
