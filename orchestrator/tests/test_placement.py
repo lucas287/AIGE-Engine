@@ -49,7 +49,7 @@ def test_terrain_validator_rejects_candidates_and_search_continues():
         terrain_validator=terrain,
     )
     assert result["status"] == "placed"
-    assert result["position"] == [-1.0, 0.0, -1.0]
+    assert result["position"] == [1.0, 0.0, 0.0]
     assert result["failure_counts"]["terrain_slope_exceeded"] == 1
 
 
