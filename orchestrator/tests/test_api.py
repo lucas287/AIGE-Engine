@@ -3910,3 +3910,184 @@ def test_generated_outdoor_composites_are_checked_before_expansion(tmp_path, mon
     )
     assert outdoor_check["status"] == "passed"
     assert report["action_counts"]["create_entity"] >= 2
+
+
+def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "survival_demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    def part(name, position, scale, collision, color=(0.3, 0.25, 0.16)):
+        return {
+            "name": name,
+            "primitive": "cube",
+            "position": position,
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": scale,
+            "base_color": list(color),
+            "roughness": 0.9,
+            "metallic": 0.0,
+            "collision": collision,
+        }
+
+    survival_plan = [
+        {"type": "create_scene", "name": "Survival_Prototype"},
+        {
+            "type": "create_terrain", "name": "WorldTerrain",
+            "terrain_width": 33, "terrain_depth": 33, "terrain_cell_size": 1.0,
+            "terrain_seed": 73, "terrain_amplitude": 2.0,
+            "terrain_frequency": 0.04, "terrain_octaves": 3,
+            "position": [0.0, 0.0, 0.0],
+        },
+        {"type": "create_entity", "name": "Ground"},
+        {"type": "create_primitive", "entity_id": "Ground", "primitive": "plane"},
+        {"type": "set_transform", "entity_id": "Ground",
+         "position": [0.0, -0.25, 0.0], "scale": [40.0, 1.0, 40.0]},
+        {"type": "set_physics", "entity_id": "Ground",
+         "half_extents": [20.0, 0.25, 20.0], "mass": 1.0,
+         "restitution": 0.0, "use_gravity": False, "is_static": True},
+        {
+            "type": "create_composite", "name": "Path_Main",
+            "position": [4.0, 0.0, 0.0],
+            "parts": [
+                part("TrailSegment", [0.0, 0.06, 0.0], [0.2, 0.1, 10.0], False,
+                     (0.42, 0.31, 0.18)),
+            ],
+        },
+        {
+            "type": "create_composite", "name": "OakTree",
+            "position": [-7.0, 0.0, -5.0],
+            "parts": [
+                {
+                    **part("Trunk", [0.0, 1.0, 0.0], [0.45, 2.0, 0.45], False,
+                           (0.25, 0.13, 0.06)),
+                    "primitive": "cylinder",
+                },
+            ],
+        },
+        {
+            "type": "create_composite", "name": "SurvivalShelter",
+            "position": [8.0, 0.0, 0.0],
+            "auto_place": True,
+            "parts": [
+                part("Floor", [0.0, 0.1, 0.0], [6.0, 0.2, 6.0], True),
+                part("LeftWall", [-2.9, 1.7, 0.0], [0.2, 3.0, 5.6], True),
+                part("RightWall", [2.9, 1.7, 0.0], [0.2, 3.0, 5.6], True),
+                part("BackWall", [0.0, 1.7, -2.9], [6.0, 3.0, 0.2], True),
+                part("FrontLeft", [-2.0, 1.7, 2.9], [1.8, 3.0, 0.2], True),
+                part("FrontRight", [2.0, 1.7, 2.9], [1.8, 3.0, 0.2], True),
+            ],
+        },
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [0.0, 1.0, 0.0], "scale": [0.8, 1.8, 0.8]},
+        {"type": "set_physics", "entity_id": "Player",
+         "half_extents": [0.4, 0.9, 0.4], "mass": 1.0,
+         "restitution": 0.0, "use_gravity": True, "is_static": False},
+        {
+            "type": "create_lua_script", "entity_id": "Player",
+            "script_path": "Scripts/player_controller.lua",
+            "script_content": (
+                "function OnUpdate(dt)\\n"
+                " if input.is_action_down('moveforward') then "
+                "physics.move_character(0.0, -5.0 * dt) end\\n"
+                " if input.was_action_pressed('jump') then physics.jump(7.0) end\\n"
+                "end"
+            ),
+        },
+        {"type": "set_transform", "entity_id": "Main Camera",
+         "position": [0.0, 4.0, 8.0]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65.0, "near_plane": 0.1,
+         "far_plane": 1000.0, "primary": True},
+        {
+            "type": "create_lua_script", "entity_id": "Main Camera",
+            "script_path": "Scripts/third_person_camera.lua",
+            "script_content": (
+                "function OnUpdate(dt)\\n"
+                " local px,py,pz=entity.get_position_by_name('Player')\\n"
+                " entity.set_position(px, py + 4.0, pz + 8.0)\\n"
+                "end"
+            ),
+        },
+    ]
+
+    monkeypatch.setattr(
+        main, "generate_actions",
+        lambda instruction, context, provider: survival_plan,
+    )
+    task_id = client.post("/api/tasks", json={
+        "project": "survival_demo",
+        "instruction": "Crie um protótipo de sobrevivência em mundo aberto.",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "mock"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "planned"
+    assert body["provider"] == "mock"
+    assert body["note"] == "Validated proposal only. Actions have not been executed."
+
+    plan = body["plan"]
+    names = {
+        action["name"] for action in plan
+        if action["type"] == "create_entity"
+    }
+    assert {"Ground", "Player"}.issubset(names)
+    assert any(action["type"] == "create_terrain"
+               and action["name"] == "WorldTerrain" for action in plan)
+    assert any(action["type"] == "set_camera"
+               and action["entity_id"] == "Main Camera"
+               and action["primary"] is True for action in plan)
+
+    player_script = next(
+        action for action in plan
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Player"
+    )
+    assert "function OnUpdate(" in player_script["script_content"]
+    assert "physics.move_character(" in player_script["script_content"]
+    assert "physics.jump(" in player_script["script_content"]
+
+    camera_script = next(
+        action for action in plan
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Main Camera"
+    )
+    assert "function OnUpdate(" in camera_script["script_content"]
+    assert "entity.get_position_by_name" in camera_script["script_content"]
+
+    assert not any(action["type"] == "create_composite" for action in plan)
+    assert any(action["type"] == "create_entity"
+               and action["name"].startswith("Path_Main_") for action in plan)
+    shelter_parts = {
+        action["name"] for action in plan
+        if action["type"] == "create_entity"
+        and action["name"].startswith("SurvivalShelter_")
+    }
+    assert len(shelter_parts) == 6
+    assert all(
+        any(action["type"] == "set_physics"
+            and action.get("entity_id") == part_name
+            and action.get("is_static") is True for action in plan)
+        for part_name in shelter_parts
+    )
+    assert len(plan) <= 100
+
+    report = body["construction_report"]
+    assert report["status"] == "checks_passed", report
+    checks = {item["code"]: item["status"] for item in report["checks"]}
+    assert checks["outdoor_environment_composition"] == "passed"
+    assert checks["playable_scene_structure"] == "passed"
+    assert checks["player_spawn_clearance"] == "passed"
+    assert checks["path_clearance"] == "passed"
+    assert body["placement_reports"]
+    assert body["placement_reports"][0]["entity_id"] == "SurvivalShelter"
+
