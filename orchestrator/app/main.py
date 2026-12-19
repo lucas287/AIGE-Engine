@@ -1885,6 +1885,7 @@ def propose_plan(task_id: str, request: PlanRequest):
     collider_size_warnings = []
     primitive_collider_warnings = []
     path_parts = []
+    placement_reports = []
 
     # Every entity created by one plan must have a unique name. Composite parts
     # become ordinary scene entities named "<composite>_<part>", so validate
@@ -1955,6 +1956,17 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail={"code": "invalid_auto_placement_configuration", "message": str(exc)}) from exc
             if placement["status"] != "placed":
                 raise HTTPException(status_code=422, detail={"code": placement.get("failure_code", "no_valid_position"), "entity_id": action.name, "candidates_checked": placement.get("candidates_checked", 0), "failure_counts": placement.get("failure_counts", {})})
+            placement_reports.append({
+                "entity_id": action.name,
+                "requested_position": requested_center,
+                "position": placement["position"],
+                "offset": placement["offset"],
+                "candidates_checked": placement["candidates_checked"],
+                "failure_counts": placement["failure_counts"],
+                "scope": ("existing scene and current-plan static colliders"
+                          if request.scene_obstacle_context_complete else
+                          "available existing scene and current-plan static colliders; scene context was truncated"),
+            })
             base = [placement["position"][i] - center_offset[i] for i in range(3)]
         if len(base) != 3 or any(not math.isfinite(v) or abs(v) > 100000 for v in base):
             raise HTTPException(status_code=422, detail="Composite origin must contain 3 bounded finite numbers")
@@ -2058,7 +2070,6 @@ def propose_plan(task_id: str, request: PlanRequest):
         })
         known_collider_ids.add(physics_action.entity_id)
 
-    placement_reports = []
     for placement_action in normalized_actions:
         if placement_action.type != "set_transform" or placement_action.auto_place is not True:
             continue
