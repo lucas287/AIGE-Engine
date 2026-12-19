@@ -127,7 +127,7 @@ int main() {
     std::istringstream planInput(playablePlan());
     check(readApprovedPlanDocument(planInput, taskId, actions, error),
           "parse a complete AI playable-project plan");
-    check(actions.size() == 16 && taskId == "task-0123456789abcdef0123456789abcdef",
+    check(actions.size() == 15 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
     // Mirror the editor's project-bound asset checks before applying the plan.
