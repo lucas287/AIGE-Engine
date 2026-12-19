@@ -537,6 +537,26 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 )
                 for action in player_script_actions
             )
+            # Inline scripts are inspectable: an update loop alone is not
+            # evidence of a controller. Require the documented movement and jump
+            # APIs; external attached files remain opaque and are not guessed at.
+            inline_player_scripts = [
+                action["script_content"] for action in player_script_actions
+                if isinstance(action.get("script_content"), str)
+            ]
+            player_script_source = "\n".join(inline_player_scripts)
+            has_external_player_script = any(
+                action.get("type") == "attach_lua_script"
+                for action in player_script_actions
+            )
+            has_player_movement = has_external_player_script or (
+                bool(re.search(r"\binput\s*\.\s*(?:is_action_down|was_action_pressed)\s*\(", player_script_source))
+                and bool(re.search(r"\bphysics\s*\.\s*move_character\s*\(", player_script_source))
+            )
+            has_player_jump = has_external_player_script or (
+                bool(re.search(r"\binput\s*\.\s*was_action_pressed\s*\(", player_script_source))
+                and bool(re.search(r"\bphysics\s*\.\s*jump\s*\(", player_script_source))
+            )
             configures_primary_camera = any(
                 action.get("type") == "set_camera" and action.get("primary") is True
                 for action in actions
@@ -563,6 +583,10 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 missing.append("player Lua controller")
             elif not has_player_update_loop:
                 missing.append("player Lua OnUpdate loop")
+            elif not has_player_movement:
+                missing.append("player movement input and physics.move_character call")
+            elif not has_player_jump:
+                missing.append("jump input and physics.jump call")
             if not has_primary_camera:
                 missing.append("a primary camera")
             if not has_static_world_collider:
