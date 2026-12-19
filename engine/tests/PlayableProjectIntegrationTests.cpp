@@ -283,6 +283,8 @@ int main() {
     scripts.setKeyDown("D", false);
     scripts.update(runtimeScene, 0.016f);
 
+    const float groundedY = playerTransform ? playerTransform->value.position.y : 0.0f;
+    RigidBody* playerBody = physics.rigidBody(player);
     // Keep the sprint assertion away from the wall so collision response
     // cannot cap the expected movement distance.
     if (playerTransform) playerTransform->value.position = {0.0f, groundedY, 0.0f};
@@ -297,10 +299,8 @@ int main() {
     scripts.setKeyDown("Left Shift", false);
     scripts.update(runtimeScene, 0.016f);
 
-    const float groundedY = playerTransform ? playerTransform->value.position.y : 0.0f;
     scripts.setKeyDown("Space", true);
     scripts.update(runtimeScene, 0.016f);
-    RigidBody* playerBody = physics.rigidBody(player);
     check(playerBody && playerBody->velocity.y > 0.0f,
           "generated player controller triggers a physics-backed jump");
     scripts.setKeyDown("Space", false);
