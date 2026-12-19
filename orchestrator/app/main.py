@@ -43,6 +43,12 @@ class CompositePart(BaseModel):
     roughness: float = 0.7
     metallic: float = 0.0
     collision: bool = False
+    auto_place: bool | None = None
+    placement_half_height: float | None = Field(default=None, ge=0.0, le=1000.0)
+    placement_search_radius: float | None = Field(default=None, ge=0.0, le=100.0)
+    placement_grid_step: float | None = Field(default=None, gt=0.0, le=100.0)
+    placement_clearance: float | None = Field(default=None, ge=0.0, le=10.0)
+    placement_candidate_budget: int | None = Field(default=None, ge=1, le=5000)
     model_config = {"extra": "forbid"}
 
 
@@ -1739,7 +1745,34 @@ def propose_plan(task_id: str, request: PlanRequest):
         if (not action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", action.name)
                 or not action.parts or not 1 <= len(action.parts) <= 20):
             raise HTTPException(status_code=422, detail="create_composite requires a safe name and 1 to 20 parts")
-        base = action.position or [0.0, 0.0, 0.0]
+        base = list(action.position or [0.0, 0.0, 0.0])
+        if action.auto_place is True:
+            if not action.parts:
+                raise HTTPException(status_code=422, detail={"code": "auto_placement_configuration_required", "message": "Composite auto-placement requires at least one part."})
+            min_x = min(part.position[0] - part.scale[0] * 0.5 for part in action.parts)
+            max_x = max(part.position[0] + part.scale[0] * 0.5 for part in action.parts)
+            min_y = min(part.position[1] - part.scale[1] * 0.5 for part in action.parts)
+            max_y = max(part.position[1] + part.scale[1] * 0.5 for part in action.parts)
+            min_z = min(part.position[2] - part.scale[2] * 0.5 for part in action.parts)
+            max_z = max(part.position[2] + part.scale[2] * 0.5 for part in action.parts)
+            center_offset = [(min_x + max_x) * 0.5, (min_y + max_y) * 0.5, (min_z + max_z) * 0.5]
+            footprint = [(max_x - min_x) * 0.5, (max_z - min_z) * 0.5]
+            requested_center = [base[i] + center_offset[i] for i in range(3)]
+            try:
+                placement = solve_construction_placement(
+                    requested_center, footprint,
+                    list(request.existing_static_colliders) + list(composite_colliders),
+                    half_height=(max_y - min_y) * 0.5,
+                    clearance=action.placement_clearance if action.placement_clearance is not None else 0.15,
+                    search_radius=action.placement_search_radius if action.placement_search_radius is not None else 8.0,
+                    grid_step=action.placement_grid_step if action.placement_grid_step is not None else 1.0,
+                    candidate_budget=action.placement_candidate_budget if action.placement_candidate_budget is not None else 256,
+                )
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail={"code": "invalid_auto_placement_configuration", "message": str(exc)}) from exc
+            if placement["status"] != "placed":
+                raise HTTPException(status_code=422, detail={"code": placement.get("failure_code", "no_valid_position"), "entity_id": action.name, "candidates_checked": placement.get("candidates_checked", 0), "failure_counts": placement.get("failure_counts", {})})
+            base = [placement["position"][i] - center_offset[i] for i in range(3)]
         if len(base) != 3 or any(not math.isfinite(v) or abs(v) > 100000 for v in base):
             raise HTTPException(status_code=422, detail="Composite origin must contain 3 bounded finite numbers")
         part_names = [part.name.casefold() for part in action.parts]

@@ -3560,3 +3560,57 @@ def test_auto_placement_avoids_existing_scene_static_collider(tmp_path, monkeypa
                      if item.get("entity_id") == "Cabin" and item["type"] == "set_transform")
     assert transform["position"] != [0, 0, 0]
     assert response.json()["placement_reports"][0]["scope"] == "existing scene and current-plan static colliders"
+
+
+def test_composite_auto_placement_moves_all_parts_as_one_structure(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={
+        "existing_static_colliders": [{
+            "entity_id": "ExistingWall", "position": [0, 0, 0],
+            "half_extents": [2, 1, 2], "is_static": True,
+        }],
+        "actions": [{
+            "type": "create_composite", "name": "Cabin",
+            "position": [0, 0, 0], "auto_place": True,
+            "placement_search_radius": 5, "placement_grid_step": 1,
+            "parts": [
+                {"name": "Left", "primitive": "cube", "position": [-1, 0, 0],
+                 "rotation": [0, 0, 0], "scale": [1, 1, 1],
+                 "base_color": [0.5, 0.4, 0.3], "roughness": 0.7,
+                 "metallic": 0, "collision": True},
+                {"name": "Right", "primitive": "cube", "position": [1, 0, 0],
+                 "rotation": [0, 0, 0], "scale": [1, 1, 1],
+                 "base_color": [0.5, 0.4, 0.3], "roughness": 0.7,
+                 "metallic": 0, "collision": True},
+            ],
+        }],
+    })
+    assert response.status_code == 200, response.text
+    transforms = {
+        item["entity_id"]: item["position"]
+        for item in response.json()["plan"]
+        if item["type"] == "set_transform"
+    }
+    left, right = transforms["Cabin_Left"], transforms["Cabin_Right"]
+    assert left != [-1, 0, 0]
+    assert right != [1, 0, 0]
+    assert left[0] < right[0]
+    assert right[0] - left[0] == pytest.approx(2.0)
+    assert left[2] == pytest.approx(right[2])
+
+
+def test_composite_auto_placement_disabled_preserves_requested_origin(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "create_composite", "name": "Cabin", "position": [3, 0, 4],
+        "parts": [{
+            "name": "Wall", "primitive": "cube", "position": [0, 0, 0],
+            "rotation": [0, 0, 0], "scale": [2, 2, 0.2],
+            "base_color": [0.5, 0.4, 0.3], "roughness": 0.7,
+            "metallic": 0, "collision": True,
+        }],
+    }]})
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item["type"] == "set_transform")
+    assert transform["position"] == [3, 0, 4]
