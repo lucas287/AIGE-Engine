@@ -49,6 +49,16 @@ def _overlaps_static(
     return False
 
 
+def _candidate_offsets(search_radius: float, grid_step: float) -> Iterable[tuple[int, int]]:
+    """Lazily yield in-radius grid offsets in a stable clockwise order."""
+    yield 0, 0
+    max_ring = int(math.floor(search_radius / grid_step))
+    for ring in range(1, max_ring + 1):
+        for grid_x, grid_z in _ring_offsets(ring):
+            if math.hypot(grid_x * grid_step, grid_z * grid_step) <= search_radius + 1e-9:
+                yield grid_x, grid_z
+
+
 def solve_construction_placement(
     requested_position: Sequence[float],
     footprint_half_extents: Sequence[float],
@@ -79,19 +89,14 @@ def solve_construction_placement(
         raise ValueError("candidate_budget must be a positive integer")
 
     collider_list = tuple(colliders)
-    max_ring = int(math.floor(search_radius / grid_step))
-    offsets = [(0, 0)]
-    for ring in range(1, max_ring + 1):
-        offsets.extend(_ring_offsets(ring))
-
     checked = 0
     failure_counts: dict[str, int] = {}
-    for grid_x, grid_z in offsets:
+    budget_exhausted = False
+    for grid_x, grid_z in _candidate_offsets(search_radius, grid_step):
         if checked >= candidate_budget:
+            budget_exhausted = True
             break
         dx, dz = grid_x * grid_step, grid_z * grid_step
-        if math.hypot(dx, dz) > search_radius + 1e-9:
-            continue
         candidate = (requested[0] + dx, requested[1], requested[2] + dz)
         checked += 1
 
@@ -115,12 +120,9 @@ def solve_construction_placement(
             "failure_counts": failure_counts,
         }
 
-    if checked >= candidate_budget and len(offsets) > checked:
-        failure_code = "candidate_budget_exhausted"
-    elif failure_counts:
-        failure_code = max(failure_counts, key=failure_counts.get)
-    else:
-        failure_code = "search_radius_exhausted"
+    failure_code = "candidate_budget_exhausted" if budget_exhausted else (
+        max(failure_counts, key=failure_counts.get) if failure_counts else "search_radius_exhausted"
+    )
     return {
         "status": "no_valid_position",
         "failure_code": failure_code,
