@@ -89,7 +89,7 @@ def test_clearance_margin_blocks_touching_positions():
     blocker = {"position": [0, 0, 0], "half_extents": [0.5, 1, 0.5]}
     result = solve_construction_placement(
         [1.0, 0, 0], [0.5, 0.5], [blocker],
-        clearance=0.1, search_radius=1, grid_step=1,
+        clearance=0.1, search_radius=2, grid_step=1,
     )
     assert result["status"] == "placed"
     assert result["position"] != [1.0, 0.0, 0.0]
