@@ -3464,3 +3464,99 @@ def test_generated_path_clearance_ignores_ground_and_distant_obstacles(tmp_path,
     report_check = next(item for item in response.json()["construction_report"]["checks"]
                         if item["code"] == "path_clearance")
     assert report_check["status"] == "passed"
+
+
+def _placement_task(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    return client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Place a structure safely"
+    }).json()["task_id"]
+
+
+def test_auto_placement_moves_structure_around_static_plan_collider(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Obstacle"},
+        {"type": "set_transform", "entity_id": "Obstacle", "position": [0, 0, 0]},
+        {"type": "set_physics", "entity_id": "Obstacle", "half_extents": [1, 1, 1],
+         "mass": 1, "restitution": 0, "use_gravity": False, "is_static": True},
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin", "position": [0, 0, 0],
+         "auto_place": True, "placement_footprint_half_extents": [1, 1],
+         "placement_search_radius": 3, "placement_grid_step": 1},
+    ]})
+    assert response.status_code == 200, response.text
+    cabin = next(item for item in response.json()["plan"]
+                 if item.get("entity_id") == "Cabin" and item["type"] == "set_transform")
+    assert cabin["position"] != [0, 0, 0]
+    assert response.json()["placement_reports"][0]["entity_id"] == "Cabin"
+    assert response.json()["placement_reports"][0]["candidates_checked"] > 1
+
+
+def test_auto_placement_disabled_preserves_manual_position(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin", "position": [2, 0, 3],
+         "auto_place": False, "placement_footprint_half_extents": [1, 1]},
+    ]})
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item.get("entity_id") == "Cabin" and item["type"] == "set_transform")
+    assert transform["position"] == [2, 0, 3]
+    assert response.json()["placement_reports"] == []
+
+
+def test_auto_placement_rejects_missing_footprint(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin", "position": [0, 0, 0],
+         "auto_place": True},
+    ]})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "auto_placement_configuration_required"
+
+
+def test_auto_placement_fails_with_stable_code_when_search_is_blocked(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Wall"},
+        {"type": "set_transform", "entity_id": "Wall", "position": [0, 0, 0]},
+        {"type": "set_physics", "entity_id": "Wall", "half_extents": [20, 20, 20],
+         "mass": 1, "restitution": 0, "use_gravity": False, "is_static": True},
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin", "position": [0, 0, 0],
+         "auto_place": True, "placement_footprint_half_extents": [1, 1],
+         "placement_search_radius": 1, "placement_grid_step": 1},
+    ]})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "static_collider_blocked"
+
+
+def test_auto_placement_avoids_existing_scene_static_collider(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={
+        "existing_static_colliders": [{
+            "entity_id": "Scenes/Main.aige::1",
+            "position": [0, 0, 0],
+            "half_extents": [2, 1, 2],
+            "is_static": True,
+        }],
+        "scene_obstacle_context_complete": True,
+        "actions": [
+            {"type": "create_entity", "name": "Cabin"},
+            {"type": "set_transform", "entity_id": "Cabin", "position": [0, 0, 0],
+             "auto_place": True, "placement_footprint_half_extents": [1, 1],
+             "placement_search_radius": 4, "placement_grid_step": 1},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item.get("entity_id") == "Cabin" and item["type"] == "set_transform")
+    assert transform["position"] != [0, 0, 0]
+    assert response.json()["placement_reports"][0]["scope"] == "existing scene and current-plan static colliders"

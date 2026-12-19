@@ -17,6 +17,7 @@ from typing import Literal
 from .providers import ProviderError, diagnose_project_context, diagnose_test_result, generate_actions
 from .repairs import router as repairs_router
 from .scene_repairs import router as scene_repairs_router
+from .placement import solve_construction_placement
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -55,6 +56,13 @@ class PlannedAction(BaseModel):
     terrain_footprint_half_extents: list[float] | None = Field(default=None, min_length=2, max_length=2)
     terrain_max_slope_degrees: float | None = Field(default=None, ge=0.0, le=89.0)
     terrain_max_height_variation: float | None = Field(default=None, ge=0.0, le=1000.0)
+    auto_place: bool | None = None
+    placement_footprint_half_extents: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    placement_half_height: float | None = Field(default=None, ge=0.0, le=1000.0)
+    placement_search_radius: float | None = Field(default=None, ge=0.0, le=100.0)
+    placement_grid_step: float | None = Field(default=None, gt=0.0, le=100.0)
+    placement_clearance: float | None = Field(default=None, ge=0.0, le=10.0)
+    placement_candidate_budget: int | None = Field(default=None, ge=1, le=5000)
     rotation: list[float] | None = None
     scale: list[float] | None = None
     base_color: list[float] | None = None
@@ -468,6 +476,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
     provider: Literal["mock", "openai"] = "mock"
+    existing_static_colliders: list[dict] = Field(default_factory=list, max_length=500)
+    scene_obstacle_context_complete: bool = True
 
 class GeneratePlanRequest(BaseModel):
     provider: Literal["mock", "openai"] = "mock"
@@ -1807,6 +1817,81 @@ def propose_plan(task_id: str, request: PlanRequest):
                     "position": world_position,
                     "half_extents": half_extents,
                 })
+    # Build a deterministic placement obstacle set from static colliders in this plan.
+    # Composite colliders are already in world space; standalone physics uses its paired transform.
+    planned_colliders = list(request.existing_static_colliders) + list(composite_colliders)
+    known_collider_ids = {item["entity_id"] for item in planned_colliders}
+    transforms_by_entity = {
+        action.entity_id: action.position
+        for action in normalized_actions
+        if action.type == "set_transform" and action.entity_id and action.position is not None
+    }
+    for physics_action in normalized_actions:
+        if (physics_action.type != "set_physics" or physics_action.is_static is not True
+                or not physics_action.entity_id or physics_action.entity_id in known_collider_ids
+                or physics_action.half_extents is None):
+            continue
+        collider_position = transforms_by_entity.get(physics_action.entity_id)
+        if collider_position is None:
+            continue
+        planned_colliders.append({
+            "entity_id": physics_action.entity_id,
+            "position": collider_position,
+            "half_extents": physics_action.half_extents,
+            "is_static": True,
+        })
+        known_collider_ids.add(physics_action.entity_id)
+
+    placement_reports = []
+    for placement_action in normalized_actions:
+        if placement_action.type != "set_transform" or placement_action.auto_place is not True:
+            continue
+        if (not placement_action.entity_id or placement_action.position is None
+                or placement_action.placement_footprint_half_extents is None):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "auto_placement_configuration_required",
+                        "message": "auto_place requires entity_id, position, and placement_footprint_half_extents."},
+            )
+        requested_position = list(placement_action.position)
+        try:
+            result = solve_construction_placement(
+                requested_position,
+                placement_action.placement_footprint_half_extents,
+                [item for item in planned_colliders
+                 if item.get("entity_id") != placement_action.entity_id],
+                half_height=placement_action.placement_half_height if placement_action.placement_half_height is not None else 0.5,
+                clearance=placement_action.placement_clearance if placement_action.placement_clearance is not None else 0.15,
+                search_radius=placement_action.placement_search_radius if placement_action.placement_search_radius is not None else 8.0,
+                grid_step=placement_action.placement_grid_step if placement_action.placement_grid_step is not None else 1.0,
+                candidate_budget=placement_action.placement_candidate_budget if placement_action.placement_candidate_budget is not None else 256,
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_auto_placement_configuration", "message": str(exc)},
+            ) from exc
+        if result["status"] != "placed":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": result.get("failure_code", "no_valid_position"),
+                        "entity_id": placement_action.entity_id,
+                        "candidates_checked": result.get("candidates_checked", 0),
+                        "failure_counts": result.get("failure_counts", {})},
+            )
+        placement_action.position = result["position"]
+        placement_reports.append({
+            "entity_id": placement_action.entity_id,
+            "requested_position": requested_position,
+            "position": result["position"],
+            "offset": result["offset"],
+            "candidates_checked": result["candidates_checked"],
+            "failure_counts": result["failure_counts"],
+            "scope": ("existing scene and current-plan static colliders"
+                      if request.scene_obstacle_context_complete else
+                      "available existing scene and current-plan static colliders; scene context was truncated"),
+        })
+
     if len(normalized_actions) > 100:
         raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 100 editor actions")
     for action in normalized_actions:
@@ -1892,6 +1977,7 @@ def propose_plan(task_id: str, request: PlanRequest):
         + find_player_spawn_overlap_warnings(normalized_actions)
     )
     task["construction_report"] = build_construction_report(validated, task["spatial_warnings"])
+    task["placement_reports"] = placement_reports
     task["provider"] = request.provider
     task["status"] = "planned"
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -1946,6 +2032,44 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         {"path": item["path"], "scene": item["scene_summary"]}
         for item in inspected["files"] if isinstance(item.get("scene_summary"), dict)
     ]
+    existing_static_colliders = []
+    scene_obstacle_context_complete = not inspected.get("truncated", False)
+    for scene_item in inspected["files"]:
+        summary = scene_item.get("scene_summary")
+        if not isinstance(summary, dict) or not summary.get("valid"):
+            if scene_item.get("category") == "scene":
+                scene_obstacle_context_complete = False
+            continue
+        if summary.get("entities_truncated"):
+            scene_obstacle_context_complete = False
+        for entity in summary.get("entities", []):
+            physics = entity.get("physics") if isinstance(entity, dict) else None
+            transform = entity.get("transform") if isinstance(entity, dict) else None
+            if not isinstance(physics, dict) or physics.get("static") is not True or not isinstance(transform, dict):
+                continue
+            position = transform.get("position")
+            scale = transform.get("scale")
+            half_extents = physics.get("half_extents")
+            if (not isinstance(position, list) or len(position) != 3
+                    or not isinstance(scale, list) or len(scale) != 3
+                    or not isinstance(half_extents, list) or len(half_extents) != 3
+                    or any(not isinstance(value, (int, float)) or not math.isfinite(value)
+                           for value in position + scale + half_extents)
+                    or any(value < 0 for value in half_extents)):
+                scene_obstacle_context_complete = False
+                continue
+            existing_static_colliders.append({
+                "entity_id": f'{scene_item["path"]}::{entity.get("id", entity.get("name", "unknown"))}',
+                "position": position,
+                "half_extents": [half_extents[index] * abs(scale[index]) for index in range(3)],
+                "is_static": True,
+            })
+            if len(existing_static_colliders) >= 500:
+                scene_obstacle_context_complete = False
+                break
+        if len(existing_static_colliders) >= 500:
+            break
+
     if scene_summaries and len(context) < 30:
         scene_context = {"path": "__aige_scene_structure__.json",
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
@@ -1967,7 +2091,9 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     try:
         return propose_plan(
             task_id,
-            PlanRequest(actions=parsed_actions, provider=request.provider),
+            PlanRequest(actions=parsed_actions, provider=request.provider,
+                        existing_static_colliders=existing_static_colliders,
+                        scene_obstacle_context_complete=scene_obstacle_context_complete),
         )
     except HTTPException as exc:
         if exc.status_code == 422:
