@@ -83,3 +83,20 @@ def test_rejects_invalid_search_limits():
         solve_construction_placement([0, 0, 0], [1, 1], grid_step=0)
     with pytest.raises(ValueError):
         solve_construction_placement([0, 0, 0], [1, 1], candidate_budget=0)
+
+
+def test_clearance_margin_blocks_touching_positions():
+    blocker = {"position": [0, 0, 0], "half_extents": [0.5, 1, 0.5]}
+    result = solve_construction_placement(
+        [1.0, 0, 0], [0.5, 0.5], [blocker],
+        clearance=0.1, search_radius=1, grid_step=1,
+    )
+    assert result["status"] == "placed"
+    assert result["position"] != [1.0, 0.0, 0.0]
+
+
+def test_identical_inputs_produce_identical_results():
+    blocker = {"position": [0, 0, 0], "half_extents": [0.6, 1, 0.6]}
+    first = solve_construction_placement([0, 0, 0], [0.5, 0.5], [blocker], search_radius=2)
+    second = solve_construction_placement([0, 0, 0], [0.5, 0.5], [blocker], search_radius=2)
+    assert first == second
