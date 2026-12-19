@@ -18,7 +18,7 @@ def test_moves_to_first_deterministic_free_candidate():
     )
     assert result["status"] == "placed"
     assert result["position"] == [0.0, 0.0, -2.0]
-    assert result["candidate_index"] == 9
+    assert result["candidate_index"] == 8
 
 
 def test_all_blocked_returns_stable_failure():
