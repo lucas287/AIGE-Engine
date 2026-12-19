@@ -240,7 +240,7 @@ int main() {
     scripts.update(runtimeScene, 0.1f);
     check(scripts.lastError().empty(),
           "execute the generated player and camera OnUpdate callbacks without Lua errors");
-    const auto* playerTransform = runtimeScene.transform(player);
+    auto* playerTransform = runtimeScene.transform(player);
     check(playerTransform && std::abs(playerTransform->value.position.z + 0.5f) < 0.002f,
           "generated player responds to W by moving forward on negative Z");
     scripts.setKeyDown("W", false);
@@ -296,7 +296,7 @@ int main() {
     const float groundedY = playerTransform ? playerTransform->value.position.y : 0.0f;
     scripts.setKeyDown("Space", true);
     scripts.update(runtimeScene, 0.016f);
-    const RigidBody* playerBody = physics.rigidBody(player);
+    RigidBody* playerBody = physics.rigidBody(player);
     check(playerBody && playerBody->velocity.y > 0.0f,
           "generated player controller triggers a physics-backed jump");
     scripts.setKeyDown("Space", false);
