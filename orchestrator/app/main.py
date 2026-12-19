@@ -476,6 +476,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=100)
     provider: Literal["mock", "openai"] = "mock"
+    existing_static_colliders: list[dict] = Field(default_factory=list, max_length=500)
+    scene_obstacle_context_complete: bool = True
 
 class GeneratePlanRequest(BaseModel):
     provider: Literal["mock", "openai"] = "mock"
@@ -1817,7 +1819,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 })
     # Build a deterministic placement obstacle set from static colliders in this plan.
     # Composite colliders are already in world space; standalone physics uses its paired transform.
-    planned_colliders = list(composite_colliders)
+    planned_colliders = list(request.existing_static_colliders) + list(composite_colliders)
     known_collider_ids = {item["entity_id"] for item in planned_colliders}
     transforms_by_entity = {
         action.entity_id: action.position
@@ -1885,7 +1887,9 @@ def propose_plan(task_id: str, request: PlanRequest):
             "offset": result["offset"],
             "candidates_checked": result["candidates_checked"],
             "failure_counts": result["failure_counts"],
-            "scope": "static colliders declared in this plan only",
+            "scope": ("existing scene and current-plan static colliders"
+                      if request.scene_obstacle_context_complete else
+                      "available existing scene and current-plan static colliders; scene context was truncated"),
         })
 
     if len(normalized_actions) > 100:
@@ -2028,6 +2032,44 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         {"path": item["path"], "scene": item["scene_summary"]}
         for item in inspected["files"] if isinstance(item.get("scene_summary"), dict)
     ]
+    existing_static_colliders = []
+    scene_obstacle_context_complete = not inspected.get("truncated", False)
+    for scene_item in inspected["files"]:
+        summary = scene_item.get("scene_summary")
+        if not isinstance(summary, dict) or not summary.get("valid"):
+            if scene_item.get("category") == "scene":
+                scene_obstacle_context_complete = False
+            continue
+        if summary.get("entities_truncated"):
+            scene_obstacle_context_complete = False
+        for entity in summary.get("entities", []):
+            physics = entity.get("physics") if isinstance(entity, dict) else None
+            transform = entity.get("transform") if isinstance(entity, dict) else None
+            if not isinstance(physics, dict) or physics.get("static") is not True or not isinstance(transform, dict):
+                continue
+            position = transform.get("position")
+            scale = transform.get("scale")
+            half_extents = physics.get("half_extents")
+            if (not isinstance(position, list) or len(position) != 3
+                    or not isinstance(scale, list) or len(scale) != 3
+                    or not isinstance(half_extents, list) or len(half_extents) != 3
+                    or any(not isinstance(value, (int, float)) or not math.isfinite(value)
+                           for value in position + scale + half_extents)
+                    or any(value < 0 for value in half_extents)):
+                scene_obstacle_context_complete = False
+                continue
+            existing_static_colliders.append({
+                "entity_id": f'{scene_item["path"]}::{entity.get("id", entity.get("name", "unknown"))}',
+                "position": position,
+                "half_extents": [half_extents[index] * abs(scale[index]) for index in range(3)],
+                "is_static": True,
+            })
+            if len(existing_static_colliders) >= 500:
+                scene_obstacle_context_complete = False
+                break
+        if len(existing_static_colliders) >= 500:
+            break
+
     if scene_summaries and len(context) < 30:
         scene_context = {"path": "__aige_scene_structure__.json",
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
@@ -2049,7 +2091,9 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     try:
         return propose_plan(
             task_id,
-            PlanRequest(actions=parsed_actions, provider=request.provider),
+            PlanRequest(actions=parsed_actions, provider=request.provider,
+                        existing_static_colliders=existing_static_colliders,
+                        scene_obstacle_context_complete=scene_obstacle_context_complete),
         )
     except HTTPException as exc:
         if exc.status_code == 422:
