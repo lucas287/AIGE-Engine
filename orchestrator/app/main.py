@@ -518,10 +518,24 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 and action.get("use_gravity") is True
                 for action in actions
             )
-            has_player_script = any(
-                action.get("type") in {"create_lua_script", "attach_lua_script"}
+            player_script_actions = [
+                action for action in actions
+                if action.get("type") in {"create_lua_script", "attach_lua_script", "update_lua_script"}
                 and action.get("entity_id") in player_names
-                for action in actions
+            ]
+            has_player_script = bool(player_script_actions)
+            # Inline scripts can be inspected. An attached file is treated as
+            # externally authored because its contents are not in this plan.
+            has_player_update_loop = any(
+                action.get("type") == "attach_lua_script"
+                or (
+                    isinstance(action.get("script_content"), str)
+                    and re.search(
+                        r"\bfunction\s+OnUpdate\s*\(",
+                        action["script_content"],
+                    )
+                )
+                for action in player_script_actions
             )
             configures_primary_camera = any(
                 action.get("type") == "set_camera" and action.get("primary") is True
@@ -547,6 +561,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 missing.append("gravity-enabled dynamic player physics")
             if not has_player_script:
                 missing.append("player Lua controller")
+            elif not has_player_update_loop:
+                missing.append("player Lua OnUpdate loop")
             if not has_primary_camera:
                 missing.append("a primary camera")
             if not has_static_world_collider:
