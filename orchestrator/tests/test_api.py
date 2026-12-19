@@ -3720,6 +3720,34 @@ def test_outdoor_environment_report_warns_when_route_or_landmark_is_missing():
     assert report["status"] == "review_required"
 
 
+def test_outdoor_shelter_parts_must_belong_to_one_blueprint():
+    actions = [
+        {"type": "create_scene", "name": "Survival"},
+        {"type": "create_terrain", "name": "Terrain"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_composite", "name": "Path_Main", "parts": [
+            {"primitive": "cube", "collision": False, "scale": [3.0, 0.1, 0.3]}
+        ]},
+        {"type": "create_composite", "name": "OakTree", "parts": [
+            {"primitive": "cylinder", "collision": False, "scale": [0.4, 2.0, 0.4]}
+        ]},
+        {"type": "create_composite", "name": "ShelterFloor", "parts": [
+            {"primitive": "cube", "collision": True, "scale": [4.0, 0.2, 4.0]}
+        ]},
+        {"type": "create_composite", "name": "UnrelatedWalls", "parts": [
+            {"primitive": "cube", "collision": True, "scale": [0.2, 2.0, 3.0]},
+            {"primitive": "cube", "collision": True, "scale": [0.2, 2.0, 3.0]},
+            {"primitive": "cube", "collision": True, "scale": [3.0, 2.0, 0.2]},
+        ]},
+    ]
+
+    report = main.build_construction_report(actions, [])
+    check = next(item for item in report["checks"]
+                 if item["code"] == "outdoor_environment_composition")
+    assert check["status"] == "warning"
+    assert "shelter blueprint" in check["message"]
+
+
 def test_non_terrain_scene_does_not_receive_outdoor_composition_warning():
     report = main.build_construction_report([
         {"type": "create_scene", "name": "DungeonRoom"},
