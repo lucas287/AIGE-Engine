@@ -389,6 +389,44 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
          "status": "warning" if "generated_path_obstructed" in warning_codes else "passed",
          "message": "One or more generated path segments intersect static obstacles." if "generated_path_obstructed" in warning_codes else "No generated path obstruction was detected."},
     ]
+    # Heightfield scenes intended for outdoor play should include navigable routes
+    # and at least one visual landmark cluster. This is advisory, not a hard reject:
+    # terrain-only authoring remains possible, but incomplete environments are visible.
+    has_generated_terrain = any(
+        action.get("type") == "create_terrain" for action in actions
+    )
+    if has_generated_terrain:
+        composites = [
+            action for action in actions
+            if action.get("type") == "create_composite"
+        ]
+        has_route = any(
+            isinstance(action.get("name"), str)
+            and action["name"].casefold().startswith(("path", "trail"))
+            for action in composites
+        )
+        has_landmark_cluster = any(
+            not (
+                isinstance(action.get("name"), str)
+                and action["name"].casefold().startswith(("path", "trail"))
+            )
+            for action in composites
+        )
+        missing_environment_elements = []
+        if not has_route:
+            missing_environment_elements.append("a named Path/Trail route blueprint")
+        if not has_landmark_cluster:
+            missing_environment_elements.append("at least one landmark or prop-cluster blueprint")
+        checks.append({
+            "code": "outdoor_environment_composition",
+            "status": "warning" if missing_environment_elements else "passed",
+            "message": (
+                "Outdoor terrain composition needs review: "
+                + ", ".join(missing_environment_elements) + "."
+                if missing_environment_elements else
+                "Terrain has a named route blueprint and at least one landmark/prop cluster."
+            ),
+        })
     # A newly created scene that explicitly includes a player should be a usable
     # starting point, not merely a collection of entities. These are structural
     # checks only; runtime behavior is still covered by engine tests.
