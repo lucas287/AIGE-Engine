@@ -1851,9 +1851,10 @@ def propose_plan(task_id: str, request: PlanRequest):
                 detail={"code": "auto_placement_configuration_required",
                         "message": "auto_place requires entity_id, position, and placement_footprint_half_extents."},
             )
+        requested_position = list(placement_action.position)
         try:
             result = solve_construction_placement(
-                placement_action.position,
+                requested_position,
                 placement_action.placement_footprint_half_extents,
                 [item for item in planned_colliders
                  if item.get("entity_id") != placement_action.entity_id],
@@ -1879,9 +1880,7 @@ def propose_plan(task_id: str, request: PlanRequest):
         placement_action.position = result["position"]
         placement_reports.append({
             "entity_id": placement_action.entity_id,
-            "requested_position": list(result["position"][axis] - result["offset"][axis // 2]
-                                       if axis != 1 else result["position"][axis]
-                                       for axis in range(3)),
+            "requested_position": requested_position,
             "position": result["position"],
             "offset": result["offset"],
             "candidates_checked": result["candidates_checked"],
