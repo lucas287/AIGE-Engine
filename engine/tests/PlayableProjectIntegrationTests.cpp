@@ -40,9 +40,9 @@ std::string playablePlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "16\n"
+        "15\n"
         "CREATE_SCENE\tPlayableDemo\n"
-        "CREATE_TERRAIN\tWorldTerrain\t65\t65\t1\t1337\t2\t0.08\t4\t0\t0\t0\n"
+        "CREATE_TERRAIN\tWorldTerrain\t65\t65\t1\t1337\t0\t0.08\t4\t0\t0\t0\n"
         "CREATE_ENTITY\tFloor\n"
         "SET_TRANSFORM\tFloor\t0\t-0.5\t0\t\t\t\t1\t1\t1\n"
         "SET_MESH\tFloor\tModels/floor.obj\n"
