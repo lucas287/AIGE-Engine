@@ -3,6 +3,7 @@
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
+#include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,21 +40,22 @@ std::string playablePlan() {
     return
         "AIGE_APPROVED_PLAN_V1\n"
         "task-0123456789abcdef0123456789abcdef\n"
-        "14\n"
+        "16\n"
         "CREATE_SCENE\tPlayableDemo\n"
+        "CREATE_TERRAIN\tWorldTerrain\t65\t65\t1\t1337\t2\t0.08\t4\t0\t0\t0\n"
         "CREATE_ENTITY\tFloor\n"
         "SET_TRANSFORM\tFloor\t0\t-0.5\t0\t\t\t\t1\t1\t1\n"
         "SET_MESH\tFloor\tModels/floor.obj\n"
-        "SET_PHYSICS\tFloor\t1\t0\t0\t1\t5\t0.5\t5\n"
         "CREATE_ENTITY\tPlayer\n"
-        "SET_TRANSFORM\tPlayer\t0\t0.5\t0\t\t\t\t1\t1\t1\n"
+        "SET_TRANSFORM\tPlayer\t0\t5\t0\t\t\t\t1\t1\t1\tWorldTerrain\n"
         "SET_MESH\tPlayer\tModels/player.obj\n"
         "SET_PHYSICS\tPlayer\t1\t0\t1\t0\t0.5\t0.5\t0.5\n"
         "ATTACH_LUA_SCRIPT\tPlayer\tcharacter_controller.lua\n"
         "CREATE_ENTITY\tMain Camera\n"
         "SET_CAMERA\tMain Camera\t60\t0.1\t1000\t1\n"
         "CREATE_ENTITY\tSun\n"
-        "SET_DIRECTIONAL_LIGHT\tSun\t1\t1\t1\t1\n";
+        "SET_DIRECTIONAL_LIGHT\tSun\t1\t1\t1\t1\n"
+        "ATTACH_LUA_SCRIPT\tMain Camera\tcamera_controller.lua\n";
 }
 
 } // namespace
@@ -110,6 +112,14 @@ int main() {
     check(!controller.empty() &&
           writeFile(assets / "character_controller.lua", controller),
           "copy the production Lua controller into the generated project");
+    const std::string cameraController =
+        "function OnStart() print('AIGE camera controller ready') end\n"
+        "function OnUpdate(dt)\n"
+        "  local x, y, z = entity.get_position()\n"
+        "  entity.set_position(x, y, z)\n"
+        "end\n";
+    check(writeFile(assets / "camera_controller.lua", cameraController),
+          "write a runtime camera controller into the generated project");
 
     std::string taskId;
     std::string error;
@@ -117,7 +127,7 @@ int main() {
     std::istringstream planInput(playablePlan());
     check(readApprovedPlanDocument(planInput, taskId, actions, error),
           "parse a complete AI playable-project plan");
-    check(actions.size() == 14 && taskId == "task-0123456789abcdef0123456789abcdef",
+    check(actions.size() == 16 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
     // Mirror the editor's project-bound asset checks before applying the plan.
@@ -140,8 +150,8 @@ int main() {
     EntityId lastCreated = InvalidEntity;
     check(applyApprovedPlanActions(generatedScene, actions, before, lastCreated, error),
           "execute the approved AI plan against a new scene");
-    check(generatedScene.entities().size() == 4,
-          "create floor, player, camera, and light entities");
+    check(generatedScene.entities().size() == 5,
+          "create terrain, floor, player, camera, and light entities");
 
     const fs::path scenePath = scenes / "PlayableDemo.aige";
     check(generatedScene.saveToFile(scenePath.string()),
@@ -150,9 +160,10 @@ int main() {
     Scene runtimeScene;
     check(runtimeScene.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
-    check(runtimeScene.entities().size() == 4,
+    check(runtimeScene.entities().size() == 5,
           "reopened scene preserves all generated entities");
 
+    EntityId terrain = InvalidEntity;
     EntityId floor = InvalidEntity;
     EntityId player = InvalidEntity;
     EntityId camera = InvalidEntity;
@@ -160,14 +171,16 @@ int main() {
     for (const EntityId id : runtimeScene.entities()) {
         const auto* name = runtimeScene.name(id);
         if (!name) continue;
-        if (name->value == "Floor") floor = id;
+        if (name->value == "WorldTerrain") terrain = id;
+        else if (name->value == "Floor") floor = id;
         else if (name->value == "Player") player = id;
         else if (name->value == "Main Camera") camera = id;
         else if (name->value == "Sun") sun = id;
     }
-    check(floor != InvalidEntity && player != InvalidEntity &&
+    check(terrain != InvalidEntity && runtimeScene.terrain(terrain) &&
+          floor != InvalidEntity && player != InvalidEntity &&
           camera != InvalidEntity && sun != InvalidEntity,
-          "resolve all generated gameplay entities after reload");
+          "resolve terrain and all generated gameplay entities after reload");
     check(camera != InvalidEntity && runtimeScene.camera(camera) &&
           runtimeScene.camera(camera)->primary &&
           sun != InvalidEntity && runtimeScene.directionalLight(sun),
@@ -202,16 +215,24 @@ int main() {
         body.isStatic = component->body.isStatic;
         return physics.addBoxBody(id, collider, body);
     };
-    check(floor != InvalidEntity && player != InvalidEntity &&
-          addSceneBody(floor) && addSceneBody(player),
-          "build runtime collision bodies from generated scene components");
+    check(player != InvalidEntity && addSceneBody(player),
+          "build the runtime player collision body from generated scene components");
+    for (int frame = 0; frame < 300; ++frame)
+        physics.step(runtimeScene, 1.0f / 60.0f);
+    check(terrain != InvalidEntity && physics.isGrounded(runtimeScene, player) &&
+          runtimeScene.transform(player)->value.position.y < 5.0f,
+          "generated player falls onto and is supported by procedural terrain");
 
     ScriptSystem scripts;
     check(player != InvalidEntity && runtimeScene.script(player) &&
-          scripts.start(runtimeScene, assets.string(), &physics),
-          "start the generated player Lua script with the physics world bound");
+          camera != InvalidEntity && runtimeScene.script(camera) &&
+          scripts.start(runtimeScene, assets.string(), &physics) &&
+          scripts.activeScriptCount() == 2,
+          "start both generated player and camera Lua controllers in the runtime");
     scripts.setKeyDown("W", true);
     scripts.update(runtimeScene, 0.1f);
+    check(scripts.lastError().empty(),
+          "execute the generated player and camera OnUpdate callbacks without Lua errors");
     const auto* playerTransform = runtimeScene.transform(player);
     check(playerTransform && std::abs(playerTransform->value.position.z + 0.5f) < 0.002f,
           "generated player responds to W through its production Lua controller");
