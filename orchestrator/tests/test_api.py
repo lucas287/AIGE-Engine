@@ -79,6 +79,50 @@ def test_playable_scene_report_warns_when_inline_player_script_has_no_update_loo
     assert "player Lua OnUpdate loop" in check["message"]
 
 
+def test_playable_scene_report_warns_when_player_update_loop_has_no_movement_or_jump():
+    report = main.build_construction_report([
+        {"type": "create_scene", "name": "Prototype"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_physics", "entity_id": "Player",
+         "is_static": False, "use_gravity": True},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt) print('still') end"},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "create_primitive", "entity_id": "Floor", "primitive": "plane"},
+        {"type": "set_physics", "entity_id": "Floor",
+         "is_static": True, "use_gravity": False},
+    ], [])
+
+    check = next(item for item in report["checks"]
+                 if item["code"] == "playable_scene_structure")
+    assert check["status"] == "warning"
+    assert "player movement input and physics.move_character call" in check["message"]
+
+
+def test_playable_scene_report_warns_when_player_movement_has_no_jump():
+    report = main.build_construction_report([
+        {"type": "create_scene", "name": "Prototype"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_physics", "entity_id": "Player",
+         "is_static": False, "use_gravity": True},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt) if input.is_action_down('forward') then physics.move_character(0, 1) end end"},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "create_primitive", "entity_id": "Floor", "primitive": "plane"},
+        {"type": "set_physics", "entity_id": "Floor",
+         "is_static": True, "use_gravity": False},
+    ], [])
+
+    check = next(item for item in report["checks"]
+                 if item["code"] == "playable_scene_structure")
+    assert check["status"] == "warning"
+    assert "jump input and physics.jump call" in check["message"]
+
+
 def test_playable_scene_report_passes_complete_player_setup():
     report = main.build_construction_report([
         {"type": "create_scene", "name": "Prototype"},
@@ -87,7 +131,7 @@ def test_playable_scene_report_passes_complete_player_setup():
         {"type": "set_physics", "entity_id": "Player",
          "is_static": False, "use_gravity": True},
         {"type": "create_lua_script", "entity_id": "Player",
-         "script_path": "Scripts/player.lua", "script_content": "function OnUpdate(dt) end"},
+         "script_path": "Scripts/player.lua", "script_content": "function OnUpdate(dt) if input.is_action_down('moveforward') then physics.move_character(0, 1) end if input.was_action_pressed('jump') then physics.jump(7) end end"},
         {"type": "create_entity", "name": "Floor"},
         {"type": "create_primitive", "entity_id": "Floor", "primitive": "plane"},
         {"type": "set_physics", "entity_id": "Floor",
