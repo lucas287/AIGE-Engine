@@ -181,6 +181,29 @@ int main() {
           "reject zero interaction distance");
     check(!lookupRuntime.executeString("entity.find_nearest_mesh_entity(0/0)"),
           "reject non-finite interaction distance");
+    aige::InteractableComponent chestInteraction;
+    chestInteraction.prompt = "Open chest";
+    chestInteraction.maxDistance = 2.0f;
+    check(lookupScene.setInteractable(nearbyItem, chestInteraction),
+          "mark nearby object as interactable");
+    check(lookupRuntime.executeString(
+        "local id, name, distance, prompt = entity.find_nearest_interactable(5.0); "
+        "assert(id == nil and name == nil and distance == nil and prompt == nil)"),
+        "interactable query respects the object's own maximum distance");
+    if (auto* transform = lookupScene.transform(nearbyItem))
+        transform->value.position = {1.0f, 0.0f, 0.0f};
+    check(lookupRuntime.executeString(
+        "local id, name, distance, prompt = entity.find_nearest_interactable(5.0); "
+        "assert(id ~= nil and name == 'Stone' and math.abs(distance - 1.0) < 0.001 and prompt == 'Open chest')"),
+        "Lua finds the nearest enabled interactable and receives its prompt");
+    chestInteraction.enabled = false;
+    check(lookupScene.setInteractable(nearbyItem, chestInteraction) &&
+          lookupRuntime.executeString(
+        "local id = entity.find_nearest_interactable(5.0); assert(id == nil)"),
+        "disabled interactables are excluded from Lua targeting");
+    check(!lookupRuntime.executeString("entity.find_nearest_interactable(0)"),
+          "reject zero interactable query distance");
+
     const auto ambiguousPlayer = lookupScene.createEntity("Player");
     check(!lookupRuntime.executeString("entity.get_position_by_name('Player')"),
           "Lua rejects ambiguous entity names instead of choosing an arbitrary target");
