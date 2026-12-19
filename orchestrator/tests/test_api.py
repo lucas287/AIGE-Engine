@@ -3614,3 +3614,55 @@ def test_composite_auto_placement_disabled_preserves_requested_origin(tmp_path, 
     transform = next(item for item in response.json()["plan"]
                      if item["type"] == "set_transform")
     assert transform["position"] == [3, 0, 4]
+
+
+def test_composite_auto_placement_honors_larger_requested_footprint(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={
+        "existing_static_colliders": [{
+            "entity_id": "NearbyWall", "position": [1.2, 0, 0],
+            "half_extents": [0.5, 1, 0.5], "is_static": True,
+        }],
+        "actions": [{
+            "type": "create_composite", "name": "Cabin",
+            "position": [0, 0, 0], "auto_place": True,
+            "placement_footprint_half_extents": [2.0, 0.5],
+            "placement_search_radius": 3, "placement_grid_step": 1,
+            "parts": [{
+                "name": "Wall", "primitive": "cube", "position": [0, 0, 0],
+                "rotation": [0, 0, 0], "scale": [1, 1, 1],
+                "base_color": [0.5, 0.4, 0.3], "roughness": 0.7,
+                "metallic": 0, "collision": True,
+            }],
+        }],
+    })
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item["type"] == "set_transform")
+    assert transform["position"] != [0, 0, 0]
+
+
+def test_composite_auto_placement_honors_larger_vertical_clearance(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={
+        "existing_static_colliders": [{
+            "entity_id": "OverheadBeam", "position": [0, 2, 0],
+            "half_extents": [1, 0.25, 1], "is_static": True,
+        }],
+        "actions": [{
+            "type": "create_composite", "name": "Cabin",
+            "position": [0, 0, 0], "auto_place": True,
+            "placement_half_height": 2.0,
+            "placement_search_radius": 3, "placement_grid_step": 1,
+            "parts": [{
+                "name": "Wall", "primitive": "cube", "position": [0, 0, 0],
+                "rotation": [0, 0, 0], "scale": [1, 1, 1],
+                "base_color": [0.5, 0.4, 0.3], "roughness": 0.7,
+                "metallic": 0, "collision": True,
+            }],
+        }],
+    })
+    assert response.status_code == 200, response.text
+    transform = next(item for item in response.json()["plan"]
+                     if item["type"] == "set_transform")
+    assert transform["position"] != [0, 0, 0]
