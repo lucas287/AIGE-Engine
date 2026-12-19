@@ -3725,3 +3725,41 @@ def test_non_terrain_scene_does_not_receive_outdoor_composition_warning():
         item["code"] == "outdoor_environment_composition"
         for item in report["checks"]
     )
+
+
+def test_generated_outdoor_composites_are_checked_before_expansion(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create an outdoor survival area"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_scene", "name": "Outdoor"},
+        {"type": "create_terrain", "name": "Terrain", "terrain_width": 33,
+         "terrain_depth": 33, "terrain_cell_size": 1.0, "terrain_seed": 7,
+         "terrain_amplitude": 1.0, "terrain_frequency": 0.04, "terrain_octaves": 3},
+        {"type": "create_composite", "name": "Trail_Main", "parts": [
+            {"name": "Segment", "primitive": "cube", "position": [0, 0, 0],
+             "rotation": [0, 0, 0], "scale": [4.0, 0.1, 0.3],
+             "base_color": [0.35, 0.25, 0.15], "roughness": 0.9,
+             "metallic": 0.0, "collision": False}
+        ]},
+        {"type": "create_composite", "name": "OakTree", "parts": [
+            {"name": "Trunk", "primitive": "cylinder", "position": [0, 1, 0],
+             "rotation": [0, 0, 0], "scale": [0.4, 2.0, 0.4],
+             "base_color": [0.25, 0.13, 0.06], "roughness": 0.9,
+             "metallic": 0.0, "collision": False}
+        ]}
+    ]})
+    assert response.status_code == 200, response.text
+    report = response.json()["construction_report"]
+    outdoor_check = next(
+        item for item in report["checks"]
+        if item["code"] == "outdoor_environment_composition"
+    )
+    assert outdoor_check["status"] == "passed"
+    assert report["action_counts"]["create_entity"] >= 2

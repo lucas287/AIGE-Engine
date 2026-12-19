@@ -360,14 +360,16 @@ def find_player_spawn_overlap_warnings(actions: list[dict]) -> list[dict]:
 
 
 
-def build_construction_report(actions: list[dict], spatial_warnings: list[dict]) -> dict:
-    """Summarize deterministic plan checks without pretending to judge visual quality."""
+def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
+                              source_actions: list[dict] | None = None) -> dict:
+    """Summarize expanded-plan checks and source-blueprint composition."""
     action_counts = {}
     for action in actions:
         action_type = action.get("type", "unknown")
         action_counts[action_type] = action_counts.get(action_type, 0) + 1
 
     warning_codes = [item.get("code", "unknown") for item in spatial_warnings]
+    composition_actions = source_actions if source_actions is not None else actions
     checks = [
         {"code": "editor_action_budget", "status": "passed",
          "message": f"{len(actions)} editor actions; the validated limit is 100."},
@@ -393,11 +395,11 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
     # and at least one visual landmark cluster. This is advisory, not a hard reject:
     # terrain-only authoring remains possible, but incomplete environments are visible.
     has_generated_terrain = any(
-        action.get("type") == "create_terrain" for action in actions
+        action.get("type") == "create_terrain" for action in composition_actions
     )
     if has_generated_terrain:
         composites = [
-            action for action in actions
+            action for action in composition_actions
             if action.get("type") == "create_composite"
         ]
         route_blueprints = [
@@ -437,6 +439,45 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
             missing_environment_elements.append("a named Path/Trail route blueprint")
         if not has_landmark_cluster:
             missing_environment_elements.append("at least one landmark or prop-cluster blueprint")
+        has_playable_player = (
+            any(action.get("type") == "create_scene" for action in actions)
+            and any(
+                action.get("type") == "create_entity"
+                and isinstance(action.get("name"), str)
+                and any(token in action["name"].casefold()
+                        for token in ("player", "character", "jogador"))
+                for action in actions
+            )
+        )
+        if has_playable_player:
+            def is_collidable_cube(part: dict) -> bool:
+                return (
+                    part.get("primitive") == "cube"
+                    and part.get("collision") is True
+                    and isinstance(part.get("scale"), list)
+                    and len(part["scale"]) == 3
+                )
+
+            has_shelter_floor = any(
+                is_collidable_cube(part)
+                and part["scale"][1] <= 0.35
+                and part["scale"][0] >= 2.0
+                and part["scale"][2] >= 2.0
+                for blueprint in composites
+                for part in (blueprint.get("parts") or [])
+            )
+            shelter_wall_count = sum(
+                1 for blueprint in composites
+                for part in (blueprint.get("parts") or [])
+                if is_collidable_cube(part)
+                and part["scale"][1] >= 1.5
+                and max(part["scale"][0], part["scale"][2]) >= 1.0
+                and min(part["scale"][0], part["scale"][2]) <= 0.5
+            )
+            if not has_shelter_floor or shelter_wall_count < 3:
+                missing_environment_elements.append(
+                    "a shelter blueprint with a solid floor and at least three wall sections"
+                )
         checks.append({
             "code": "outdoor_environment_composition",
             "status": "warning" if missing_environment_elements else "passed",
@@ -444,7 +485,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
                 "Outdoor terrain composition needs review: "
                 + ", ".join(missing_environment_elements) + "."
                 if missing_environment_elements else
-                "Terrain has a named route blueprint and at least one landmark/prop cluster."
+                "Terrain has a visible route and landmark cluster"
+                + (" plus a coarse shelter structure." if has_playable_player else ".")
             ),
         })
     # A newly created scene that explicitly includes a player should be a usable
@@ -2077,7 +2119,10 @@ def propose_plan(task_id: str, request: PlanRequest):
         + primitive_collider_warnings
         + find_player_spawn_overlap_warnings(normalized_actions)
     )
-    task["construction_report"] = build_construction_report(validated, task["spatial_warnings"])
+    task["construction_report"] = build_construction_report(
+        validated, task["spatial_warnings"],
+        source_actions=[action.model_dump(exclude_none=True) for action in request.actions],
+    )
     task["placement_reports"] = placement_reports
     task["provider"] = request.provider
     task["status"] = "planned"
