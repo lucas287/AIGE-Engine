@@ -458,23 +458,27 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                     and len(part["scale"]) == 3
                 )
 
-            has_shelter_floor = any(
-                is_collidable_cube(part)
-                and part["scale"][1] <= 0.35
-                and part["scale"][0] >= 2.0
-                and part["scale"][2] >= 2.0
+            # A shelter must be one coherent blueprint. Do not let a floor in
+            # one structure and unrelated wall fragments elsewhere satisfy the
+            # survival-shelter check.
+            has_complete_shelter_blueprint = any(
+                any(
+                    is_collidable_cube(part)
+                    and part["scale"][1] <= 0.35
+                    and part["scale"][0] >= 2.0
+                    and part["scale"][2] >= 2.0
+                    for part in (blueprint.get("parts") or [])
+                )
+                and sum(
+                    1 for part in (blueprint.get("parts") or [])
+                    if is_collidable_cube(part)
+                    and part["scale"][1] >= 1.5
+                    and max(part["scale"][0], part["scale"][2]) >= 1.0
+                    and min(part["scale"][0], part["scale"][2]) <= 0.5
+                ) >= 3
                 for blueprint in composites
-                for part in (blueprint.get("parts") or [])
             )
-            shelter_wall_count = sum(
-                1 for blueprint in composites
-                for part in (blueprint.get("parts") or [])
-                if is_collidable_cube(part)
-                and part["scale"][1] >= 1.5
-                and max(part["scale"][0], part["scale"][2]) >= 1.0
-                and min(part["scale"][0], part["scale"][2]) <= 0.5
-            )
-            if not has_shelter_floor or shelter_wall_count < 3:
+            if not has_complete_shelter_blueprint:
                 missing_environment_elements.append(
                     "a shelter blueprint with a solid floor and at least three wall sections"
                 )
