@@ -283,6 +283,10 @@ int main() {
     scripts.setKeyDown("D", false);
     scripts.update(runtimeScene, 0.016f);
 
+    // Keep the sprint assertion away from the wall so collision response
+    // cannot cap the expected movement distance.
+    if (playerTransform) playerTransform->value.position = {0.0f, groundedY, 0.0f};
+    if (playerBody) playerBody->velocity = glm::vec3(0.0f);
     const float beforeSprintZ = playerTransform ? playerTransform->value.position.z : 0.0f;
     scripts.setKeyDown("W", true);
     scripts.setKeyDown("Left Shift", true);
