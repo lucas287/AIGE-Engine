@@ -46,6 +46,11 @@ struct DirectionalLightComponent {
     glm::vec3 color{1.0f};
     float intensity{1.0f};
 };
+struct InteractableComponent {
+    bool enabled{true};
+    std::string prompt{"Interact"};
+    float maxDistance{3.0f};
+};
 struct TerrainComponent {
     std::uint32_t width{0};
     std::uint32_t depth{0};
