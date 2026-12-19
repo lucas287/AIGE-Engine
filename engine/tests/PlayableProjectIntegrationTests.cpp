@@ -235,14 +235,70 @@ int main() {
           "execute the generated player and camera OnUpdate callbacks without Lua errors");
     const auto* playerTransform = runtimeScene.transform(player);
     check(playerTransform && std::abs(playerTransform->value.position.z + 0.5f) < 0.002f,
-          "generated player responds to W through its production Lua controller");
+          "generated player responds to W by moving forward on negative Z");
     scripts.setKeyDown("W", false);
     scripts.update(runtimeScene, 0.016f);
+
+    const float afterForwardZ = playerTransform ? playerTransform->value.position.z : 0.0f;
+    scripts.setKeyDown("S", true);
+    scripts.update(runtimeScene, 0.1f);
+    check(playerTransform && std::abs(playerTransform->value.position.z - afterForwardZ - 0.5f) < 0.002f,
+          "generated player responds to S by moving backward on positive Z");
+    scripts.setKeyDown("S", false);
+    scripts.update(runtimeScene, 0.016f);
+
+    const float beforeLeftX = playerTransform ? playerTransform->value.position.x : 0.0f;
+    scripts.setKeyDown("A", true);
+    scripts.update(runtimeScene, 0.1f);
+    check(playerTransform && std::abs(playerTransform->value.position.x - beforeLeftX + 0.5f) < 0.002f,
+          "generated player responds to A by moving left on negative X");
+    scripts.setKeyDown("A", false);
+    scripts.update(runtimeScene, 0.016f);
+
+    const float beforeRightX = playerTransform ? playerTransform->value.position.x : 0.0f;
+    scripts.setKeyDown("D", true);
+    scripts.update(runtimeScene, 0.1f);
+    check(playerTransform && std::abs(playerTransform->value.position.x - beforeRightX - 0.5f) < 0.002f,
+          "generated player responds to D by moving right on positive X");
+    scripts.setKeyDown("D", false);
+    scripts.update(runtimeScene, 0.016f);
+
+    const float beforeDiagonalX = playerTransform ? playerTransform->value.position.x : 0.0f;
+    const float beforeDiagonalZ = playerTransform ? playerTransform->value.position.z : 0.0f;
+    scripts.setKeyDown("W", true);
+    scripts.setKeyDown("D", true);
+    scripts.update(runtimeScene, 0.1f);
+    check(playerTransform &&
+          std::abs(playerTransform->value.position.x - beforeDiagonalX - 0.353553f) < 0.002f &&
+          std::abs(playerTransform->value.position.z - beforeDiagonalZ + 0.353553f) < 0.002f,
+          "diagonal player movement is normalized instead of moving faster");
+    scripts.setKeyDown("W", false);
+    scripts.setKeyDown("D", false);
+    scripts.update(runtimeScene, 0.016f);
+
+    const float beforeSprintZ = playerTransform ? playerTransform->value.position.z : 0.0f;
+    scripts.setKeyDown("W", true);
+    scripts.setKeyDown("LeftShift", true);
+    scripts.update(runtimeScene, 0.1f);
+    check(playerTransform && std::abs(playerTransform->value.position.z - beforeSprintZ + 0.8f) < 0.002f,
+          "sprint action increases generated player movement speed");
+    scripts.setKeyDown("W", false);
+    scripts.setKeyDown("LeftShift", false);
+    scripts.update(runtimeScene, 0.016f);
+
+    const float groundedY = playerTransform ? playerTransform->value.position.y : 0.0f;
     scripts.setKeyDown("Space", true);
     scripts.update(runtimeScene, 0.016f);
     const RigidBody* playerBody = physics.rigidBody(player);
     check(playerBody && playerBody->velocity.y > 0.0f,
           "generated player controller triggers a physics-backed jump");
+    scripts.setKeyDown("Space", false);
+    scripts.update(runtimeScene, 0.016f);
+    for (int frame = 0; frame < 120; ++frame)
+        physics.step(runtimeScene, 1.0f / 60.0f);
+    check(physics.isGrounded(runtimeScene, player) && playerTransform &&
+          std::abs(playerTransform->value.position.y - groundedY) < 0.05f,
+          "generated player lands back on procedural terrain after jumping");
     scripts.stop();
     check(!scripts.isRunning() && scripts.activeScriptCount() == 0,
           "stop the generated gameplay session cleanly");
