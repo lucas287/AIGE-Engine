@@ -162,6 +162,25 @@ int main() {
         "local x, y, z = entity.get_position_by_name('Player'); "
         "assert(x == 3 and y == 4 and z == 5)"),
         "Lua can read another entity position by its exact name");
+    const auto nearbyItem = lookupScene.createEntity("Stone");
+    if (auto* transform = lookupScene.transform(nearbyItem))
+        transform->value.position = {4.0f, 4.0f, 5.0f};
+    check(lookupScene.setMesh(nearbyItem, "Assets/stone.obj"),
+          "mark a nearby scene object as a mesh entity");
+    check(lookupRuntime.executeString(
+        "local id, name, distance = entity.find_nearest_mesh_entity(2.0); "
+        "assert(id == nil and name == nil and distance == nil)"),
+        "nearest interaction query ignores objects outside its distance limit");
+    if (auto* transform = lookupScene.transform(nearbyItem))
+        transform->value.position = {1.0f, 0.0f, 0.0f};
+    check(lookupRuntime.executeString(
+        "local id, name, distance = entity.find_nearest_mesh_entity(2.0); "
+        "assert(id ~= nil and name == 'Stone' and math.abs(distance - 1.0) < 0.001)"),
+        "Lua finds the nearest mesh object and receives its stable entity ID and distance");
+    check(!lookupRuntime.executeString("entity.find_nearest_mesh_entity(0)"),
+          "reject zero interaction distance");
+    check(!lookupRuntime.executeString("entity.find_nearest_mesh_entity(0/0)"),
+          "reject non-finite interaction distance");
     const auto ambiguousPlayer = lookupScene.createEntity("Player");
     check(!lookupRuntime.executeString("entity.get_position_by_name('Player')"),
           "Lua rejects ambiguous entity names instead of choosing an arbitrary target");
