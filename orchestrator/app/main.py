@@ -590,7 +590,7 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 or (
                     isinstance(action.get("script_content"), str)
                     and re.search(
-                        r"\\bfunction\\s+OnUpdate\\s*\\(",
+                        r"\bfunction\s+OnUpdate\s*\(",
                         action["script_content"],
                     )
                 )
