@@ -569,6 +569,33 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
             )
             # The native editor seeds every new scene with a primary Main Camera.
             has_primary_camera = configures_primary_camera or not disables_default_camera
+            primary_camera_entity_ids = {
+                action.get("entity_id")
+                for action in actions
+                if action.get("type") == "set_camera"
+                and action.get("primary") is True
+                and isinstance(action.get("entity_id"), str)
+            }
+            if not primary_camera_entity_ids and not disables_default_camera:
+                primary_camera_entity_ids.add("Main Camera")
+            primary_camera_scripts = [
+                action for action in actions
+                if action.get("type") in {"create_lua_script", "attach_lua_script", "update_lua_script"}
+                and action.get("entity_id") in primary_camera_entity_ids
+            ]
+            # Only validate a camera controller when the plan supplies one.
+            # A scene may intentionally use the editor's default static camera.
+            has_primary_camera_update_loop = any(
+                action.get("type") == "attach_lua_script"
+                or (
+                    isinstance(action.get("script_content"), str)
+                    and re.search(
+                        r"\bfunction\s+OnUpdate\s*\(",
+                        action["script_content"],
+                    )
+                )
+                for action in primary_camera_scripts
+            )
             has_static_world_collider = any(
                 action.get("type") == "set_physics"
                 and action.get("is_static") is True
@@ -589,6 +616,8 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
                 missing.append("jump input and physics.jump call")
             if not has_primary_camera:
                 missing.append("a primary camera")
+            elif primary_camera_scripts and not has_primary_camera_update_loop:
+                missing.append("primary camera Lua OnUpdate loop")
             if not has_static_world_collider:
                 missing.append("static world collider")
             checks.append({
