@@ -285,12 +285,12 @@ int main() {
 
     const float beforeSprintZ = playerTransform ? playerTransform->value.position.z : 0.0f;
     scripts.setKeyDown("W", true);
-    scripts.setKeyDown("LeftShift", true);
+    scripts.setKeyDown("Left Shift", true);
     scripts.update(runtimeScene, 0.1f);
     check(playerTransform && std::abs(playerTransform->value.position.z - beforeSprintZ + 0.8f) < 0.002f,
           "sprint action increases generated player movement speed");
     scripts.setKeyDown("W", false);
-    scripts.setKeyDown("LeftShift", false);
+    scripts.setKeyDown("Left Shift", false);
     scripts.update(runtimeScene, 0.016f);
 
     const float groundedY = playerTransform ? playerTransform->value.position.y : 0.0f;
