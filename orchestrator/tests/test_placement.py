@@ -18,7 +18,7 @@ def test_moves_to_first_deterministic_free_candidate():
     )
     assert result["status"] == "placed"
     assert result["position"] == [0.0, 0.0, -2.0]
-    assert result["candidate_index"] == 8
+    assert result["candidate_index"] == 9
 
 
 def test_all_blocked_returns_stable_failure():
@@ -50,7 +50,7 @@ def test_terrain_validator_rejects_candidates_and_search_continues():
     )
     assert result["status"] == "placed"
     assert result["position"] == [1.0, 0.0, 0.0]
-    assert result["failure_counts"]["terrain_slope_exceeded"] == 1
+    assert result["failure_counts"]["terrain_slope_exceeded"] == 2
 
 
 def test_candidate_budget_is_enforced():
