@@ -400,17 +400,37 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict])
             action for action in actions
             if action.get("type") == "create_composite"
         ]
-        has_route = any(
-            isinstance(action.get("name"), str)
+        route_blueprints = [
+            action for action in composites
+            if isinstance(action.get("name"), str)
             and action["name"].casefold().startswith(("path", "trail"))
-            for action in composites
-        )
-        has_landmark_cluster = any(
-            not (
+        ]
+        landmark_blueprints = [
+            action for action in composites
+            if not (
                 isinstance(action.get("name"), str)
                 and action["name"].casefold().startswith(("path", "trail"))
             )
-            for action in composites
+        ]
+        # A label alone is not a route: require at least one visible, thin,
+        # non-colliding horizontal cube segment. This remains a coarse geometry
+        # heuristic and does not prove that the route is connected or walkable.
+        has_route = any(
+            any(
+                part.get("primitive") == "cube"
+                and part.get("collision") is False
+                and isinstance(part.get("scale"), list)
+                and len(part["scale"]) == 3
+                and min(part["scale"]) <= 0.3
+                and max(part["scale"][0], part["scale"][2]) >= 1.0
+                for part in (blueprint.get("parts") or [])
+            )
+            for blueprint in route_blueprints
+        )
+        has_landmark_cluster = any(
+            isinstance(blueprint.get("parts"), list)
+            and len(blueprint["parts"]) > 0
+            for blueprint in landmark_blueprints
         )
         missing_environment_elements = []
         if not has_route:
