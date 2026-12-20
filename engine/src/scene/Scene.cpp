@@ -121,6 +121,12 @@ bool validInventory(const InventoryComponent& value) {
     return true;
 }
 
+bool validHealth(const HealthComponent& value) {
+    return std::isfinite(value.current) && std::isfinite(value.maximum) &&
+           value.maximum > 0.0f && value.maximum <= 1000000.0f &&
+           value.current >= 0.0f && value.current <= value.maximum;
+}
+
 bool validTerrain(const TerrainComponent& value) {
     constexpr std::uint32_t maxDimension = 1025;
     constexpr std::uint64_t maxSamples = 1'048'576;
@@ -185,6 +191,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const InventoryComponent* sourceInventory = inventory(source);
     const bool hasInventoryCopy = sourceInventory != nullptr;
     const InventoryComponent inventoryCopy = sourceInventory ? *sourceInventory : InventoryComponent{};
+    const HealthComponent* sourceHealth = health(source);
+    const bool hasHealthCopy = sourceHealth != nullptr;
+    const HealthComponent healthCopy = sourceHealth ? *sourceHealth : HealthComponent{};
     const DirectionalLightComponent* sourceLight = directionalLight(source);
     const bool hasLightCopy = sourceLight != nullptr;
     const DirectionalLightComponent lightCopy = sourceLight ? *sourceLight : DirectionalLightComponent{};
@@ -234,6 +243,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
+    if (hasHealthCopy && !setHealth(duplicate, healthCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
     return duplicate;
 }
 
@@ -251,6 +264,7 @@ bool Scene::destroyEntity(EntityId id) {
     terrains_.erase(id);
     interactables_.erase(id);
     inventories_.erase(id);
+    health_Components_.erase(id);
     return true;
 }
 
@@ -295,7 +309,9 @@ SceneSnapshot Scene::createSnapshot() const {
                                          interactable(id) ? *interactable(id) : InteractableComponent{},
                                          interactable(id) != nullptr,
                                          inventory(id) ? *inventory(id) : InventoryComponent{},
-                                         inventory(id) != nullptr});
+                                         inventory(id) != nullptr,
+                                         health(id) ? *health(id) : HealthComponent{},
+                                         health(id) != nullptr});
         }
     }
     return snapshot;
@@ -320,6 +336,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             (entity.hasTerrain && !validTerrain(entity.terrain)) ||
             (entity.hasInteractable && !validInteractable(entity.interactable)) ||
             (entity.hasInventory && !validInventory(entity.inventory)) ||
+            (entity.hasHealth && !validHealth(entity.health)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -344,6 +361,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.interactables_.emplace(entity.id, entity.interactable);
         if (entity.hasInventory)
             restored.inventories_.emplace(entity.id, entity.inventory);
+        if (entity.hasHealth)
+            restored.health_Components_.emplace(entity.id, entity.health);
     }
 
     *this = std::move(restored);
@@ -516,6 +535,23 @@ bool Scene::removeInventory(EntityId id) {
     return true;
 }
 
+const HealthComponent* Scene::health(EntityId id) const {
+    const auto it = health_Components_.find(id);
+    return it == health_Components_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setHealth(EntityId id, const HealthComponent& value) {
+    if (!exists(id) || !validHealth(value)) return false;
+    health_Components_[id] = value;
+    return true;
+}
+
+bool Scene::removeHealth(EntityId id) {
+    if (!exists(id)) return false;
+    health_Components_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -532,8 +568,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 12 adds persistent inventory stacks.
-        file << "AIGE_SCENE 12\n";
+        // Version 13 adds persistent health state.
+        file << "AIGE_SCENE 13\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -616,6 +652,10 @@ bool Scene::saveToFile(const std::string& path) const {
                 for (const InventoryStack& stack : inventoryValue->stacks)
                     file << ' ' << std::quoted(stack.itemId) << ' ' << stack.quantity;
             } else { file << " 0"; }
+            if (const HealthComponent* healthValue = health(id)) {
+                if (!validHealth(*healthValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << healthValue->current << ' ' << healthValue->maximum;
+            } else { file << " 0"; }
             file << '\n';
         }
 
@@ -663,7 +703,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version < 1 || version > 12)) {
+        (version < 1 || version > 13)) {
         return false;
     }
 
@@ -712,6 +752,8 @@ bool Scene::loadFromFile(const std::string& path) {
         InventoryComponent inventoryValue{};
         int hasInventory = 0;
         std::uint64_t inventoryStackCount = 0;
+        HealthComponent healthValue{};
+        int hasHealth = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -803,6 +845,10 @@ bool Scene::loadFromFile(const std::string& path) {
                 }
             }
         }
+        if (version >= 13) {
+            if (!(file >> hasHealth) || (hasHealth != 0 && hasHealth != 1)) return false;
+            if (hasHealth == 1 && !(file >> healthValue.current >> healthValue.maximum)) return false;
+        }
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
@@ -813,6 +859,7 @@ bool Scene::loadFromFile(const std::string& path) {
             (hasTerrain == 1 && !validTerrain(terrainValue)) ||
             (hasInteractable == 1 && !validInteractable(interactableValue)) ||
             (hasInventory == 1 && !validInventory(inventoryValue)) ||
+            (hasHealth == 1 && !validHealth(healthValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -830,6 +877,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (hasTerrain == 1 && !loaded.setTerrain(id, terrainValue)) return false;
         if (hasInteractable == 1 && !loaded.setInteractable(id, interactableValue)) return false;
         if (hasInventory == 1 && !loaded.setInventory(id, inventoryValue)) return false;
+        if (hasHealth == 1 && !loaded.setHealth(id, healthValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
