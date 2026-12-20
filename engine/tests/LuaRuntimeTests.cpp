@@ -173,14 +173,15 @@ int main() {
         "assert(entity.heal(100) == 70 and entity.get_health() == 100); "
         "assert(entity.heal(10) == 0 and entity.damage(-1) == 0 and entity.heal(0/0) == 0)"),
         "Lua health API applies bounded damage and healing and rejects invalid amounts");
-    check(healthRuntime.executeString(
+    const std::string combatScript =
         "assert(type(entity.damage_entity) == 'function'); "
-        "assert(entity.damage_entity(${combatTarget}, 30) == 30); "
-        "assert(entity.damage_entity(${combatTarget}, 200) == 70); "
-        "assert(entity.damage_entity(${combatTarget}, 10) == 0); "
-        "assert(entity.damage_entity(${combatTarget}, -1) == 0); "
-        "assert(entity.damage_entity(${lookupPlayer}, 20) == 0); "
-        "assert(entity.damage_entity(999999, 20) == 0)"),
+        "assert(entity.damage_entity(" + std::to_string(combatTarget) + ", 30) == 30); "
+        "assert(entity.damage_entity(" + std::to_string(combatTarget) + ", 200) == 70); "
+        "assert(entity.damage_entity(" + std::to_string(combatTarget) + ", 10) == 0); "
+        "assert(entity.damage_entity(" + std::to_string(combatTarget) + ", -1) == 0); "
+        "assert(entity.damage_entity(" + std::to_string(lookupPlayer) + ", 20) == 0); "
+        "assert(entity.damage_entity(999999, 20) == 0)";
+    check(healthRuntime.executeString(combatScript),
         "Lua combat API damages another entity, clamps at zero, and rejects invalid targets or amounts");
     check(std::abs(lookupScene.health(combatTarget)->current) < 0.001f,
           "cross-entity combat damage updates target health in the scene");
