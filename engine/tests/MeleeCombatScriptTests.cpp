@@ -41,6 +41,7 @@ int main() {
     runtime.setMouseButtonDown("Left", true);
     check(runtime.callFunction("OnUpdate", 1.0f / 60.0f),
           "run melee attack update");
+    runtime.endInputFrame();
     const aige::HealthComponent* health = scene.health(enemy);
     check(health && std::abs(health->current - 15.0f) < 0.001f,
           "left mouse hit applies configured melee damage in range");
