@@ -191,12 +191,25 @@ int main() {
     invalidInteractable.prompt = "   ";
     check(!scene.setInteractable(player, invalidInteractable), "reject blank interaction prompt");
 
+    aige::InventoryComponent playerInventory;
+    playerInventory.stacks = {{"wood", 12}, {"stone", 4}};
+    check(scene.setInventory(player, playerInventory), "assign valid inventory component");
+    aige::InventoryComponent invalidInventory = playerInventory;
+    invalidInventory.stacks.push_back({"wood", 1});
+    check(!scene.setInventory(player, invalidInventory), "reject duplicate inventory item identifiers");
+    invalidInventory = playerInventory;
+    invalidInventory.stacks[0].quantity = 10000;
+    check(!scene.setInventory(player, invalidInventory), "reject inventory stack quantity above limit");
+
     const auto snapshot = scene.createSnapshot();
     scene.createEntity("Temporary");
     check(scene.restoreSnapshot(snapshot), "restore scene snapshot");
     check(scene.interactable(player) && scene.interactable(player)->prompt == "Open chest" &&
           near(scene.interactable(player)->maxDistance, 2.5f),
           "snapshot preserves interaction prompt and range");
+    check(scene.inventory(player) && scene.inventory(player)->stacks.size() == 2 &&
+          scene.inventory(player)->stacks[0].itemId == "wood" && scene.inventory(player)->stacks[0].quantity == 12,
+          "snapshot preserves inventory item stacks");
     check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
           scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
     auto duplicateIdSnapshot = snapshot;

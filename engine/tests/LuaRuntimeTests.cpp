@@ -158,6 +158,18 @@ int main() {
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
     check(lookupRuntime.executeString(
+        "assert(type(entity.add_item) == 'function' and type(entity.get_item_count) == 'function')"),
+        "register gameplay inventory API");
+    check(lookupRuntime.executeString(
+        "assert(entity.add_item('wood', 3)); assert(entity.get_item_count('wood') == 3); "
+        "assert(entity.add_item('wood', 2)); assert(entity.get_item_count('wood') == 5); "
+        "assert(entity.get_item_count('stone') == 0)"),
+        "Lua can add item stacks and query inventory counts");
+    check(lookupRuntime.executeString("assert(entity.add_item('wood', 0) == false)"),
+        "reject non-positive Lua inventory additions without raising a script error");
+    check(lookupRuntime.executeString("assert(entity.add_item('../invalid', 1) == false)"),
+        "reject invalid Lua inventory item identifiers");
+    check(lookupRuntime.executeString(
         "assert(type(entity.get_position_by_name) == 'function'); "
         "local x, y, z = entity.get_position_by_name('Player'); "
         "assert(x == 3 and y == 4 and z == 5)"),

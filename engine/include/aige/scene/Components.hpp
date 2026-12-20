@@ -58,4 +58,6 @@ struct TerrainComponent {
     glm::vec2 origin{0.0f};
     std::vector<float> samples;
 };
+struct InventoryStack { std::string itemId; std::uint32_t quantity{0}; };
+struct InventoryComponent { std::vector<InventoryStack> stacks; };
 }

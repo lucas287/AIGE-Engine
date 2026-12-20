@@ -27,6 +27,8 @@ struct SceneSnapshotEntity {
     bool hasTerrain{false};
     InteractableComponent interactable{};
     bool hasInteractable{false};
+    InventoryComponent inventory{};
+    bool hasInventory{false};
 };
 
 struct SceneSnapshot {
@@ -68,6 +70,9 @@ public:
     const InteractableComponent* interactable(EntityId id) const;
     bool setInteractable(EntityId id, const InteractableComponent& interactable);
     bool removeInteractable(EntityId id);
+    const InventoryComponent* inventory(EntityId id) const;
+    bool setInventory(EntityId id, const InventoryComponent& inventory);
+    bool removeInventory(EntityId id);
 
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
@@ -88,5 +93,6 @@ private:
     std::unordered_map<EntityId, DirectionalLightComponent> directionalLights_;
     std::unordered_map<EntityId, TerrainComponent> terrains_;
     std::unordered_map<EntityId, InteractableComponent> interactables_;
+    std::unordered_map<EntityId, InventoryComponent> inventories_;
 };
 }

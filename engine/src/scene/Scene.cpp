@@ -109,6 +109,18 @@ bool validInteractable(const InteractableComponent& value) {
            value.maxDistance <= 1000.0f;
 }
 
+bool validInventory(const InventoryComponent& value) {
+    if (value.stacks.size() > 32) return false;
+    std::unordered_set<std::string> seen;
+    for (const InventoryStack& stack : value.stacks) {
+        if (stack.itemId.empty() || stack.itemId.size() > 63 || stack.quantity == 0 || stack.quantity > 9999 ||
+            !std::all_of(stack.itemId.begin(), stack.itemId.end(), [](unsigned char ch) {
+                return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
+            }) || !seen.insert(stack.itemId).second) return false;
+    }
+    return true;
+}
+
 bool validTerrain(const TerrainComponent& value) {
     constexpr std::uint32_t maxDimension = 1025;
     constexpr std::uint64_t maxSamples = 1'048'576;
@@ -170,6 +182,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const InteractableComponent* sourceInteractable = interactable(source);
     const bool hasInteractableCopy = sourceInteractable != nullptr;
     const InteractableComponent interactableCopy = sourceInteractable ? *sourceInteractable : InteractableComponent{};
+    const InventoryComponent* sourceInventory = inventory(source);
+    const bool hasInventoryCopy = sourceInventory != nullptr;
+    const InventoryComponent inventoryCopy = sourceInventory ? *sourceInventory : InventoryComponent{};
     const DirectionalLightComponent* sourceLight = directionalLight(source);
     const bool hasLightCopy = sourceLight != nullptr;
     const DirectionalLightComponent lightCopy = sourceLight ? *sourceLight : DirectionalLightComponent{};
@@ -215,6 +230,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
+    if (hasInventoryCopy && !setInventory(duplicate, inventoryCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
     return duplicate;
 }
 
@@ -231,6 +250,7 @@ bool Scene::destroyEntity(EntityId id) {
     directionalLights_.erase(id);
     terrains_.erase(id);
     interactables_.erase(id);
+    inventories_.erase(id);
     return true;
 }
 
@@ -273,7 +293,9 @@ SceneSnapshot Scene::createSnapshot() const {
                                          terrain(id) ? *terrain(id) : TerrainComponent{},
                                          terrain(id) != nullptr,
                                          interactable(id) ? *interactable(id) : InteractableComponent{},
-                                         interactable(id) != nullptr});
+                                         interactable(id) != nullptr,
+                                         inventory(id) ? *inventory(id) : InventoryComponent{},
+                                         inventory(id) != nullptr});
         }
     }
     return snapshot;
@@ -297,6 +319,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             (entity.hasDirectionalLight && !validDirectionalLight(entity.directionalLight)) ||
             (entity.hasTerrain && !validTerrain(entity.terrain)) ||
             (entity.hasInteractable && !validInteractable(entity.interactable)) ||
+            (entity.hasInventory && !validInventory(entity.inventory)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -319,6 +342,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.terrains_.emplace(entity.id, entity.terrain);
         if (entity.hasInteractable)
             restored.interactables_.emplace(entity.id, entity.interactable);
+        if (entity.hasInventory)
+            restored.inventories_.emplace(entity.id, entity.inventory);
     }
 
     *this = std::move(restored);
@@ -474,6 +499,23 @@ bool Scene::removeInteractable(EntityId id) {
     return true;
 }
 
+const InventoryComponent* Scene::inventory(EntityId id) const {
+    const auto it = inventories_.find(id);
+    return it == inventories_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setInventory(EntityId id, const InventoryComponent& value) {
+    if (!exists(id) || !validInventory(value)) return false;
+    inventories_[id] = value;
+    return true;
+}
+
+bool Scene::removeInventory(EntityId id) {
+    if (!exists(id)) return false;
+    inventories_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -490,8 +532,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 11 adds per-entity interaction settings.
-        file << "AIGE_SCENE 11\n";
+        // Version 12 adds persistent inventory stacks.
+        file << "AIGE_SCENE 12\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -568,6 +610,12 @@ bool Scene::saveToFile(const std::string& path) const {
                      << ' ' << std::quoted(interactableValue->prompt)
                      << ' ' << interactableValue->maxDistance;
             } else { file << " 0"; }
+            if (const InventoryComponent* inventoryValue = inventory(id)) {
+                if (!validInventory(*inventoryValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << inventoryValue->stacks.size();
+                for (const InventoryStack& stack : inventoryValue->stacks)
+                    file << ' ' << std::quoted(stack.itemId) << ' ' << stack.quantity;
+            } else { file << " 0"; }
             file << '\n';
         }
 
@@ -615,7 +663,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version < 1 || version > 11)) {
+        (version < 1 || version > 12)) {
         return false;
     }
 
@@ -661,6 +709,9 @@ bool Scene::loadFromFile(const std::string& path) {
         InteractableComponent interactableValue{};
         int hasInteractable = 0;
         int interactableEnabled = 1;
+        InventoryComponent inventoryValue{};
+        int hasInventory = 0;
+        std::uint64_t inventoryStackCount = 0;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -740,6 +791,18 @@ bool Scene::loadFromFile(const std::string& path) {
             if (interactableEnabled != 0 && interactableEnabled != 1) return false;
             interactableValue.enabled = interactableEnabled != 0;
         }
+        if (version >= 12) {
+            if (!(file >> hasInventory) || (hasInventory != 0 && hasInventory != 1)) return false;
+            if (hasInventory == 1) {
+                if (!(file >> inventoryStackCount) || inventoryStackCount > 32) return false;
+                inventoryValue.stacks.resize(static_cast<std::size_t>(inventoryStackCount));
+                for (InventoryStack& stack : inventoryValue.stacks) {
+                    std::uint64_t quantity = 0;
+                    if (!(file >> std::quoted(stack.itemId) >> quantity) || quantity > 9999) return false;
+                    stack.quantity = static_cast<std::uint32_t>(quantity);
+                }
+            }
+        }
 
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
@@ -749,6 +812,7 @@ bool Scene::loadFromFile(const std::string& path) {
             (hasLight == 1 && !validDirectionalLight(lightValue)) ||
             (hasTerrain == 1 && !validTerrain(terrainValue)) ||
             (hasInteractable == 1 && !validInteractable(interactableValue)) ||
+            (hasInventory == 1 && !validInventory(inventoryValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -765,6 +829,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (hasLight == 1 && !loaded.setDirectionalLight(id, lightValue)) return false;
         if (hasTerrain == 1 && !loaded.setTerrain(id, terrainValue)) return false;
         if (hasInteractable == 1 && !loaded.setInteractable(id, interactableValue)) return false;
+        if (hasInventory == 1 && !loaded.setInventory(id, inventoryValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
