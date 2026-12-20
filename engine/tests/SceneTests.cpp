@@ -191,6 +191,17 @@ int main() {
     invalidInteractable.prompt = "   ";
     check(!scene.setInteractable(player, invalidInteractable), "reject blank interaction prompt");
 
+    aige::HealthComponent playerHealth;
+    playerHealth.current = 65.0f;
+    playerHealth.maximum = 125.0f;
+    check(scene.setHealth(player, playerHealth), "assign valid health component");
+    aige::HealthComponent invalidHealth = playerHealth;
+    invalidHealth.current = 130.0f;
+    check(!scene.setHealth(player, invalidHealth), "reject health above maximum");
+    invalidHealth = playerHealth;
+    invalidHealth.maximum = std::numeric_limits<float>::infinity();
+    check(!scene.setHealth(player, invalidHealth), "reject non-finite maximum health");
+
     aige::InventoryComponent playerInventory;
     playerInventory.stacks = {{"wood", 12}, {"stone", 4}};
     check(scene.setInventory(player, playerInventory), "assign valid inventory component");
@@ -210,6 +221,8 @@ int main() {
     check(scene.inventory(player) && scene.inventory(player)->stacks.size() == 2 &&
           scene.inventory(player)->stacks[0].itemId == "wood" && scene.inventory(player)->stacks[0].quantity == 12,
           "snapshot preserves inventory item stacks");
+    check(scene.health(player) && near(scene.health(player)->current, 65.0f) &&
+          near(scene.health(player)->maximum, 125.0f), "snapshot preserves health state");
     check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
           scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
     auto duplicateIdSnapshot = snapshot;
@@ -274,6 +287,8 @@ int main() {
     check(loaded.directionalLight(player) && near(loaded.directionalLight(player)->intensity, 2.5f) &&
           near(loaded.directionalLight(player)->color.r, 1.0f),
           "scene file roundtrip preserves directional light component");
+    check(loaded.health(player) && near(loaded.health(player)->current, 65.0f) &&
+          near(loaded.health(player)->maximum, 125.0f), "scene file roundtrip preserves health state");
     check(loaded.interactable(player) && loaded.interactable(player)->enabled &&
           loaded.interactable(player)->prompt == "Open chest" &&
           near(loaded.interactable(player)->maxDistance, 2.5f),
