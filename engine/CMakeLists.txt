@@ -259,6 +259,22 @@ if(BUILD_TESTING)
         src/core/Log.cpp
         src/terrain/Heightfield.cpp
     )
+
+    add_executable(aige_crafting_script_tests
+        tests/CraftingScriptTests.cpp
+        src/scripting/LuaRuntime.cpp
+        src/scene/Scene.cpp
+        src/core/Log.cpp
+        src/physics/PhysicsWorld.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_crafting_script_tests PRIVATE
+        include
+        "${LUA_INCLUDE_DIR}"
+        "${GLM_INCLUDE_DIR}"
+    )
+    target_link_libraries(aige_crafting_script_tests PRIVATE "${LUA_LIBRARY}")
+    target_compile_definitions(aige_crafting_script_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
     target_include_directories(aige_lua_runtime_tests PRIVATE
         include
         "${LUA_INCLUDE_DIR}"
@@ -285,6 +301,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_mesh_picking_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_image_loader_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_lua_runtime_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_crafting_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_script_system_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_playable_project_integration_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
@@ -303,6 +320,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_mesh_picking_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_image_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_lua_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_crafting_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_script_system_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_playable_project_integration_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -322,6 +340,7 @@ if(BUILD_TESTING)
     add_test(NAME aige_mesh_picking_tests COMMAND aige_mesh_picking_tests)
     add_test(NAME aige_image_loader_tests COMMAND aige_image_loader_tests)
     add_test(NAME aige_lua_runtime_tests COMMAND aige_lua_runtime_tests)
+    add_test(NAME aige_crafting_script_tests COMMAND aige_crafting_script_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
     add_test(NAME aige_playable_project_integration_tests COMMAND aige_playable_project_integration_tests)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
