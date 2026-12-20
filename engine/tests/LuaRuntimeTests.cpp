@@ -157,6 +157,19 @@ int main() {
     aige::LuaRuntime lookupRuntime;
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
+    aige::HealthComponent testHealth{40.0f, 100.0f};
+    check(lookupScene.setHealth(lookupPlayer, testHealth), "attach health to Lua gameplay test player");
+    check(lookupRuntime.executeString(
+        "assert(type(entity.get_health) == 'function' and type(entity.get_max_health) == 'function' and type(entity.damage) == 'function' and type(entity.heal) == 'function'); "
+        "assert(entity.get_health() == 40 and entity.get_max_health() == 100); "
+        "assert(entity.damage(15) == 15 and entity.get_health() == 25); "
+        "assert(entity.damage(100) == 25 and entity.get_health() == 0); "
+        "assert(entity.heal(30) == 30 and entity.get_health() == 30); "
+        "assert(entity.heal(100) == 70 and entity.get_health() == 100); "
+        "assert(entity.heal(10) == 0 and entity.damage(-1) == 0 and entity.heal(0/0) == 0)"),
+        "Lua health API applies bounded damage and healing and rejects invalid amounts");
+    check(std::abs(lookupScene.health(lookupPlayer)->current - 100.0f) < 0.001f,
+          "Lua health changes update persistent scene component");
     check(lookupRuntime.executeString(
         "assert(type(entity.add_item) == 'function' and type(entity.add_item_to) == 'function' and type(entity.get_item_count) == 'function')"),
         "register gameplay inventory API including cross-entity pickup transfer");
