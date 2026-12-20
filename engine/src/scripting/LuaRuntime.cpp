@@ -69,6 +69,8 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("get_position_by_name", &LuaRuntime::luaGetPositionByName);
     addFunction("find_nearest_mesh_entity", &LuaRuntime::luaFindNearestMeshEntity);
     addFunction("find_nearest_interactable", &LuaRuntime::luaFindNearestInteractable);
+    addFunction("add_item", &LuaRuntime::luaAddItem);
+    addFunction("get_item_count", &LuaRuntime::luaGetItemCount);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
@@ -172,6 +174,46 @@ int LuaRuntime::luaGetPositionByName(lua_State* state) {
     lua_pushnumber(state, position.y);
     lua_pushnumber(state, position.z);
     return 3;
+}
+
+int LuaRuntime::luaAddItem(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* itemId = luaL_checkstring(state, 1);
+    const lua_Integer quantity = luaL_checkinteger(state, 2);
+    if (!runtime || !runtime->boundScene_ || !runtime->boundScene_->exists(runtime->boundEntity_))
+        return luaL_error(state, "bound entity no longer exists");
+    if (quantity <= 0 || quantity > 9999)
+        return luaL_error(state, "item quantity must be between 1 and 9999");
+    InventoryComponent updated = runtime->boundScene_->inventory(runtime->boundEntity_)
+        ? *runtime->boundScene_->inventory(runtime->boundEntity_) : InventoryComponent{};
+    auto found = std::find_if(updated.stacks.begin(), updated.stacks.end(),
+        [itemId](const InventoryStack& stack) { return stack.itemId == itemId; });
+    if (found == updated.stacks.end()) {
+        if (updated.stacks.size() >= 32) { lua_pushboolean(state, false); return 1; }
+        updated.stacks.push_back({itemId, static_cast<std::uint32_t>(quantity)});
+    } else {
+        if (found->quantity > 9999u - static_cast<std::uint32_t>(quantity)) {
+            lua_pushboolean(state, false); return 1;
+        }
+        found->quantity += static_cast<std::uint32_t>(quantity);
+    }
+    lua_pushboolean(state, runtime->boundScene_->setInventory(runtime->boundEntity_, updated));
+    return 1;
+}
+
+int LuaRuntime::luaGetItemCount(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* itemId = luaL_checkstring(state, 1);
+    const InventoryComponent* value = runtime && runtime->boundScene_
+        ? runtime->boundScene_->inventory(runtime->boundEntity_) : nullptr;
+    std::uint32_t quantity = 0;
+    if (value) {
+        const auto found = std::find_if(value->stacks.begin(), value->stacks.end(),
+            [itemId](const InventoryStack& stack) { return stack.itemId == itemId; });
+        if (found != value->stacks.end()) quantity = found->quantity;
+    }
+    lua_pushinteger(state, static_cast<lua_Integer>(quantity));
+    return 1;
 }
 
 int LuaRuntime::luaFindNearestMeshEntity(lua_State* state) {
