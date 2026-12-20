@@ -709,6 +709,39 @@ bool LuaRuntime::callFunction(const std::string& functionName, float argument) {
     return true;
 }
 
+bool LuaRuntime::callFunction(const std::string& functionName, EntityId argument) {
+    if (!state_) {
+        lastError_ = "Lua runtime is not initialized.";
+        return false;
+    }
+    if (functionName.empty()) {
+        lastError_ = "Lua function name cannot be empty.";
+        return false;
+    }
+    const int initialStackTop = lua_gettop(state_);
+    lua_getglobal(state_, functionName.c_str());
+    if (lua_isnil(state_, -1)) {
+        lua_settop(state_, initialStackTop);
+        lastError_.clear();
+        return true;
+    }
+    if (!lua_isfunction(state_, -1)) {
+        lua_settop(state_, initialStackTop);
+        lastError_ = "Lua callback is not a function: " + functionName;
+        log(LogLevel::Error, lastError_);
+        return false;
+    }
+    lua_pushinteger(state_, static_cast<lua_Integer>(argument));
+    if (lua_pcall(state_, 1, 0, 0) != LUA_OK) {
+        const bool result = reportLuaError("Lua callback failed.");
+        lua_settop(state_, initialStackTop);
+        return result;
+    }
+    lua_settop(state_, initialStackTop);
+    lastError_.clear();
+    return true;
+}
+
 bool LuaRuntime::validateSource(const std::string& source, const std::string& chunkName) {
     if (!state_) {
         lastError_ = "Lua runtime is not initialized.";
