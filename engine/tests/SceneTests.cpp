@@ -201,6 +201,13 @@ int main() {
     invalidHealth = playerHealth;
     invalidHealth.maximum = std::numeric_limits<float>::infinity();
     check(!scene.setHealth(player, invalidHealth), "reject non-finite maximum health");
+    const auto healthCopy = scene.duplicateEntity(player, "Health Copy");
+    check(healthCopy != aige::InvalidEntity && scene.health(healthCopy) &&
+          near(scene.health(healthCopy)->current, 65.0f) &&
+          near(scene.health(healthCopy)->maximum, 125.0f),
+          "duplicate preserves health component values");
+    check(scene.destroyEntity(healthCopy) && !scene.health(healthCopy),
+          "destroying an entity removes its health component");
 
     aige::InventoryComponent playerInventory;
     playerInventory.stacks = {{"wood", 12}, {"stone", 4}};
