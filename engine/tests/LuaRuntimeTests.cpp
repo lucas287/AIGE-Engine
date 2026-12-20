@@ -159,7 +159,10 @@ int main() {
           "bind a Lua camera script to its own entity");
     aige::HealthComponent testHealth{40.0f, 100.0f};
     check(lookupScene.setHealth(lookupPlayer, testHealth), "attach health to Lua gameplay test player");
-    check(lookupRuntime.executeString(
+    aige::LuaRuntime healthRuntime;
+    check(healthRuntime.initialize() && healthRuntime.bindEntity(lookupScene, lookupPlayer),
+          "bind Lua health API to the player entity");
+    check(healthRuntime.executeString(
         "assert(type(entity.get_health) == 'function' and type(entity.get_max_health) == 'function' and type(entity.damage) == 'function' and type(entity.heal) == 'function'); "
         "assert(entity.get_health() == 40 and entity.get_max_health() == 100); "
         "assert(entity.damage(15) == 15 and entity.get_health() == 25); "
