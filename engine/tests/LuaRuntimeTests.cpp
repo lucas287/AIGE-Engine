@@ -158,6 +158,8 @@ int main() {
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
     aige::HealthComponent testHealth{40.0f, 100.0f};
+    const auto combatTarget = lookupScene.createEntity("Training Dummy");
+    check(lookupScene.setHealth(combatTarget, {100.0f, 100.0f}), "attach health to combat target");
     check(lookupScene.setHealth(lookupPlayer, testHealth), "attach health to Lua gameplay test player");
     aige::LuaRuntime healthRuntime;
     check(healthRuntime.initialize() && healthRuntime.bindEntity(lookupScene, lookupPlayer),
@@ -171,6 +173,17 @@ int main() {
         "assert(entity.heal(100) == 70 and entity.get_health() == 100); "
         "assert(entity.heal(10) == 0 and entity.damage(-1) == 0 and entity.heal(0/0) == 0)"),
         "Lua health API applies bounded damage and healing and rejects invalid amounts");
+    check(healthRuntime.executeString(
+        "assert(type(entity.damage_entity) == 'function'); "
+        "assert(entity.damage_entity(${combatTarget}, 30) == 30); "
+        "assert(entity.damage_entity(${combatTarget}, 200) == 70); "
+        "assert(entity.damage_entity(${combatTarget}, 10) == 0); "
+        "assert(entity.damage_entity(${combatTarget}, -1) == 0); "
+        "assert(entity.damage_entity(${combatTarget}, 20) == 0); "
+        "assert(entity.damage_entity(999999, 20) == 0)"),
+        "Lua combat API damages another entity, clamps at zero, and rejects invalid targets or amounts");
+    check(std::abs(lookupScene.health(combatTarget)->current) < 0.001f,
+          "cross-entity combat damage updates target health in the scene");
     check(std::abs(lookupScene.health(lookupPlayer)->current - 100.0f) < 0.001f,
           "Lua health changes update persistent scene component");
     check(lookupRuntime.executeString(
