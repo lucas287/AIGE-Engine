@@ -43,6 +43,7 @@ private:
     static int luaFindNearestMeshEntity(lua_State* state);
     static int luaFindNearestInteractable(lua_State* state);
     static int luaAddItem(lua_State* state);
+    static int luaRemoveItem(lua_State* state);
     static int luaAddItemTo(lua_State* state);
     static int luaGetItemCount(lua_State* state);
     static int luaSetPosition(lua_State* state);
