@@ -178,19 +178,28 @@ int LuaRuntime::luaGetPositionByName(lua_State* state) {
 
 int LuaRuntime::luaAddItem(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
-    const char* itemId = luaL_checkstring(state, 1);
-    const lua_Integer quantity = luaL_checkinteger(state, 2);
-    if (!runtime || !runtime->boundScene_ || !runtime->boundScene_->exists(runtime->boundEntity_))
-        return luaL_error(state, "bound entity no longer exists");
-    if (quantity <= 0 || quantity > 9999)
-        return luaL_error(state, "item quantity must be between 1 and 9999");
+    const char* itemId = lua_tostring(state, 1);
+    const lua_Integer quantity = lua_tointeger(state, 2);
+    if (!runtime || !runtime->boundScene_ || !runtime->boundScene_->exists(runtime->boundEntity_) ||
+        !itemId || quantity <= 0 || quantity > 9999) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    const std::string itemKey(itemId);
+    if (itemKey.empty() || itemKey.size() > 63 ||
+        !std::all_of(itemKey.begin(), itemKey.end(), [](unsigned char ch) {
+            return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
+        })) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
     InventoryComponent updated = runtime->boundScene_->inventory(runtime->boundEntity_)
         ? *runtime->boundScene_->inventory(runtime->boundEntity_) : InventoryComponent{};
     auto found = std::find_if(updated.stacks.begin(), updated.stacks.end(),
-        [itemId](const InventoryStack& stack) { return stack.itemId == itemId; });
+        [&itemKey](const InventoryStack& stack) { return stack.itemId == itemKey; });
     if (found == updated.stacks.end()) {
         if (updated.stacks.size() >= 32) { lua_pushboolean(state, false); return 1; }
-        updated.stacks.push_back({itemId, static_cast<std::uint32_t>(quantity)});
+        updated.stacks.push_back({itemKey, static_cast<std::uint32_t>(quantity)});
     } else {
         if (found->quantity > 9999u - static_cast<std::uint32_t>(quantity)) {
             lua_pushboolean(state, false); return 1;
