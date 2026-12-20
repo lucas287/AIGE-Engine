@@ -115,6 +115,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("get_health", &LuaRuntime::luaGetHealth);
     addFunction("get_max_health", &LuaRuntime::luaGetMaxHealth);
     addFunction("damage", &LuaRuntime::luaDamage);
+    addFunction("damage_entity", &LuaRuntime::luaDamageEntity);
     addFunction("heal", &LuaRuntime::luaHeal);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
@@ -298,6 +299,32 @@ int LuaRuntime::luaDamage(lua_State* state) {
     if (!value || !std::isfinite(amount) || amount <= 0.0 || amount > 1000000.0) { lua_pushnumber(state, 0.0); return 1; }
     const float applied = std::min(value->current, static_cast<float>(amount));
     value->current -= applied;
+    lua_pushnumber(state, applied);
+    return 1;
+}
+
+int LuaRuntime::luaDamageEntity(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const lua_Integer targetValue = luaL_checkinteger(state, 1);
+    const double amount = luaL_checknumber(state, 2);
+    if (!runtime || !runtime->boundScene_ || targetValue <= 0 ||
+        targetValue > static_cast<lua_Integer>(std::numeric_limits<EntityId>::max()) ||
+        !std::isfinite(amount) || amount <= 0.0 || amount > 1000000.0) {
+        lua_pushnumber(state, 0.0);
+        return 1;
+    }
+    const EntityId target = static_cast<EntityId>(targetValue);
+    if (target == runtime->boundEntity_ || !runtime->boundScene_->exists(target)) {
+        lua_pushnumber(state, 0.0);
+        return 1;
+    }
+    HealthComponent* health = runtime->boundScene_->health(target);
+    if (!health) {
+        lua_pushnumber(state, 0.0);
+        return 1;
+    }
+    const float applied = std::min(health->current, static_cast<float>(amount));
+    health->current -= applied;
     lua_pushnumber(state, applied);
     return 1;
 }
