@@ -164,7 +164,7 @@ int main() {
         "Lua can read another entity position by its exact name");
     const auto nearbyItem = lookupScene.createEntity("Stone");
     if (auto* transform = lookupScene.transform(nearbyItem))
-        transform->value.position = {3.0f, 0.0f, 0.0f};
+        transform->value.position = {6.0f, 4.0f, 5.0f};
     check(lookupScene.setMesh(nearbyItem, "Assets/stone.obj"),
           "mark a nearby scene object as a mesh entity");
     check(lookupRuntime.executeString(
