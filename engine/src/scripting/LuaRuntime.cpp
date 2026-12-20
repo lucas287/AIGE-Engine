@@ -5,10 +5,30 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <limits>
 #include <lua.hpp>
 
 namespace aige {
 namespace {
+bool addItemToEntity(Scene& scene, EntityId entity, const char* itemId, lua_Integer quantity) {
+    if (!scene.exists(entity) || !itemId || quantity <= 0 || quantity > 9999) return false;
+    const std::string itemKey(itemId);
+    if (itemKey.empty() || itemKey.size() > 63 ||
+        !std::all_of(itemKey.begin(), itemKey.end(), [](unsigned char ch) {
+            return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
+        })) return false;
+    InventoryComponent updated = scene.inventory(entity) ? *scene.inventory(entity) : InventoryComponent{};
+    auto found = std::find_if(updated.stacks.begin(), updated.stacks.end(),
+        [&itemKey](const InventoryStack& stack) { return stack.itemId == itemKey; });
+    if (found == updated.stacks.end()) {
+        if (updated.stacks.size() >= 32) return false;
+        updated.stacks.push_back({itemKey, static_cast<std::uint32_t>(quantity)});
+    } else {
+        if (found->quantity > 9999u - static_cast<std::uint32_t>(quantity)) return false;
+        found->quantity += static_cast<std::uint32_t>(quantity);
+    }
+    return scene.setInventory(entity, updated);
+}
 LuaRuntime* runtimeFromLua(lua_State* state) {
     return static_cast<LuaRuntime*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
@@ -70,6 +90,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("find_nearest_mesh_entity", &LuaRuntime::luaFindNearestMeshEntity);
     addFunction("find_nearest_interactable", &LuaRuntime::luaFindNearestInteractable);
     addFunction("add_item", &LuaRuntime::luaAddItem);
+    addFunction("add_item_to", &LuaRuntime::luaAddItemTo);
     addFunction("get_item_count", &LuaRuntime::luaGetItemCount);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
@@ -180,33 +201,26 @@ int LuaRuntime::luaAddItem(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
     const char* itemId = lua_tostring(state, 1);
     const lua_Integer quantity = lua_tointeger(state, 2);
-    if (!runtime || !runtime->boundScene_ || !runtime->boundScene_->exists(runtime->boundEntity_) ||
-        !itemId || quantity <= 0 || quantity > 9999) {
+    const bool added = runtime && runtime->boundScene_ &&
+        runtime->boundScene_->exists(runtime->boundEntity_) &&
+        addItemToEntity(*runtime->boundScene_, runtime->boundEntity_, itemId, quantity);
+    lua_pushboolean(state, added);
+    return 1;
+}
+
+int LuaRuntime::luaAddItemTo(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const lua_Integer entityValue = lua_tointeger(state, 1);
+    const char* itemId = lua_tostring(state, 2);
+    const lua_Integer quantity = lua_tointeger(state, 3);
+    if (!runtime || !runtime->boundScene_ || entityValue <= 0 ||
+        static_cast<unsigned long long>(entityValue) >
+            static_cast<unsigned long long>(std::numeric_limits<EntityId>::max())) {
         lua_pushboolean(state, false);
         return 1;
     }
-    const std::string itemKey(itemId);
-    if (itemKey.empty() || itemKey.size() > 63 ||
-        !std::all_of(itemKey.begin(), itemKey.end(), [](unsigned char ch) {
-            return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
-        })) {
-        lua_pushboolean(state, false);
-        return 1;
-    }
-    InventoryComponent updated = runtime->boundScene_->inventory(runtime->boundEntity_)
-        ? *runtime->boundScene_->inventory(runtime->boundEntity_) : InventoryComponent{};
-    auto found = std::find_if(updated.stacks.begin(), updated.stacks.end(),
-        [&itemKey](const InventoryStack& stack) { return stack.itemId == itemKey; });
-    if (found == updated.stacks.end()) {
-        if (updated.stacks.size() >= 32) { lua_pushboolean(state, false); return 1; }
-        updated.stacks.push_back({itemKey, static_cast<std::uint32_t>(quantity)});
-    } else {
-        if (found->quantity > 9999u - static_cast<std::uint32_t>(quantity)) {
-            lua_pushboolean(state, false); return 1;
-        }
-        found->quantity += static_cast<std::uint32_t>(quantity);
-    }
-    lua_pushboolean(state, runtime->boundScene_->setInventory(runtime->boundEntity_, updated));
+    lua_pushboolean(state, addItemToEntity(*runtime->boundScene_,
+        static_cast<EntityId>(entityValue), itemId, quantity));
     return 1;
 }
 

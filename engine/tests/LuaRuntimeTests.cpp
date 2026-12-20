@@ -158,8 +158,19 @@ int main() {
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
     check(lookupRuntime.executeString(
-        "assert(type(entity.add_item) == 'function' and type(entity.get_item_count) == 'function')"),
-        "register gameplay inventory API");
+        "assert(type(entity.add_item) == 'function' and type(entity.add_item_to) == 'function' and type(entity.get_item_count) == 'function')"),
+        "register gameplay inventory API including cross-entity pickup transfer");
+    check(lookupRuntime.executeString("assert(entity.add_item_to(1, 'wood', 4))"),
+        "transfer a collected resource to the interacting player");
+    check(lookupScene.inventory(lookupPlayer) &&
+          lookupScene.inventory(lookupPlayer)->stacks.size() == 1 &&
+          lookupScene.inventory(lookupPlayer)->stacks[0].itemId == "wood" &&
+          lookupScene.inventory(lookupPlayer)->stacks[0].quantity == 4,
+        "store collected resources on the player inventory, not the pickup entity");
+    check(lookupRuntime.executeString(
+        "assert(entity.add_item_to(999999, 'wood', 1) == false); "
+        "assert(entity.add_item_to(1, '../bad', 1) == false)"),
+        "reject missing targets and invalid item IDs during pickup transfer");
     check(lookupRuntime.executeString(
         "assert(entity.add_item('wood', 3)); assert(entity.get_item_count('wood') == 3); "
         "assert(entity.add_item('wood', 2)); assert(entity.get_item_count('wood') == 5); "
