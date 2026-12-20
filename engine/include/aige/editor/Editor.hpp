@@ -24,7 +24,7 @@ public:
     void updatePhysics(Scene& scene, float deltaSeconds);
     void updateScripts(Scene& scene, float deltaSeconds);
     void stopPlayMode(Scene& scene);
-    void processInputEvent(const SDL_Event& event);
+    void processInputEvent(const SDL_Event& event, Scene& scene);
     bool consumeFocusRequest() { const bool requested = focusRequest_; focusRequest_ = false; return requested; }
     bool consumeFocusAllRequest() { const bool requested = focusAllRequest_; focusAllRequest_ = false; return requested; }
     void setSelectedEntity(EntityId id) { selectedEntity_ = id; }
