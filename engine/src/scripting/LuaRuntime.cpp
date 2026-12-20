@@ -68,6 +68,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("get_position", &LuaRuntime::luaGetPosition);
     addFunction("get_position_by_name", &LuaRuntime::luaGetPositionByName);
     addFunction("find_nearest_mesh_entity", &LuaRuntime::luaFindNearestMeshEntity);
+    addFunction("find_nearest_interactable", &LuaRuntime::luaFindNearestInteractable);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
@@ -225,6 +226,50 @@ int LuaRuntime::luaFindNearestMeshEntity(lua_State* state) {
     lua_pushstring(state, name ? name->value.c_str() : "");
     lua_pushnumber(state, closestDistance);
     return 3;
+}
+
+int LuaRuntime::luaFindNearestInteractable(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const double maxDistanceValue = luaL_checknumber(state, 1);
+    if (!std::isfinite(maxDistanceValue) || maxDistanceValue <= 0.0 ||
+        maxDistanceValue > 1000000.0)
+        return luaL_error(state, "interaction distance must be finite and between 0 and 1000000");
+    if (!runtime || !runtime->boundScene_ || runtime->boundEntity_ == InvalidEntity) {
+        lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); return 4;
+    }
+    const TransformComponent* ownTransform = runtime->boundScene_->transform(runtime->boundEntity_);
+    if (!ownTransform) {
+        lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); return 4;
+    }
+    const glm::vec3 origin = ownTransform->value.position;
+    const float requestedDistance = static_cast<float>(maxDistanceValue);
+    float closestDistance = requestedDistance;
+    EntityId closestId = InvalidEntity;
+    for (const EntityId id : runtime->boundScene_->entities()) {
+        if (id == runtime->boundEntity_) continue;
+        const InteractableComponent* candidate = runtime->boundScene_->interactable(id);
+        if (!candidate || !candidate->enabled) continue;
+        const TransformComponent* transform = runtime->boundScene_->transform(id);
+        const NameComponent* name = runtime->boundScene_->name(id);
+        if (!transform || !name) continue;
+        const float distance = glm::length(transform->value.position - origin);
+        const float allowedDistance = std::min(requestedDistance, candidate->maxDistance);
+        if (!std::isfinite(distance) || distance > allowedDistance) continue;
+        if (distance > closestDistance ||
+            (distance == closestDistance && closestId != InvalidEntity && id > closestId)) continue;
+        closestDistance = distance;
+        closestId = id;
+    }
+    if (closestId == InvalidEntity) {
+        lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); lua_pushnil(state); return 4;
+    }
+    const NameComponent* name = runtime->boundScene_->name(closestId);
+    const InteractableComponent* target = runtime->boundScene_->interactable(closestId);
+    lua_pushinteger(state, static_cast<lua_Integer>(closestId));
+    lua_pushstring(state, name ? name->value.c_str() : "");
+    lua_pushnumber(state, closestDistance);
+    lua_pushstring(state, target ? target->prompt.c_str() : "");
+    return 4;
 }
 
 int LuaRuntime::luaSetPosition(lua_State* state) {

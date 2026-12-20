@@ -101,6 +101,14 @@ bool finiteTransform(const Transform& value) {
            value.scale.x > 0.0f && value.scale.y > 0.0f && value.scale.z > 0.0f;
 }
 
+bool validInteractable(const InteractableComponent& value) {
+    return value.prompt.size() <= 127 &&
+           !std::all_of(value.prompt.begin(), value.prompt.end(),
+               [](unsigned char ch) { return std::isspace(ch) != 0; }) &&
+           std::isfinite(value.maxDistance) && value.maxDistance > 0.0f &&
+           value.maxDistance <= 1000.0f;
+}
+
 bool validTerrain(const TerrainComponent& value) {
     constexpr std::uint32_t maxDimension = 1025;
     constexpr std::uint64_t maxSamples = 1'048'576;
@@ -159,6 +167,9 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
     const TerrainComponent* sourceTerrain = terrain(source);
     const bool hasTerrainCopy = sourceTerrain != nullptr;
     const TerrainComponent terrainCopy = sourceTerrain ? *sourceTerrain : TerrainComponent{};
+    const InteractableComponent* sourceInteractable = interactable(source);
+    const bool hasInteractableCopy = sourceInteractable != nullptr;
+    const InteractableComponent interactableCopy = sourceInteractable ? *sourceInteractable : InteractableComponent{};
     const DirectionalLightComponent* sourceLight = directionalLight(source);
     const bool hasLightCopy = sourceLight != nullptr;
     const DirectionalLightComponent lightCopy = sourceLight ? *sourceLight : DirectionalLightComponent{};
@@ -200,6 +211,10 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
+    if (hasInteractableCopy && !setInteractable(duplicate, interactableCopy)) {
+        destroyEntity(duplicate);
+        return InvalidEntity;
+    }
     return duplicate;
 }
 
@@ -215,6 +230,7 @@ bool Scene::destroyEntity(EntityId id) {
     cameras_.erase(id);
     directionalLights_.erase(id);
     terrains_.erase(id);
+    interactables_.erase(id);
     return true;
 }
 
@@ -255,7 +271,9 @@ SceneSnapshot Scene::createSnapshot() const {
                                          directionalLight(id) ? *directionalLight(id) : DirectionalLightComponent{},
                                          directionalLight(id) != nullptr,
                                          terrain(id) ? *terrain(id) : TerrainComponent{},
-                                         terrain(id) != nullptr});
+                                         terrain(id) != nullptr,
+                                         interactable(id) ? *interactable(id) : InteractableComponent{},
+                                         interactable(id) != nullptr});
         }
     }
     return snapshot;
@@ -278,6 +296,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             (entity.hasCamera && !validCamera(entity.camera)) ||
             (entity.hasDirectionalLight && !validDirectionalLight(entity.directionalLight)) ||
             (entity.hasTerrain && !validTerrain(entity.terrain)) ||
+            (entity.hasInteractable && !validInteractable(entity.interactable)) ||
             !seenIds.insert(entity.id).second) {
             return false;
         }
@@ -298,6 +317,8 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
             restored.directionalLights_.emplace(entity.id, entity.directionalLight);
         if (entity.hasTerrain)
             restored.terrains_.emplace(entity.id, entity.terrain);
+        if (entity.hasInteractable)
+            restored.interactables_.emplace(entity.id, entity.interactable);
     }
 
     *this = std::move(restored);
@@ -436,6 +457,23 @@ bool Scene::removeTerrain(EntityId id) {
     return true;
 }
 
+const InteractableComponent* Scene::interactable(EntityId id) const {
+    const auto it = interactables_.find(id);
+    return it == interactables_.end() ? nullptr : &it->second;
+}
+
+bool Scene::setInteractable(EntityId id, const InteractableComponent& value) {
+    if (!exists(id) || !validInteractable(value)) return false;
+    interactables_[id] = value;
+    return true;
+}
+
+bool Scene::removeInteractable(EntityId id) {
+    if (!exists(id)) return false;
+    interactables_.erase(id);
+    return true;
+}
+
 bool Scene::saveToFile(const std::string& path) const {
     if (path.empty() || alive_.size() > 100000 || nextId_ == InvalidEntity) return false;
 
@@ -452,8 +490,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 10 adds persistent heightfield terrain samples.
-        file << "AIGE_SCENE 10\n";
+        // Version 11 adds per-entity interaction settings.
+        file << "AIGE_SCENE 11\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -524,6 +562,12 @@ bool Scene::saveToFile(const std::string& path) const {
                      << ' ' << terrainValue->origin.y << ' ' << terrainValue->samples.size();
                 for (const float sample : terrainValue->samples) file << ' ' << sample;
             } else { file << " 0"; }
+            if (const InteractableComponent* interactableValue = interactable(id)) {
+                if (!validInteractable(*interactableValue)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
+                file << ' ' << 1 << ' ' << (interactableValue->enabled ? 1 : 0)
+                     << ' ' << std::quoted(interactableValue->prompt)
+                     << ' ' << interactableValue->maxDistance;
+            } else { file << " 0"; }
             file << '\n';
         }
 
@@ -571,7 +615,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version < 1 || version > 10)) {
+        (version < 1 || version > 11)) {
         return false;
     }
 
@@ -614,6 +658,9 @@ bool Scene::loadFromFile(const std::string& path) {
         TerrainComponent terrainValue{};
         int hasTerrain = 0;
         std::uint64_t terrainSampleCount = 0;
+        InteractableComponent interactableValue{};
+        int hasInteractable = 0;
+        int interactableEnabled = 1;
 
         if (version == 1) {
             if (!(file >> std::quoted(entityName)
@@ -686,6 +733,14 @@ bool Scene::loadFromFile(const std::string& path) {
             }
         }
 
+        if (version >= 11) {
+            if (!(file >> hasInteractable) || (hasInteractable != 0 && hasInteractable != 1)) return false;
+            if (hasInteractable == 1 &&
+                !(file >> interactableEnabled >> std::quoted(interactableValue.prompt) >> interactableValue.maxDistance)) return false;
+            if (interactableEnabled != 0 && interactableEnabled != 1) return false;
+            interactableValue.enabled = interactableEnabled != 0;
+        }
+
         if (id == InvalidEntity || !validName(entityName) ||
             !finiteTransform(transformValue) || !validMeshAssetPath(meshAsset) ||
             (hasMaterial == 1 && !validMaterial(materialValue)) ||
@@ -693,6 +748,7 @@ bool Scene::loadFromFile(const std::string& path) {
             (hasCamera == 1 && !validCamera(cameraValue)) ||
             (hasLight == 1 && !validDirectionalLight(lightValue)) ||
             (hasTerrain == 1 && !validTerrain(terrainValue)) ||
+            (hasInteractable == 1 && !validInteractable(interactableValue)) ||
             !seenIds.insert(id).second ||
             (version >= 2 && id >= savedNextId)) {
             return false;
@@ -708,6 +764,7 @@ bool Scene::loadFromFile(const std::string& path) {
         if (hasCamera == 1 && !loaded.setCamera(id, cameraValue)) return false;
         if (hasLight == 1 && !loaded.setDirectionalLight(id, lightValue)) return false;
         if (hasTerrain == 1 && !loaded.setTerrain(id, terrainValue)) return false;
+        if (hasInteractable == 1 && !loaded.setInteractable(id, interactableValue)) return false;
         if (id >= loaded.nextId_) loaded.nextId_ = id + 1;
     }
 
