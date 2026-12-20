@@ -112,6 +112,10 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("remove_item", &LuaRuntime::luaRemoveItem);
     addFunction("add_item_to", &LuaRuntime::luaAddItemTo);
     addFunction("get_item_count", &LuaRuntime::luaGetItemCount);
+    addFunction("get_health", &LuaRuntime::luaGetHealth);
+    addFunction("get_max_health", &LuaRuntime::luaGetMaxHealth);
+    addFunction("damage", &LuaRuntime::luaDamage);
+    addFunction("heal", &LuaRuntime::luaHeal);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
@@ -267,6 +271,46 @@ int LuaRuntime::luaGetItemCount(lua_State* state) {
         if (found != value->stacks.end()) quantity = found->quantity;
     }
     lua_pushinteger(state, static_cast<lua_Integer>(quantity));
+    return 1;
+}
+
+int LuaRuntime::luaGetHealth(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const HealthComponent* value = runtime && runtime->boundScene_
+        ? runtime->boundScene_->health(runtime->boundEntity_) : nullptr;
+    lua_pushnumber(state, value ? value->current : 0.0);
+    return 1;
+}
+
+int LuaRuntime::luaGetMaxHealth(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const HealthComponent* value = runtime && runtime->boundScene_
+        ? runtime->boundScene_->health(runtime->boundEntity_) : nullptr;
+    lua_pushnumber(state, value ? value->maximum : 0.0);
+    return 1;
+}
+
+int LuaRuntime::luaDamage(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const double amount = luaL_checknumber(state, 1);
+    auto* value = runtime && runtime->boundScene_
+        ? const_cast<HealthComponent*>(runtime->boundScene_->health(runtime->boundEntity_)) : nullptr;
+    if (!value || !std::isfinite(amount) || amount <= 0.0 || amount > 1000000.0) { lua_pushnumber(state, 0.0); return 1; }
+    const float applied = std::min(value->current, static_cast<float>(amount));
+    value->current -= applied;
+    lua_pushnumber(state, applied);
+    return 1;
+}
+
+int LuaRuntime::luaHeal(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const double amount = luaL_checknumber(state, 1);
+    auto* value = runtime && runtime->boundScene_
+        ? const_cast<HealthComponent*>(runtime->boundScene_->health(runtime->boundEntity_)) : nullptr;
+    if (!value || !std::isfinite(amount) || amount <= 0.0 || amount > 1000000.0) { lua_pushnumber(state, 0.0); return 1; }
+    const float applied = std::min(value->maximum - value->current, static_cast<float>(amount));
+    value->current += applied;
+    lua_pushnumber(state, applied);
     return 1;
 }
 
