@@ -75,6 +75,7 @@ public:
     const InventoryComponent* inventory(EntityId id) const;
     bool setInventory(EntityId id, const InventoryComponent& inventory);
     bool removeInventory(EntityId id);
+    HealthComponent* health(EntityId id);
     const HealthComponent* health(EntityId id) const;
     bool setHealth(EntityId id, const HealthComponent& health);
     bool removeHealth(EntityId id);
