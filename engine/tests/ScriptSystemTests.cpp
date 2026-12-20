@@ -190,6 +190,14 @@ int main() {
           "reject interaction attempts without a valid interactor");
     check(!system.interact(scene, secondEntity, interactor),
           "reject interaction with an entity lacking InteractableComponent");
+    scene.transform(entity)->value.position = {1.0f, 0.0f, 0.0f};
+    aige::EntityId nearestInteractionTarget = aige::InvalidEntity;
+    std::string nearestInteractionPrompt;
+    check(system.interactNearest(scene, interactor, &nearestInteractionTarget,
+                                 &nearestInteractionPrompt),
+          "interact with the nearest enabled scripted interactable");
+    check(nearestInteractionTarget == entity && nearestInteractionPrompt == "Interact",
+          "nearest interaction returns the target entity and its prompt");
     system.stop();
     check(!system.isRunning(), "system stops");
     check(system.activeScriptCount() == 0, "stop clears script instances");

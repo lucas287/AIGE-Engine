@@ -85,7 +85,7 @@ int main() {
     while (running) {
         renderer.setTransformMode(editor.transformMode());
         window.pollEvents(running, [&renderer, &scene, &editor](const SDL_Event& event) {
-            editor.processInputEvent(event);
+            editor.processInputEvent(event, scene);
             if (event.type == SDL_EVENT_QUIT) return editor.handleCloseRequest(scene);
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
                 if (editor.playModeEnabled()) {

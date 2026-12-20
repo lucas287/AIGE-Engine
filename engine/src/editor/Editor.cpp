@@ -2803,11 +2803,30 @@ void Editor::updateScripts(Scene& scene, float deltaSeconds) {
     if (playModeEnabled_) scriptSystem_.update(scene, deltaSeconds);
 }
 
-void Editor::processInputEvent(const SDL_Event& event) {
+void Editor::processInputEvent(const SDL_Event& event, Scene& scene) {
     if (!playModeEnabled_) return;
     if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
+        const bool keyDown = event.type == SDL_EVENT_KEY_DOWN;
         const char* keyName = SDL_GetKeyName(event.key.key);
-        if (keyName) scriptSystem_.setKeyDown(keyName, event.type == SDL_EVENT_KEY_DOWN);
+        if (keyName) scriptSystem_.setKeyDown(keyName, keyDown);
+        if (keyDown && !event.key.repeat && event.key.key == SDLK_E) {
+            EntityId player = InvalidEntity;
+            for (EntityId id : scene.entities()) {
+                const CameraComponent* camera = scene.camera(id);
+                if (camera && camera->primary) { player = id; break; }
+            }
+            if (player != InvalidEntity) {
+                EntityId target = InvalidEntity;
+                std::string prompt;
+                if (scriptSystem_.interactNearest(scene, player, &target, &prompt)) {
+                    const NameComponent* targetName = scene.name(target);
+                    statusMessage_ = prompt + ": " +
+                        (targetName ? targetName->value : std::string("objeto"));
+                } else {
+                    statusMessage_ = "Nenhum objeto interagivel ao alcance.";
+                }
+            }
+        }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
         const char* buttonName = nullptr;
         switch (event.button.button) {

@@ -8,6 +8,8 @@
 #include <cmath>
 #include <filesystem>
 #include <memory>
+#include <limits>
+#include <glm/geometric.hpp>
 #include <system_error>
 
 namespace aige {
@@ -155,6 +157,42 @@ bool ScriptSystem::interact(Scene& scene, EntityId target, EntityId interactor) 
         log(LogLevel::Error, lastError_);
         return false;
     }
+    return true;
+}
+
+bool ScriptSystem::interactNearest(Scene& scene, EntityId interactor,
+                                   EntityId* targetOut, std::string* promptOut) {
+    if (!running_ || !scene.exists(interactor)) return false;
+    const TransformComponent* origin = scene.transform(interactor);
+    if (!origin) return false;
+
+    EntityId nearest = InvalidEntity;
+    float nearestDistanceSquared = std::numeric_limits<float>::max();
+    std::string nearestPrompt;
+    for (EntityId candidate : scene.entities()) {
+        if (candidate == interactor) continue;
+        const InteractableComponent* component = scene.interactable(candidate);
+        const TransformComponent* transform = scene.transform(candidate);
+        const ScriptComponent* script = scene.script(candidate);
+        const auto instance = scripts_.find(candidate);
+        if (!component || !component->enabled || !transform || !script || !script->enabled ||
+            instance == scripts_.end() || !instance->second->started || instance->second->failed)
+            continue;
+        const glm::vec3 offset = transform->value.position - origin->value.position;
+        const float distanceSquared = glm::dot(offset, offset);
+        const float rangeSquared = component->maxDistance * component->maxDistance;
+        if (!std::isfinite(distanceSquared) || distanceSquared > rangeSquared) continue;
+        if (distanceSquared < nearestDistanceSquared ||
+            (distanceSquared == nearestDistanceSquared && candidate < nearest)) {
+            nearest = candidate;
+            nearestDistanceSquared = distanceSquared;
+            nearestPrompt = component->prompt;
+        }
+    }
+    if (nearest == InvalidEntity) return false;
+    if (!interact(scene, nearest, interactor)) return false;
+    if (targetOut) *targetOut = nearest;
+    if (promptOut) *promptOut = nearestPrompt;
     return true;
 }
 
