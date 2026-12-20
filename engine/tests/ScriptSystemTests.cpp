@@ -190,6 +190,7 @@ int main() {
           "reject interaction attempts without a valid interactor");
     check(!system.interact(scene, secondEntity, interactor),
           "reject interaction with an entity lacking InteractableComponent");
+    scene.transform(entity)->value.position = {1.0f, 0.0f, 0.0f};
     aige::EntityId nearestInteractionTarget = aige::InvalidEntity;
     std::string nearestInteractionPrompt;
     check(system.interactNearest(scene, interactor, &nearestInteractionTarget,
