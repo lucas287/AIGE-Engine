@@ -22,6 +22,8 @@ public:
     bool validateSource(const std::string& source, std::string& error) const;
     void update(Scene& scene, float deltaSeconds);
     bool interact(Scene& scene, EntityId target, EntityId interactor);
+    bool interactNearest(Scene& scene, EntityId interactor, EntityId* targetOut = nullptr,
+                         std::string* promptOut = nullptr);
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
