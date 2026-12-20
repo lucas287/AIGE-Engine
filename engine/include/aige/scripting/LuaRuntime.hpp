@@ -32,6 +32,7 @@ public:
     bool validateSource(const std::string& source, const std::string& chunkName = "AIGE validation");
     bool callFunction(const std::string& functionName);
     bool callFunction(const std::string& functionName, float argument);
+    bool callFunction(const std::string& functionName, EntityId argument);
 
     bool isInitialized() const { return state_ != nullptr; }
     const std::string& lastError() const { return lastError_; }
