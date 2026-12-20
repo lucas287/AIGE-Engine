@@ -535,6 +535,11 @@ bool Scene::removeInventory(EntityId id) {
     return true;
 }
 
+HealthComponent* Scene::health(EntityId id) {
+    const auto it = health_Components_.find(id);
+    return it == health_Components_.end() ? nullptr : &it->second;
+}
+
 const HealthComponent* Scene::health(EntityId id) const {
     const auto it = health_Components_.find(id);
     return it == health_Components_.end() ? nullptr : &it->second;
