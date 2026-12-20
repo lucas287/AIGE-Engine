@@ -136,6 +136,28 @@ void ScriptSystem::update(Scene& scene, float deltaSeconds) {
     endInputFrame();
 }
 
+bool ScriptSystem::interact(Scene& scene, EntityId target, EntityId interactor) {
+    if (!running_ || target == InvalidEntity || interactor == InvalidEntity ||
+        !scene.exists(target) || !scene.exists(interactor)) return false;
+
+    const InteractableComponent* component = scene.interactable(target);
+    const ScriptComponent* script = scene.script(target);
+    const auto instance = scripts_.find(target);
+    if (!component || !component->enabled || !script || !script->enabled ||
+        instance == scripts_.end() || !instance->second->started || instance->second->failed) {
+        return false;
+    }
+
+    if (!instance->second->runtime.callFunction("OnInteract", interactor)) {
+        instance->second->failed = true;
+        lastError_ = "OnInteract failed for entity " + std::to_string(target) +
+            ": " + instance->second->runtime.lastError();
+        log(LogLevel::Error, lastError_);
+        return false;
+    }
+    return true;
+}
+
 void ScriptSystem::setKeyDown(const std::string& key, bool down) {
     if (!running_) return;
     for (auto& entry : scripts_) entry.second->runtime.setKeyDown(key, down);

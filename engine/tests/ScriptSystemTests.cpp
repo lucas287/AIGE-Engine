@@ -141,9 +141,13 @@ int main() {
     writeFile(scriptPath,
         "starts = 0\nupdates = 0\n"
         "function OnStart() starts = starts + 1; entity.set_position(1, 2, 3); entity.set_rotation(0, 0.5, 0); entity.set_scale(2, 2, 2) end\n"
-        "function OnUpdate(dt) updates = updates + 1; last_dt = dt; entity.translate(dt, 0, 0) end\n");
+        "function OnUpdate(dt) updates = updates + 1; last_dt = dt; entity.translate(dt, 0, 0) end\n"
+        "function OnInteract(interactorId) entity.set_position(interactorId, 2, 3) end\n");
     check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
           "attach valid Lua script");
+    check(scene.setInteractable(entity, aige::InteractableComponent{}),
+          "mark scripted entity as interactable");
+    const auto interactor = scene.createEntity("Interactor");
 
     const auto secondEntity = scene.createEntity("Second Scripted Entity");
     writeFile(root / "Assets" / "second.lua",
@@ -176,6 +180,16 @@ int main() {
     check(secondMoved && secondMoved->value.position.x == 10.0f &&
           secondMoved->value.position.y > 20.7f && secondMoved->value.position.z == 30.0f,
           "each Lua state controls only its own bound entity");
+    check(system.interact(scene, entity, interactor),
+          "dispatch interaction to the target entity Lua callback");
+    moved = scene.transform(entity);
+    check(moved && moved->value.position.x == static_cast<float>(interactor) &&
+          moved->value.position.y == 2.0f && moved->value.position.z == 3.0f,
+          "OnInteract receives the interactor EntityId in the target entity context");
+    check(!system.interact(scene, entity, aige::InvalidEntity),
+          "reject interaction attempts without a valid interactor");
+    check(!system.interact(scene, secondEntity, interactor),
+          "reject interaction with an entity lacking InteractableComponent");
     system.stop();
     check(!system.isRunning(), "system stops");
     check(system.activeScriptCount() == 0, "stop clears script instances");
