@@ -60,4 +60,5 @@ struct TerrainComponent {
 };
 struct InventoryStack { std::string itemId; std::uint32_t quantity{0}; };
 struct InventoryComponent { std::vector<InventoryStack> stacks; };
+struct HealthComponent { float current{100.0f}; float maximum{100.0f}; };
 }
