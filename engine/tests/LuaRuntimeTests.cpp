@@ -179,7 +179,7 @@ int main() {
         "assert(entity.damage_entity(${combatTarget}, 200) == 70); "
         "assert(entity.damage_entity(${combatTarget}, 10) == 0); "
         "assert(entity.damage_entity(${combatTarget}, -1) == 0); "
-        "assert(entity.damage_entity(${combatTarget}, 20) == 0); "
+        "assert(entity.damage_entity(${lookupPlayer}, 20) == 0); "
         "assert(entity.damage_entity(999999, 20) == 0)"),
         "Lua combat API damages another entity, clamps at zero, and rejects invalid targets or amounts");
     check(std::abs(lookupScene.health(combatTarget)->current) < 0.001f,
