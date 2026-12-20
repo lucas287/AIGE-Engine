@@ -186,6 +186,8 @@ int main() {
     chestInteraction.maxDistance = 2.0f;
     check(lookupScene.setInteractable(nearbyItem, chestInteraction),
           "mark nearby object as interactable");
+    if (auto* transform = lookupScene.transform(nearbyItem))
+        transform->value.position = {6.0f, 4.0f, 5.0f};
     check(lookupRuntime.executeString(
         "local id, name, distance, prompt = entity.find_nearest_interactable(5.0); "
         "assert(id == nil and name == nil and distance == nil and prompt == nil)"),
