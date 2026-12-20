@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <memory>\n#include <limits>\n#include <glm/geometric.hpp>
+#include <memory>
+#include <limits>
+#include <glm/geometric.hpp>
 #include <system_error>
 
 namespace aige {
