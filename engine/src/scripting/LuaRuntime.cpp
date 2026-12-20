@@ -10,6 +10,25 @@
 
 namespace aige {
 namespace {
+bool removeItemFromEntity(Scene& scene, EntityId entity, const char* itemId, lua_Integer quantity) {
+    if (!scene.exists(entity) || !itemId || quantity <= 0 || quantity > 9999) return false;
+    const std::string itemKey(itemId);
+    if (itemKey.empty() || itemKey.size() > 63 ||
+        !std::all_of(itemKey.begin(), itemKey.end(), [](unsigned char ch) {
+            return std::isalnum(ch) != 0 || ch == '_' || ch == '-';
+        })) return false;
+    const InventoryComponent* current = scene.inventory(entity);
+    if (!current) return false;
+    InventoryComponent updated = *current;
+    auto found = std::find_if(updated.stacks.begin(), updated.stacks.end(),
+        [&itemKey](const InventoryStack& stack) { return stack.itemId == itemKey; });
+    if (found == updated.stacks.end() || found->quantity < static_cast<std::uint32_t>(quantity))
+        return false;
+    found->quantity -= static_cast<std::uint32_t>(quantity);
+    if (found->quantity == 0) updated.stacks.erase(found);
+    if (updated.stacks.empty()) return scene.removeInventory(entity);
+    return scene.setInventory(entity, updated);
+}
 bool addItemToEntity(Scene& scene, EntityId entity, const char* itemId, lua_Integer quantity) {
     if (!scene.exists(entity) || !itemId || quantity <= 0 || quantity > 9999) return false;
     const std::string itemKey(itemId);
@@ -90,6 +109,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("find_nearest_mesh_entity", &LuaRuntime::luaFindNearestMeshEntity);
     addFunction("find_nearest_interactable", &LuaRuntime::luaFindNearestInteractable);
     addFunction("add_item", &LuaRuntime::luaAddItem);
+    addFunction("remove_item", &LuaRuntime::luaRemoveItem);
     addFunction("add_item_to", &LuaRuntime::luaAddItemTo);
     addFunction("get_item_count", &LuaRuntime::luaGetItemCount);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
@@ -205,6 +225,17 @@ int LuaRuntime::luaAddItem(lua_State* state) {
         runtime->boundScene_->exists(runtime->boundEntity_) &&
         addItemToEntity(*runtime->boundScene_, runtime->boundEntity_, itemId, quantity);
     lua_pushboolean(state, added);
+    return 1;
+}
+
+int LuaRuntime::luaRemoveItem(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* itemId = lua_tostring(state, 1);
+    const lua_Integer quantity = lua_tointeger(state, 2);
+    const bool removed = runtime && runtime->boundScene_ &&
+        runtime->boundScene_->exists(runtime->boundEntity_) &&
+        removeItemFromEntity(*runtime->boundScene_, runtime->boundEntity_, itemId, quantity);
+    lua_pushboolean(state, removed);
     return 1;
 }
 
