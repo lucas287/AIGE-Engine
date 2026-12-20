@@ -46,6 +46,10 @@ private:
     static int luaRemoveItem(lua_State* state);
     static int luaAddItemTo(lua_State* state);
     static int luaGetItemCount(lua_State* state);
+    static int luaGetHealth(lua_State* state);
+    static int luaGetMaxHealth(lua_State* state);
+    static int luaDamage(lua_State* state);
+    static int luaHeal(lua_State* state);
     static int luaSetPosition(lua_State* state);
     static int luaGetRotation(lua_State* state);
     static int luaSetRotation(lua_State* state);
