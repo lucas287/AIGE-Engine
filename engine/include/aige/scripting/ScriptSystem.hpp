@@ -21,6 +21,7 @@ public:
     bool start(Scene& scene, const std::string& assetsDirectory, PhysicsWorld* physicsWorld = nullptr);
     bool validateSource(const std::string& source, std::string& error) const;
     void update(Scene& scene, float deltaSeconds);
+    bool interact(Scene& scene, EntityId target, EntityId interactor);
     void setKeyDown(const std::string& key, bool down);
     void setMouseButtonDown(const std::string& button, bool down);
     void setMousePosition(float x, float y);
