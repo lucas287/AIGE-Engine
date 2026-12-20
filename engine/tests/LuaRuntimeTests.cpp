@@ -181,6 +181,20 @@ int main() {
     check(lookupRuntime.executeString("assert(entity.add_item('../invalid', 1) == false)"),
         "reject invalid Lua inventory item identifiers");
     check(lookupRuntime.executeString(
+        "assert(type(entity.remove_item) == 'function'); "
+        "assert(entity.remove_item('wood', 2)); "
+        "assert(entity.get_item_count('wood') == 3)"),
+        "Lua can consume part of an inventory stack");
+    check(lookupRuntime.executeString(
+        "assert(entity.remove_item('wood', 3)); "
+        "assert(entity.get_item_count('wood') == 0)"),
+        "consuming the final items removes the empty stack");
+    check(lookupRuntime.executeString(
+        "assert(entity.remove_item('wood', 1) == false); "
+        "assert(entity.remove_item('wood', 0) == false)"),
+        "reject consuming unavailable or non-positive item quantities");
+
+    check(lookupRuntime.executeString(
         "assert(type(entity.get_position_by_name) == 'function'); "
         "local x, y, z = entity.get_position_by_name('Player'); "
         "assert(x == 3 and y == 4 and z == 5)"),
