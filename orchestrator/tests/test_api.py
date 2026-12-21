@@ -620,6 +620,46 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert "not been executed" in body["note"]
 
 
+def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    (project / "Scenes").mkdir(parents=True)
+    (project / "Scripts").mkdir()
+    (project / "Scenes" / "Main.aige").write_text(
+        'AIGE_SCENE 1\\n1\\n"Player" 0 0 0 0 0 0 1 1 1\\n',
+        encoding="utf-8",
+    )
+    (project / "Scripts" / "player.lua").write_text(
+        "function OnUpdate(dt) end\\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda *args: [{
+        "type": "attach_lua_script",
+        "entity_id": "Player",
+        "script_path": "Assets/Scripts/player.lua",
+    }])
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Attach the existing player script"
+    }).json()["task_id"]
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert generated.status_code == 200, generated.text
+    report = generated.json()["plan_reference_report"]
+    assert report["status"] == "references_resolved"
+    assert report["unresolved_count"] == 0
+    assert report["entity_references"][0]["status"] == "confirmed_in_project"
+    assert report["script_references"][0]["status"] == "confirmed_in_project"
+
+    reloaded = client.get(f"/api/tasks/{task_id}")
+    assert reloaded.status_code == 200
+    assert reloaded.json()["plan_reference_report"] == report
+
+
 def test_generate_plan_openai_requires_api_key(tmp_path, monkeypatch):
     workspace=tmp_path/"workspace"
     (workspace/"demo").mkdir(parents=True)
