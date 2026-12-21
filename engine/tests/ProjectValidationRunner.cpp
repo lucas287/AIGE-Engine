@@ -4,6 +4,10 @@
 #include "aige/physics/PhysicsWorld.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -129,14 +133,77 @@ int main(int argc, char** argv) {
     if (!scripts.start(scene, project.assetsPath().string(), &physics))
         return fail("Lua script startup failed: " + scripts.lastError());
 
-    for (int frame = 0; frame < frames; ++frame) {
+    int framesExecuted = 0;
+    const auto stepFrame = [&]() {
         physics.step(scene, 1.0f / 60.0f);
         scripts.update(scene, 1.0f / 60.0f);
-        if (!scripts.lastError().empty()) {
+        ++framesExecuted;
+        return scripts.lastError().empty();
+    };
+
+    aige::EntityId playerId = aige::InvalidEntity;
+    for (const aige::EntityId id : scene.entities()) {
+        const auto* name = scene.name(id);
+        const auto* script = scene.script(id);
+        if (!name || !script || !script->enabled) continue;
+        std::string normalized = name->value;
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (normalized == "player") {
+            playerId = id;
+            break;
+        }
+    }
+
+    bool movementTested = false;
+    float playerMovement = 0.0f;
+    if (playerId != aige::InvalidEntity && frames >= 60) {
+        for (int frame = 0; frame < 30; ++frame) {
+            if (!stepFrame()) {
+                const std::string runtimeError = scripts.lastError();
+                scripts.stop();
+                return fail("Lua runtime failed during settling at frame " +
+                            std::to_string(framesExecuted) + ": " + runtimeError);
+            }
+        }
+
+        const auto* beforeTransform = scene.transform(playerId);
+        if (!beforeTransform) {
+            scripts.stop();
+            return fail("Player entity has no transform component.");
+        }
+        const glm::vec3 startPosition = beforeTransform->value.position;
+        scripts.setKeyDown("w", true);
+        for (int frame = 0; frame < 30; ++frame) {
+            if (!stepFrame()) {
+                const std::string runtimeError = scripts.lastError();
+                scripts.stop();
+                return fail("Lua runtime failed during simulated W input at frame " +
+                            std::to_string(framesExecuted) + ": " + runtimeError);
+            }
+        }
+        scripts.setKeyDown("w", false);
+        const auto* afterTransform = scene.transform(playerId);
+        if (!afterTransform) {
+            scripts.stop();
+            return fail("Player entity disappeared during simulated movement.");
+        }
+        playerMovement = glm::length(glm::vec2(
+            afterTransform->value.position.x - startPosition.x,
+            afterTransform->value.position.z - startPosition.z));
+        movementTested = true;
+        if (!std::isfinite(playerMovement) || playerMovement < 0.05f) {
+            scripts.stop();
+            return fail("Player did not move in response to simulated W input.");
+        }
+    }
+
+    while (framesExecuted < frames) {
+        if (!stepFrame()) {
             const std::string runtimeError = scripts.lastError();
             scripts.stop();
-            return fail("Lua runtime failed at frame " + std::to_string(frame) + ": " +
-                        runtimeError);
+            return fail("Lua runtime failed at frame " + std::to_string(framesExecuted) +
+                        ": " + runtimeError);
         }
     }
 
@@ -146,7 +213,9 @@ int main(int argc, char** argv) {
               << "\",\"entity_count\":" << scene.entities().size()
               << ",\"script_count\":" << scriptsFound
               << ",\"physics_body_count\":" << physicsBodies
-              << ",\"frames_executed\":" << frames
+              << ",\"frames_executed\":" << framesExecuted
+              << ",\"player_movement_tested\":" << (movementTested ? "true" : "false")
+              << ",\"player_movement_distance\":" << playerMovement
               << ",\"project_under_test\":true}\n";
     return 0;
 }
