@@ -4576,7 +4576,8 @@ def test_plan_reference_report_resolves_project_and_planned_targets():
     assert report["entity_references"][2]["status"] == "unresolved"
     assert report["script_references"][0]["status"] == "confirmed_in_project"
     assert report["script_references"][1]["status"] == "created_in_plan"
-    assert report["script_references"][2]["status"] == "path_conflict"
+    assert report["script_references"][2]["status"] == "created_in_plan"
+    assert report["script_references"][3]["status"] == "path_conflict"
 
 
 def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
