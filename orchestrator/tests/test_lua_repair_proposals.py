@@ -90,3 +90,80 @@ def test_lua_repair_rejects_tasks_without_failed_validation(tmp_path, monkeypatc
     main.task_path(task_id).write_text(json.dumps(task), encoding="utf-8")
     response = client.post(f"/api/tasks/{task_id}/propose-lua-repair")
     assert response.status_code == 409
+
+
+def test_lua_repair_requires_editor_receipt_and_validation_before_retry(tmp_path, monkeypatch):
+    task_id, project = _applied_failed_task(tmp_path, monkeypatch)
+    generated = {"count": 0}
+
+    def fake_generate(instruction, context, provider):
+        generated["count"] += 1
+        content = (
+            "function OnUpdate(dt)\\n  first_fix()\\nend\\n"
+            if generated["count"] == 1
+            else "function OnUpdate(dt)\\n  second_fix()\\nend\\n"
+        )
+        return [{
+            "type": "update_lua_script",
+            "entity_id": "Player",
+            "script_path": "Scripts/player.lua",
+            "script_content": content,
+        }]
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    first = client.post(f"/api/tasks/{task_id}/propose-lua-repair")
+    assert first.status_code == 200, first.text
+    assert first.json()["task"]["repair_iteration"] == 1
+    assert first.json()["task"]["repair_history"][-1]["status"] == "proposed"
+
+    # A second proposal cannot bypass explicit approval.
+    pending = client.post(f"/api/tasks/{task_id}/propose-lua-repair")
+    assert pending.status_code == 409
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["repair_proposal_status"] == "approved"
+    assert approved.json()["repair_history"][-1]["status"] == "approved"
+
+    # The orchestrator must wait for the native editor's matching receipt.
+    waiting = client.post(f"/api/tasks/{task_id}/propose-lua-repair")
+    assert waiting.status_code == 409
+
+    ai_dir = project / ".aige" / "ai"
+    staged = ai_dir / "staged" / task_id / "Scripts" / "player.lua"
+    assert staged.is_file()
+    (project / "Assets" / "Scripts" / "player.lua").write_text(
+        staged.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (ai_dir / "last_result.txt").write_text(
+        f"AIGE_RESULT_V1\\n{task_id}\\napplied\\n{approved.json()['editor_action_count']}\\n",
+        encoding="utf-8",
+    )
+    applied = client.get(f"/api/tasks/{task_id}")
+    assert applied.status_code == 200
+    assert applied.json()["status"] == "applied"
+    assert applied.json()["repair_proposal_status"] == "applied"
+    assert applied.json()["repair_history"][-1]["status"] == "applied"
+
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": request.suite, "exit_code": 8,
+        "stdout": "Lua gameplay assertion failed", "stderr": "",
+    })
+    monkeypatch.setattr(main, "diagnose_test_result", lambda *args: {
+        "summary": "The first Lua repair did not resolve gameplay validation.",
+        "likely_causes": ["A remaining script behavior issue."],
+        "next_steps": ["Review the updated script."],
+        "needs_human_review": True,
+    })
+    validated = client.post(f"/api/tasks/{task_id}/validate")
+    assert validated.status_code == 200, validated.text
+    assert validated.json()["validation"]["status"] == "failed"
+    assert validated.json()["task"]["repair_proposal_status"] == "validated"
+    assert validated.json()["task"]["repair_history"][-1]["validation_status"] == "failed"
+
+    # Only after a failed re-validation may a second bounded proposal be created.
+    second = client.post(f"/api/tasks/{task_id}/propose-lua-repair")
+    assert second.status_code == 200, second.text
+    assert second.json()["task"]["repair_iteration"] == 2
+    assert second.json()["task"]["repair_history"][-1]["status"] == "proposed"
+    assert generated["count"] == 2
