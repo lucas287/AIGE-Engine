@@ -4547,3 +4547,55 @@ def test_project_context_candidate_ranking_is_deterministic_for_equal_scores():
     ranked = main.rank_project_context_candidates("adicionar sistema", files)
 
     assert [item["path"] for item in ranked] == ["Scripts/a.lua", "Scripts/z.lua"]
+
+
+def test_plan_reference_report_resolves_project_and_planned_targets():
+    files = [
+        {"path": "Assets/Scripts/player.lua", "category": "script"},
+        {"path": "Scenes/Main.aige", "category": "scene",
+         "scene_summary": {"valid": True, "entities": [{"name": "Main Camera"}, {"name": "Ground"}]}},
+    ]
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_physics", "entity_id": "Player"},
+        {"type": "set_camera", "entity_id": "Main Camera"},
+        {"type": "set_material", "entity_id": "MissingEntity"},
+        {"type": "attach_lua_script", "entity_id": "Player", "script_path": "Assets/Scripts/player.lua"},
+        {"type": "create_lua_script", "entity_id": "Player", "script_path": "Assets/Scripts/movement.lua"},
+        {"type": "attach_lua_script", "entity_id": "Player", "script_path": "Assets/Scripts/movement.lua"},
+        {"type": "create_lua_script", "entity_id": "Player", "script_path": "Assets/Scripts/player.lua"},
+    ]
+
+    report = main.build_plan_reference_report(files, actions)
+
+    assert report["status"] == "review_required"
+    assert report["unresolved_count"] == 1
+    assert report["path_conflict_count"] == 1
+    assert report["entity_references"][0]["status"] == "created_in_plan"
+    assert report["entity_references"][1]["status"] == "confirmed_in_project"
+    assert report["entity_references"][2]["status"] == "unresolved"
+    assert report["script_references"][0]["status"] == "confirmed_in_project"
+    assert report["script_references"][1]["status"] == "created_in_plan"
+    assert report["script_references"][2]["status"] == "path_conflict"
+
+
+def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
+    actions = [
+        {"type": "create_scene", "name": "NewScene"},
+        {"type": "create_composite", "name": "Cabin",
+         "parts": [{"name": "WallA"}, {"name": "Roof"}]},
+        {"type": "set_transform", "entity_id": "Cabin_WallA"},
+        {"type": "set_material", "entity_id": "Cabin_Roof"},
+        {"type": "set_camera", "entity_id": "Main Camera"},
+        {"type": "set_directional_light", "entity_id": "Directional Light"},
+    ]
+
+    report = main.build_plan_reference_report([], actions)
+
+    assert report["status"] == "references_resolved"
+    assert report["unresolved_count"] == 0
+    assert {item["entity_id"] for item in report["entity_references"]} == {
+        "Cabin_WallA", "Cabin_Roof", "Main Camera", "Directional Light"
+    }
+    assert all(item["status"] == "created_in_plan"
+               for item in report["entity_references"])
