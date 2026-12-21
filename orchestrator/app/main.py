@@ -2509,7 +2509,7 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
 
 
 def build_execution_plan(actions: list[dict]) -> dict:
-    """Group validated actions into ordered, reviewable implementation phases."""
+    """Group actions into phases and expose only provable action prerequisites."""
     phases = [
         ("scene_setup", "Preparar a cena", "A cena-alvo e seus elementos-base estão definidos."),
         ("world_construction", "Construir o mundo", "Terreno, entidades e estruturas visuais estão preparados."),
@@ -2530,6 +2530,50 @@ def build_execution_plan(actions: list[dict]) -> dict:
     grouped = {key: [] for key, _, _ in phases}
     for index, action in enumerate(actions):
         grouped[phase_for_type.get(action.get("type"), "entity_configuration")].append(index)
+
+    scene_creator = next(
+        (index for index, action in enumerate(actions)
+         if action.get("type") == "create_scene"), None
+    )
+    entity_creators = {}
+    script_creators = {}
+    for index, action in enumerate(actions):
+        action_type = action.get("type")
+        if action_type in {"create_entity", "create_terrain"}:
+            name = action.get("name")
+            if isinstance(name, str) and name:
+                entity_creators.setdefault(name, index)
+        if action_type == "create_lua_script":
+            path = action.get("script_path")
+            if isinstance(path, str) and path:
+                script_creators.setdefault(path, index)
+
+    action_dependencies = []
+    for index, action in enumerate(actions):
+        prerequisites = []
+        reasons = []
+        action_type = action.get("type")
+        if scene_creator is not None and index != scene_creator and scene_creator < index:
+            prerequisites.append(scene_creator)
+            reasons.append("target_scene_created")
+        target = action.get("entity_id")
+        creator = entity_creators.get(target) if isinstance(target, str) else None
+        if creator is not None and creator < index and creator not in prerequisites:
+            prerequisites.append(creator)
+            reasons.append("target_entity_created")
+        script_path = action.get("script_path")
+        script_creator = script_creators.get(script_path) if isinstance(script_path, str) else None
+        if action_type == "attach_lua_script" and script_creator is not None and script_creator < index:
+            if script_creator not in prerequisites:
+                prerequisites.append(script_creator)
+            reasons.append("script_created")
+        if prerequisites:
+            action_dependencies.append({
+                "action_index": index,
+                "depends_on_action_indices": sorted(prerequisites),
+                "reasons": reasons,
+            })
+
     steps = []
     previous_step = None
     for phase, title, outcome in phases:
@@ -2547,7 +2591,13 @@ def build_execution_plan(actions: list[dict]) -> dict:
     return {
         "status": "proposed", "execution_mode": "approval_required",
         "action_count": len(actions), "step_count": len(steps), "steps": steps,
-        "note": "As etapas organizam a revisão e preservam os índices da ordem original. Nada foi executado.",
+        "action_dependencies": action_dependencies,
+        "dependency_count": len(action_dependencies),
+        "note": (
+            "As etapas organizam a revisão e preservam a ordem original. "
+            "Dependências por ação são incluídas somente quando podem ser comprovadas "
+            "pelas ações de criação presentes no próprio plano. Nada foi executado."
+        ),
     }
 
 def build_project_context_report(inspected: dict, context: list[dict],

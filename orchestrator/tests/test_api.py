@@ -4471,6 +4471,42 @@ def test_execution_plan_groups_actions_into_ordered_dependent_phases():
     assert "Nada foi executado" in plan["note"]
 
 
+def test_execution_plan_exposes_provable_action_level_prerequisites():
+    plan = main.build_execution_plan([
+        {"type": "create_scene", "name": "Prototype"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_physics", "entity_id": "Player", "is_static": False},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+    ])
+
+    dependencies = {
+        item["action_index"]: item["depends_on_action_indices"]
+        for item in plan["action_dependencies"]
+    }
+    assert dependencies[1] == [0]
+    assert dependencies[2] == [0, 1]
+    assert dependencies[3] == [0, 1]
+    assert dependencies[4] == [0, 1]
+    assert dependencies[5] == [0, 1, 4]
+    assert plan["dependency_count"] == 5
+    assert plan["execution_mode"] == "approval_required"
+    assert "Nada foi executado" in plan["note"]
+
+
+def test_execution_plan_does_not_invent_entity_dependencies_for_existing_targets():
+    plan = main.build_execution_plan([
+        {"type": "set_camera", "entity_id": "ExistingCamera", "primary": True},
+        {"type": "set_directional_light", "entity_id": "ExistingLight"},
+    ])
+
+    assert plan["action_dependencies"] == []
+    assert plan["dependency_count"] == 0
+
+
 def test_execution_plan_omits_empty_phases_without_breaking_dependencies():
     plan = main.build_execution_plan([
         {"type": "create_entity", "name": "Player"},
