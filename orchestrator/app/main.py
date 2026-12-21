@@ -2568,8 +2568,8 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         if kind == "create_lua_script":
             status = "path_conflict" if key in existing_scripts else "created_in_plan"
         else:
-            status = ("created_in_plan" if key in planned_scripts else
-                      "confirmed_in_project" if key in existing_scripts else "unresolved")
+            status = ("confirmed_in_project" if key in existing_scripts else
+                      "created_in_plan" if key in planned_scripts else "unresolved")
         script_references.append({
             "action_index": index, "action_type": kind,
             "script_path": path, "status": status,
