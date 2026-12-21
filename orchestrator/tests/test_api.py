@@ -4111,7 +4111,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
         "project": "survival_demo",
         "instruction": "Crie um prototipo de sobrevivencia jogavel",
     })
-    assert created.status_code == 200, created.text
+    assert created.status_code == 202, created.text
     task_id = created.json()["task_id"]
 
     generated = client.post(
