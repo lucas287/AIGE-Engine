@@ -73,7 +73,7 @@ API keys belong in the local `.env` file and must never be committed. The orches
 
 ## Automated gameplay checks
 
-The orchestrator accepts `suite: "gameplay"` on the test and project-check endpoints. This runs only the preconfigured physics, Lua runtime, and script-system CTest targets. The script-system integration test loads the production `engine/scripts/character_controller.lua` and checks W/S movement, wall collision, grounded and airborne jumping, gravity, and landing against the physics world. It is a deterministic headless gameplay smoke test; it does not validate rendered visuals, GPU behavior, or every arbitrary game project.
+The orchestrator accepts `suite: "gameplay"` on the test and project-check endpoints. This runs only the preconfigured physics, Lua runtime, script-system, and playable-project integration CTest targets. In addition to loading the production `engine/scripts/character_controller.lua` and checking movement, wall collision, jumping, gravity, and landing, the playable-project integration test builds a representative AI-generated project fixture, validates its plan and project-bound assets, saves and reloads the scene, imports its meshes, creates physics bodies, and executes the production Lua player and camera scripts. It checks WASD movement, sprint, diagonal normalization, jumping and landing on procedural terrain, and collision against a generated wall. This is a deterministic headless engine integration test using a controlled fixture; it does not launch the graphical editor, validate rendered visuals or GPU behavior, or execute every arbitrary user-generated project.
 
 ## AI project diagnostics
 
