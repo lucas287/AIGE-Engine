@@ -1845,11 +1845,36 @@ def create_task(request: TaskRequest):
     audit({"event": "task_queued", "task_id": task_id, "project": request.project})
     return task
 
+def editor_handoff_state(project_root: Path) -> str:
+    """Describe the native editor handoff without treating a missing receipt as success."""
+    try:
+        resolved_root = project_root.resolve(strict=True)
+        ai_directory = (resolved_root / ".aige" / "ai").resolve(strict=True)
+    except OSError:
+        return "handoff_missing"
+    if resolved_root not in ai_directory.parents:
+        return "handoff_unavailable"
+
+    processing = ai_directory / "approved.plan.processing"
+    rejected = ai_directory / "approved.plan.rejected"
+    approved = ai_directory / "approved.plan"
+    if processing.is_file():
+        # The editor uses this marker while applying. After a crash it is also
+        # retained deliberately; the API cannot safely distinguish those cases.
+        return "processing_or_interrupted"
+    if rejected.is_file():
+        return "rejected"
+    if approved.is_file():
+        return "waiting_for_editor"
+    return "handoff_missing"
+
+
 @app.get("/api/tasks/{task_id}")
 def get_task(task_id: str):
     task = read_task(task_id)
     if task.get("status") == "approved":
         root = task_project_root(task)
+        task["handoff_state"] = editor_handoff_state(root)
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -1868,6 +1893,7 @@ def get_task(task_id: str):
             return task
         now = datetime.now(timezone.utc).isoformat()
         task["status"] = "applied"
+        task["handoff_state"] = "applied"
         task["applied_at"] = now
         task["updated_at"] = now
         task["applied_action_count"] = applied_count
