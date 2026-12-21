@@ -6,6 +6,56 @@ from app import main, providers
 
 client = TestClient(main.app)
 
+def test_task_decomposition_report_matches_requested_domains_to_actions():
+    report = main.build_task_decomposition_report(
+        "Criar um mundo com terreno, casa, jogador, câmera e iluminação",
+        [{"path": "Scenes/Main.aige", "content": "Main Camera Directional Light"}],
+        [
+            {"type": "create_terrain"},
+            {"type": "create_composite"},
+            {"type": "create_entity"},
+            {"type": "set_camera"},
+            {"type": "set_directional_light"},
+        ],
+    )
+
+    assert report["status"] == "covered"
+    assert report["requested_domain_count"] == 5
+    assert report["planned_domain_count"] == 5
+    assert report["missing_domain_count"] == 0
+    assert {item["domain"] for item in report["domains"]} == {
+        "world", "structures", "player", "camera", "lighting",
+    }
+
+
+def test_task_decomposition_report_flags_requested_scope_without_actions():
+    report = main.build_task_decomposition_report(
+        "Criar jogador com física, movimento e câmera em terceira pessoa",
+        [{"path": "Scripts/player.lua", "content": "function OnUpdate(dt) end"}],
+        [{"type": "create_entity", "name": "Player"}],
+    )
+
+    by_domain = {item["domain"]: item for item in report["domains"]}
+    assert report["status"] == "review_required"
+    assert by_domain["player"]["status"] == "planned"
+    assert by_domain["physics"]["status"] == "missing"
+    assert by_domain["gameplay"]["status"] == "existing_evidence"
+    assert by_domain["camera"]["status"] == "missing"
+    assert report["missing_domain_count"] == 2
+
+
+def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
+    report = main.build_task_decomposition_report(
+        "Organize os arquivos do projeto",
+        [{"path": "README.md", "content": "AIGE project"}],
+        [],
+    )
+
+    assert report["requested_domain_count"] == 0
+    assert report["domains"] == []
+    assert report["status"] == "covered"
+
+
 def test_project_context_report_marks_complete_context_and_tracks_relationships():
     report = main.build_project_context_report(
         {

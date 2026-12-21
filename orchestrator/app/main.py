@@ -2432,6 +2432,82 @@ def rank_project_context_candidates(instruction: str, files: list[dict]) -> list
 
     return sorted(files, key=lambda item: (-score(item)[0], score(item)[1]))
 
+def build_task_decomposition_report(instruction: str, files: list[dict],
+                                      actions: list[dict]) -> dict:
+    """Compare requested game-development domains with inspected state and proposed actions."""
+    domain_rules = {
+        "world": ("mundo", "world", "mapa", "map", "ambiente", "environment", "floresta", "forest", "terreno", "terrain"),
+        "structures": ("casa", "house", "constru", "build", "base", "abrigo", "shelter", "ponte", "bridge", "vila", "village"),
+        "player": ("jogador", "player", "personagem", "character", "protagonista"),
+        "camera": ("camera", "câmera", "terceira pessoa", "primeira pessoa", "third person", "first person"),
+        "physics": ("fisica", "física", "physics", "colis", "collision", "gravidade", "gravity", "pulo", "jump"),
+        "gameplay": ("gameplay", "movimento", "movement", "controle", "controller", "mecânica", "mechanic", "script", "lua"),
+        "lighting": ("luz", "ilumina", "light", "lighting"),
+        "assets": ("modelo", "model", "textura", "texture", "malha", "mesh", "asset", "recurso"),
+    }
+    action_domains = {
+        "world": {"create_terrain"},
+        "structures": {"create_composite", "create_primitive"},
+        "player": {"create_entity", "create_primitive", "set_transform"},
+        "camera": {"set_camera", "create_lua_script", "attach_lua_script"},
+        "physics": {"set_physics"},
+        "gameplay": {"create_lua_script", "update_lua_script", "attach_lua_script"},
+        "lighting": {"set_directional_light"},
+        "assets": {"set_mesh", "set_material"},
+    }
+    text = str(instruction or "").casefold()
+    requested = [
+        domain for domain, terms in domain_rules.items()
+        if any(term in text for term in terms)
+    ]
+    action_types = [item.get("type") for item in actions if isinstance(item, dict)]
+    file_evidence = []
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        summary = item.get("scene_summary")
+        evidence_text = str(item.get("path", "")) + " " + str(item.get("content", ""))
+        if isinstance(summary, dict):
+            evidence_text += " " + json.dumps(summary.get("entities", []), ensure_ascii=False)
+        file_evidence.append((str(item.get("path", "")), evidence_text.casefold()))
+
+    domains = []
+    for domain in requested:
+        terms = domain_rules[domain]
+        evidence_paths = [
+            path for path, evidence in file_evidence
+            if any(term in evidence for term in terms)
+        ][:12]
+        action_indices = [
+            index for index, action_type in enumerate(action_types)
+            if action_type in action_domains[domain]
+        ]
+        status = "planned" if action_indices else "existing_evidence" if evidence_paths else "missing"
+        domains.append({
+            "domain": domain,
+            "status": status,
+            "evidence_paths": evidence_paths,
+            "action_indices": action_indices,
+            "note": (
+                "Requested capability has proposed actions."
+                if status == "planned" else
+                "Related project evidence exists, but this plan adds no action for this domain."
+                if status == "existing_evidence" else
+                "No matching project evidence or proposed action was found; review whether this scope was omitted."
+            ),
+        })
+    return {
+        "status": "review_required" if any(item["status"] == "missing" for item in domains) else "covered",
+        "requested_domain_count": len(domains),
+        "planned_domain_count": sum(item["status"] == "planned" for item in domains),
+        "existing_evidence_domain_count": sum(item["status"] == "existing_evidence" for item in domains),
+        "missing_domain_count": sum(item["status"] == "missing" for item in domains),
+        "domains": domains,
+        "analysis_mode": "deterministic_keyword_and_action_coverage",
+        "note": "This is a bounded coverage hint, not proof of feature completeness or runtime correctness.",
+    }
+
+
 def build_execution_plan(actions: list[dict]) -> dict:
     """Group validated actions into ordered, reviewable implementation phases."""
     phases = [
@@ -2612,6 +2688,11 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail=f"Provider returned an invalid plan: {exc}") from exc
 
+    decomposition_report = build_task_decomposition_report(
+        task["instruction"], inspected["files"],
+        [action.model_dump(exclude_none=True) for action in parsed_actions],
+    )
+
     # Use the same normalization and safety validation as manually submitted plans.
     # In particular, expand create_composite into editor-supported primitive actions
     # before the plan can be approved and serialized to the local editor bridge.
@@ -2625,6 +2706,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task = read_task(task_id)
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
+        task["task_decomposition_report"] = decomposition_report
         task["updated_at"] = datetime.now(timezone.utc).isoformat()
         task_path(task_id).write_text(
             json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -2637,6 +2719,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             "files_omitted": context_report["files_omitted"],
         })
         result["project_context_report"] = context_report
+        result["task_decomposition_report"] = decomposition_report
         return result
     except HTTPException as exc:
         if exc.status_code == 422:

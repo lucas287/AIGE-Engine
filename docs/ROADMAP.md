@@ -65,7 +65,8 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Auditable context report on generated plans (included/omitted files, byte limits, scan truncation and scene relationships)
 - [x] Deterministic multi-step execution plan with ordered phases, action references and dependencies
 - [x] Deterministic semantic ranking of project context files against the user's instruction
-- [ ] Task decomposition by user intent and existing project state
+- [x] Deterministic task-intent coverage report comparing requested domains, existing project evidence and proposed actions (review hint; not a completeness guarantee)
+- [ ] Deeper task decomposition by user intent and existing project state
 - [ ] Proposed code changes as reviewable patches
 - [ ] Controlled build/test execution and repair loop
 - [ ] User approval for destructive actions and publishing
