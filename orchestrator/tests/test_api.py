@@ -4390,3 +4390,43 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
     assert completed.json()["applied_action_count"] == 2
+
+
+def test_execution_plan_groups_actions_into_ordered_dependent_phases():
+    actions = [
+        {"type": "create_scene", "name": "Prototype"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+        {"type": "set_physics", "entity_id": "Player", "is_static": False},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "function OnUpdate(dt) end"},
+        {"type": "set_camera", "entity_id": "Main Camera", "primary": True},
+    ]
+
+    plan = main.build_execution_plan(actions)
+
+    assert plan["status"] == "proposed"
+    assert plan["execution_mode"] == "approval_required"
+    assert plan["action_count"] == 6
+    assert plan["step_count"] == 5
+    assert [step["id"] for step in plan["steps"]] == [
+        "step_1", "step_2", "step_3", "step_4", "step_5"
+    ]
+    assert [step["action_indices"] for step in plan["steps"]] == [
+        [0], [1, 2], [3], [4], [5]
+    ]
+    assert [step["depends_on"] for step in plan["steps"]] == [
+        [], ["step_1"], ["step_2"], ["step_3"], ["step_4"]
+    ]
+    assert "Nada foi executado" in plan["note"]
+
+
+def test_execution_plan_omits_empty_phases_without_breaking_dependencies():
+    plan = main.build_execution_plan([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player"},
+    ])
+
+    assert plan["step_count"] == 2
+    assert plan["steps"][0]["id"] == "step_1"
+    assert plan["steps"][1]["depends_on"] == ["step_1"]
