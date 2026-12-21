@@ -817,6 +817,82 @@ def test_get_task_reports_processing_and_rejected_editor_handoffs(tmp_path, monk
     assert rejected["handoff_state"] == "rejected"
 
 
+def _create_applied_task_for_validation(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    created = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a playable prototype"
+    })
+    task_id = created.json()["task_id"]
+    task = main.read_task(task_id)
+    task["status"] = "applied"
+    main.task_path(task_id).write_text(
+        json.dumps(task), encoding="utf-8"
+    )
+    return task_id, project
+
+
+def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, monkeypatch):
+    task_id, project = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    captured = {}
+
+    def fake_run(request):
+        captured["suite"] = request.suite
+        captured["project_root"] = request.project_root
+        return {
+            "status": "passed", "suite": request.suite, "exit_code": 0,
+            "stdout": "100% tests passed", "stderr": "", "test_summary": {"passed": 3},
+        }
+
+    monkeypatch.setattr(main, "run_engine_build_and_tests", fake_run)
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 200, response.text
+    assert captured == {"suite": "gameplay", "project_root": str(project.resolve())}
+    assert response.json()["validation"]["status"] == "passed"
+    assert response.json()["validation"]["diagnosis"] is None
+    assert main.read_task(task_id)["validation"]["status"] == "passed"
+
+
+def test_validate_applied_task_persists_failure_diagnosis(tmp_path, monkeypatch):
+    task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": "gameplay", "exit_code": 8,
+        "stdout": "script_system_tests failed", "stderr": "syntax error",
+        "test_summary": {"failed": 1},
+    })
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, exit_code, stdout, stderr: {
+        "summary": "A project Lua script failed syntax validation.",
+        "likely_causes": ["Syntax error"],
+        "next_steps": ["Inspect the reported script."],
+        "needs_human_review": False,
+    })
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 200, response.text
+    validation = response.json()["validation"]
+    assert validation["status"] == "failed"
+    assert validation["diagnosis"]["summary"].startswith("A project Lua script")
+    assert main.read_task(task_id)["validation"]["test_run"]["exit_code"] == 8
+
+
+def test_validate_task_rejects_tasks_not_confirmed_applied(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "WORKSPACE", tmp_path / "workspace")
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    (tmp_path / "workspace" / "demo").mkdir(parents=True)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a prototype"
+    }).json()["task_id"]
+    called = []
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: called.append(True))
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 409
+    assert called == []
+
+
 def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
