@@ -2403,6 +2403,35 @@ def propose_plan(task_id: str, request: PlanRequest):
     return task
 
 
+def rank_project_context_candidates(instruction: str, files: list[dict]) -> list[dict]:
+    """Rank project files by request relevance while keeping deterministic tie-breaking."""
+    stop_words = {
+        "a", "as", "ao", "aos", "com", "como", "da", "das", "de", "do",
+        "dos", "e", "em", "eu", "fazer", "meu", "minha", "o", "os",
+        "para", "por", "que", "um", "uma", "the", "and", "for", "with",
+    }
+    request_terms = {
+        term for term in re.findall(r"[a-z0-9_]+", instruction.lower())
+        if len(term) > 2 and term not in stop_words
+    }
+    category_priority = {"script": 5, "source": 4, "scene": 4, "configuration": 3, "asset": 1}
+
+    def score(item: dict) -> tuple[int, str]:
+        path = str(item.get("path", ""))
+        category = str(item.get("category", "")).lower()
+        content = item.get("content")
+        searchable = path.lower()
+        if isinstance(content, str):
+            searchable += " " + content[:8192].lower()
+        file_terms = set(re.findall(r"[a-z0-9_]+", searchable))
+        relevance = len(request_terms.intersection(file_terms))
+        filename = Path(path).stem.lower()
+        if filename and filename in request_terms:
+            relevance += 3
+        return (category_priority.get(category, 0) + relevance * 6, path.lower())
+
+    return sorted(files, key=lambda item: (-score(item)[0], score(item)[1]))
+
 def build_execution_plan(actions: list[dict]) -> dict:
     """Group validated actions into ordered, reviewable implementation phases."""
     phases = [
@@ -2497,15 +2526,8 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     add_structured_scene_summaries(inspected["files"])
     context = []
     total_bytes = 0
-    candidates = sorted(
-        inspected["files"],
-        key=lambda item: (
-            0 if isinstance(item.get("content"), str) and item.get("category") in {"script", "source", "scene", "configuration"} else
-            1 if isinstance(item.get("content"), str) else
-            2 if item.get("category") == "asset" and "content_omitted" not in item else
-            3,
-            item["path"].lower(),
-        ),
+    candidates = rank_project_context_candidates(
+        task["instruction"], inspected["files"]
     )
     for item in candidates:
         content = item.get("content")

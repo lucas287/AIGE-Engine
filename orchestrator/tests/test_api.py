@@ -4430,3 +4430,34 @@ def test_execution_plan_omits_empty_phases_without_breaking_dependencies():
     assert plan["step_count"] == 2
     assert plan["steps"][0]["id"] == "step_1"
     assert plan["steps"][1]["depends_on"] == ["step_1"]
+
+
+def test_project_context_candidates_prioritize_instruction_relevance():
+    files = [
+        {"path": "Scripts/door.lua", "category": "script",
+         "content": "function openDoor() end"},
+        {"path": "Scenes/Main.aige", "category": "scene",
+         "content": "scene with terrain and lights"},
+        {"path": "Scripts/player.lua", "category": "script",
+         "content": "function movePlayer() -- jogador movement controller end"},
+    ]
+
+    ranked = main.rank_project_context_candidates(
+        "corrigir movimento do jogador", files
+    )
+
+    assert [item["path"] for item in ranked][0] == "Scripts/player.lua"
+    assert {item["path"] for item in ranked} == {
+        "Scripts/door.lua", "Scenes/Main.aige", "Scripts/player.lua"
+    }
+
+
+def test_project_context_candidate_ranking_is_deterministic_for_equal_scores():
+    files = [
+        {"path": "Scripts/z.lua", "category": "script", "content": "function tick() end"},
+        {"path": "Scripts/a.lua", "category": "script", "content": "function tick() end"},
+    ]
+
+    ranked = main.rank_project_context_candidates("adicionar sistema", files)
+
+    assert [item["path"] for item in ranked] == ["Scripts/a.lua", "Scripts/z.lua"]
