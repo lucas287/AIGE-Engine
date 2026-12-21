@@ -1,5 +1,7 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include <fstream>
+#include <sstream>
+#include <iterator>
 #include <windows.h>
 namespace aige {
 bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
@@ -32,5 +34,17 @@ bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
         return false;
     }
     return true;
+}
+
+bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
+    const std::string& taskId, std::size_t actionCount) {
+    if (taskId.empty() || actionCount == 0 || receipt.empty()) return false;
+    std::ifstream input(receipt, std::ios::binary);
+    if (!input) return false;
+    std::ostringstream expected;
+    expected << "AIGE_RESULT_V1\\n" << taskId << "\\napplied\\n" << actionCount << "\\n";
+    const std::string actual((std::istreambuf_iterator<char>(input)),
+                             std::istreambuf_iterator<char>());
+    return input.eof() && actual == expected.str();
 }
 }
