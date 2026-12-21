@@ -2508,6 +2508,88 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
     }
 
 
+
+def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
+    """Report whether planned entity and Lua-script references have known targets."""
+    project_entities = set()
+    existing_scripts = set()
+    slash = chr(92)
+    def normalize_script_path(value: str) -> str:
+        normalized = value.replace(slash, "/").strip("/").casefold()
+        return normalized[6:] if normalized.startswith("assets/") else normalized
+
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        if item.get("category") == "script" and isinstance(item.get("path"), str):
+            existing_scripts.add(normalize_script_path(item["path"]))
+        summary = item.get("scene_summary")
+        if not isinstance(summary, dict) or not summary.get("valid"):
+            continue
+        for entity in summary.get("entities", []):
+            if isinstance(entity, dict) and isinstance(entity.get("name"), str):
+                project_entities.add(entity["name"].casefold())
+
+    planned_entities = set()
+    planned_scripts = set()
+    for action in actions:
+        kind = action.get("type")
+        if kind in {"create_entity", "create_terrain"} and isinstance(action.get("name"), str):
+            planned_entities.add(action["name"].casefold())
+        elif kind == "create_composite" and isinstance(action.get("name"), str):
+            for part in action.get("parts", []):
+                if isinstance(part, dict) and isinstance(part.get("name"), str):
+                    planned_entities.add(f'{action["name"]}_{part["name"]}'.casefold())
+        elif kind == "create_scene":
+            planned_entities.update({"main camera", "directional light"})
+        if kind == "create_lua_script" and isinstance(action.get("script_path"), str):
+            planned_scripts.add(normalize_script_path(action["script_path"]))
+
+    entity_references = []
+    for index, action in enumerate(actions):
+        target = action.get("entity_id")
+        if not isinstance(target, str) or action.get("type") in {"create_entity", "create_scene", "create_composite", "create_terrain"}:
+            continue
+        key = target.casefold()
+        status = ("created_in_plan" if key in planned_entities else
+                  "confirmed_in_project" if key in project_entities else "unresolved")
+        entity_references.append({
+            "action_index": index, "action_type": action.get("type"),
+            "entity_id": target, "status": status,
+        })
+
+    script_references = []
+    for index, action in enumerate(actions):
+        kind = action.get("type")
+        path = action.get("script_path")
+        if kind not in {"attach_lua_script", "update_lua_script", "create_lua_script"} or not isinstance(path, str):
+            continue
+        key = normalize_script_path(path)
+        if kind == "create_lua_script":
+            status = "path_conflict" if key in existing_scripts else "created_in_plan"
+        else:
+            status = ("confirmed_in_project" if key in existing_scripts else
+                      "created_in_plan" if key in planned_scripts else "unresolved")
+        script_references.append({
+            "action_index": index, "action_type": kind,
+            "script_path": path, "status": status,
+        })
+
+    unresolved = sum(item["status"] == "unresolved" for item in entity_references + script_references)
+    conflicts = sum(item["status"] == "path_conflict" for item in script_references)
+    return {
+        "status": "review_required" if unresolved or conflicts else "references_resolved",
+        "entity_reference_count": len(entity_references),
+        "script_reference_count": len(script_references),
+        "unresolved_count": unresolved,
+        "path_conflict_count": conflicts,
+        "entity_references": entity_references,
+        "script_references": script_references,
+        "analysis_mode": "deterministic_project_manifest_and_plan_matching",
+        "note": "This report checks names and paths visible in the bounded project scan; unresolved references may still exist in files or scenes outside the inspected context.",
+    }
+
+
 def build_execution_plan(actions: list[dict]) -> dict:
     """Group actions into phases and expose only provable action prerequisites."""
     phases = [
@@ -2742,6 +2824,10 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task["instruction"], inspected["files"],
         [action.model_dump(exclude_none=True) for action in parsed_actions],
     )
+    reference_report = build_plan_reference_report(
+        inspected["files"],
+        [action.model_dump(exclude_none=True) for action in parsed_actions],
+    )
 
     # Use the same normalization and safety validation as manually submitted plans.
     # In particular, expand create_composite into editor-supported primitive actions
@@ -2757,6 +2843,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
         task["task_decomposition_report"] = decomposition_report
+        task["plan_reference_report"] = reference_report
         task["updated_at"] = datetime.now(timezone.utc).isoformat()
         task_path(task_id).write_text(
             json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -2770,6 +2857,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         })
         result["project_context_report"] = context_report
         result["task_decomposition_report"] = decomposition_report
+        result["plan_reference_report"] = reference_report
         return result
     except HTTPException as exc:
         if exc.status_code == 422:
