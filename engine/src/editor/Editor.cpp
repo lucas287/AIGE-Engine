@@ -3,6 +3,7 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/ai/ApprovedPlanReceipt.hpp"
 #include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
@@ -3149,15 +3150,15 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             std::to_string(actions.size() - 1) + " acao(oes) de construcao. Tarefa: " + taskId
         : "IA aplicou " + std::to_string(actions.size()) +
             " acao(oes) aprovadas na cena. Tarefa: " + taskId;
-    std::filesystem::remove(processingPath, filesystemError);
-
     const std::filesystem::path resultPath =
         currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt";
-    std::ofstream result(resultPath, std::ios::trunc);
-    if (result) {
-        result << "AIGE_RESULT_V1\n" << taskId << "\napplied\n"
-               << actions.size() << "\n";
+    std::string receiptError;
+    if (!writeApprovedPlanReceipt(resultPath, taskId, actions.size(), receiptError)) {
+        statusMessage_ = "Cena aplicada, mas a confirmacao da IA falhou: " +
+                         receiptError + " O plano foi preservado em .processing.";
+        return;
     }
+    std::filesystem::remove(processingPath, filesystemError);
 }
 
 void Editor::render(Scene& scene) {
