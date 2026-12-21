@@ -28,6 +28,10 @@ int main() {
     check(scene.setHealth(player, {100.0f, 100.0f}),
           "give the player health for enemy attacks");
     scene.transform(player)->value.position = {0.0f, 0.0f, 1.0f};
+    const aige::EntityId scenery = scene.createEntity("Rock");
+    check(scene.setMesh(scenery, "Assets/rock.obj"),
+          "create nearby scenery without health");
+    scene.transform(scenery)->value.position = {0.0f, 0.0f, 0.5f};
 
     aige::PhysicsWorld physics;
     check(physics.addBoxBody(enemy),
@@ -64,7 +68,21 @@ int main() {
     }
     const float enemyZ = scene.transform(enemy)->value.position.z;
     check(enemyZ > 0.0f && enemyZ < 5.0f,
-          "enemy pursues the detected player using physics movement");
+          "enemy pursues the living player and ignores nearby scenery");
+
+    scene.transform(player)->value.position = {0.0f, 0.0f, 20.0f};
+    check(runtime.callFunction("OnUpdate", 0.1f),
+          "run enemy update after the player leaves detection range");
+    const float returningZ = scene.transform(enemy)->value.position.z;
+    check(returningZ < enemyZ,
+          "enemy returns toward its starting position after losing the target");
+
+    scene.health(player)->current = 0.0f;
+    scene.transform(player)->value.position = {0.0f, 0.0f, 1.0f};
+    check(runtime.callFunction("OnUpdate", 0.1f),
+          "run enemy update when the nearby player is defeated");
+    check(std::abs(scene.health(player)->current) < 0.001f,
+          "enemy does not attack entities with zero health");
 
     return failures == 0 ? 0 : 1;
 }
