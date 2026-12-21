@@ -14,7 +14,7 @@ def _applied_failed_task(tmp_path, monkeypatch):
     scripts = project / "Assets" / "Scripts"
     scripts.mkdir(parents=True)
     (scripts / "player.lua").write_text(
-        "function OnUpdate(dt)\\n  broken_call()\\nend\\n",
+        "function OnUpdate(dt)\n  broken_call()\nend\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(main, "WORKSPACE", workspace)
@@ -54,7 +54,7 @@ def test_failed_gameplay_validation_generates_reviewable_existing_lua_update(tmp
             "type": "update_lua_script",
             "entity_id": "Player",
             "script_path": "Scripts/player.lua",
-            "script_content": "function OnUpdate(dt)\\n  print('safe')\\nend\\n",
+            "script_content": "function OnUpdate(dt)\n  print('safe')\nend\n",
         }]
 
     monkeypatch.setattr(main, "generate_actions", fake_generate)
@@ -99,9 +99,9 @@ def test_lua_repair_requires_editor_receipt_and_validation_before_retry(tmp_path
     def fake_generate(instruction, context, provider):
         generated["count"] += 1
         content = (
-            "function OnUpdate(dt)\\n  first_fix()\\nend\\n"
+            "function OnUpdate(dt)\n  first_fix()\nend\n"
             if generated["count"] == 1
-            else "function OnUpdate(dt)\\n  second_fix()\\nend\\n"
+            else "function OnUpdate(dt)\n  second_fix()\nend\n"
         )
         return [{
             "type": "update_lua_script",
@@ -136,7 +136,7 @@ def test_lua_repair_requires_editor_receipt_and_validation_before_retry(tmp_path
         staged.read_text(encoding="utf-8"), encoding="utf-8"
     )
     (ai_dir / "last_result.txt").write_text(
-        f"AIGE_RESULT_V1\\n{task_id}\\napplied\\n{approved.json()['editor_action_count']}\\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n{approved.json()['editor_action_count']}\n",
         encoding="utf-8",
     )
     applied = client.get(f"/api/tasks/{task_id}")
