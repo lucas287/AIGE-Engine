@@ -764,6 +764,59 @@ def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, m
 
 
 
+def test_get_task_reports_editor_handoff_waiting_for_editor(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a player"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [{"type": "create_entity", "name": "Player"}]
+    })
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200
+
+    task = client.get(f"/api/tasks/{task_id}").json()
+    assert task["status"] == "approved"
+    assert task["handoff_state"] == "waiting_for_editor"
+
+
+def test_get_task_reports_processing_and_rejected_editor_handoffs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    ai_directory = project / ".aige" / "ai"
+    ai_directory.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create a player"
+    }).json()["task_id"]
+    client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [{"type": "create_entity", "name": "Player"}]
+    })
+    client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    approved_plan = ai_directory / "approved.plan"
+    approved_plan.rename(ai_directory / "approved.plan.processing")
+    processing = client.get(f"/api/tasks/{task_id}").json()
+    assert processing["status"] == "approved"
+    assert processing["handoff_state"] == "processing_or_interrupted"
+
+    (ai_directory / "approved.plan.processing").rename(
+        ai_directory / "approved.plan.rejected"
+    )
+    rejected = client.get(f"/api/tasks/{task_id}").json()
+    assert rejected["status"] == "approved"
+    assert rejected["handoff_state"] == "rejected"
+
+
 def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
