@@ -172,11 +172,21 @@ int main(int argc, char** argv) {
             }
         }
 
-        const auto measureDirection = [&](const std::string& key, float& distanceX,
-                                          float& distanceZ) {
+        const auto measureDirection = [&](const std::string& key, float& distance,
+                                          float& forwardProjection) {
             const auto* before = scene.transform(playerId);
             if (!before) return false;
             const glm::vec3 origin = before->value.position;
+            const float yaw = before->value.rotationEuler.y;
+            float localX = 0.0f;
+            float localZ = 0.0f;
+            if (key == "W") localZ = -1.0f;
+            else if (key == "S") localZ = 1.0f;
+            else if (key == "A") localX = -1.0f;
+            else if (key == "D") localX = 1.0f;
+            const glm::vec2 expected(
+                localX * std::cos(yaw) + localZ * std::sin(yaw),
+                -localX * std::sin(yaw) + localZ * std::cos(yaw));
             scripts.setKeyDown(key, true);
             for (int frame = 0; frame < 15; ++frame) {
                 if (!stepFrame()) {
@@ -187,54 +197,53 @@ int main(int argc, char** argv) {
             scripts.setKeyDown(key, false);
             const auto* after = scene.transform(playerId);
             if (!after) return false;
-            distanceX = after->value.position.x - origin.x;
-            distanceZ = after->value.position.z - origin.z;
-            return std::isfinite(distanceX) && std::isfinite(distanceZ);
+            const glm::vec2 displacement(
+                after->value.position.x - origin.x,
+                after->value.position.z - origin.z);
+            distance = glm::length(displacement);
+            forwardProjection = glm::dot(displacement, expected);
+            return std::isfinite(distance) && std::isfinite(forwardProjection);
         };
 
-        float dx = 0.0f, dz = 0.0f;
-        if (!measureDirection("W", dx, dz)) {
+        float projection = 0.0f;
+        if (!measureDirection("W", movementW, projection)) {
             const std::string runtimeError = scripts.lastError();
             scripts.stop();
             return fail("Could not execute simulated W input: " + runtimeError);
         }
-        movementW = glm::length(glm::vec2(dx, dz));
-        if (movementW < 0.05f || dz >= -0.02f) {
+        if (movementW < 0.05f || projection <= 0.02f) {
             scripts.stop();
-            return fail("Player did not move forward on negative Z in response to W.");
+            return fail("Player did not move in its facing-forward direction in response to W.");
         }
 
-        if (!measureDirection("S", dx, dz)) {
+        if (!measureDirection("S", movementS, projection)) {
             const std::string runtimeError = scripts.lastError();
             scripts.stop();
             return fail("Could not execute simulated S input: " + runtimeError);
         }
-        movementS = glm::length(glm::vec2(dx, dz));
-        if (movementS < 0.05f || dz <= 0.02f) {
+        if (movementS < 0.05f || projection <= 0.02f) {
             scripts.stop();
-            return fail("Player did not move backward on positive Z in response to S.");
+            return fail("Player did not move in its facing-backward direction in response to S.");
         }
 
-        if (!measureDirection("A", dx, dz)) {
+        if (!measureDirection("A", movementA, projection)) {
             const std::string runtimeError = scripts.lastError();
             scripts.stop();
             return fail("Could not execute simulated A input: " + runtimeError);
         }
-        movementA = glm::length(glm::vec2(dx, dz));
-        if (movementA < 0.05f || dx >= -0.02f) {
+        if (movementA < 0.05f || projection <= 0.02f) {
             scripts.stop();
-            return fail("Player did not move left on negative X in response to A.");
+            return fail("Player did not move in its facing-left direction in response to A.");
         }
 
-        if (!measureDirection("D", dx, dz)) {
+        if (!measureDirection("D", movementD, projection)) {
             const std::string runtimeError = scripts.lastError();
             scripts.stop();
             return fail("Could not execute simulated D input: " + runtimeError);
         }
-        movementD = glm::length(glm::vec2(dx, dz));
-        if (movementD < 0.05f || dx <= 0.02f) {
+        if (movementD < 0.05f || projection <= 0.02f) {
             scripts.stop();
-            return fail("Player did not move right on positive X in response to D.");
+            return fail("Player did not move in its facing-right direction in response to D.");
         }
         movementTested = true;
         wasdTested = true;
