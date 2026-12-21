@@ -54,6 +54,7 @@ add_executable(aige_runtime
     src/ai/ApprovedPlanFields.cpp
     src/ai/ApprovedPlanAction.cpp
     src/ai/ApprovedPlanExecutor.cpp
+    src/ai/ApprovedPlanReceipt.cpp
     src/ai/ApprovedPlanDocument.cpp
 
     # Dear ImGui - núcleo
@@ -150,6 +151,12 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
     )
     target_include_directories(aige_approved_plan_fields_tests PRIVATE include)
+
+    add_executable(aige_approved_plan_receipt_tests
+        tests/ApprovedPlanReceiptTests.cpp
+        src/ai/ApprovedPlanReceipt.cpp
+    )
+    target_include_directories(aige_approved_plan_receipt_tests PRIVATE include)
 
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
@@ -402,6 +409,7 @@ if(BUILD_TESTING)
     add_test(NAME aige_playable_project_integration_tests COMMAND aige_playable_project_integration_tests)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
+    add_test(NAME aige_approved_plan_receipt_tests COMMAND aige_approved_plan_receipt_tests)
     add_test(NAME aige_approved_plan_action_tests COMMAND aige_approved_plan_action_tests)
     add_test(NAME aige_approved_plan_executor_tests COMMAND aige_approved_plan_executor_tests)
     add_test(NAME aige_approved_plan_pipeline_tests COMMAND aige_approved_plan_pipeline_tests)
