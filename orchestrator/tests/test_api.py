@@ -853,6 +853,9 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
     assert response.status_code == 200, response.text
     assert captured == {"suite": "gameplay", "project_root": str(project.resolve())}
     assert response.json()["validation"]["status"] == "passed"
+    assert response.json()["validation"]["scope"] == "engine_gameplay_smoke"
+    assert response.json()["validation"]["project_under_test"] is False
+    assert "does not launch or execute the generated project" in response.json()["validation"]["scope_note"]
     assert response.json()["validation"]["diagnosis"] is None
     assert main.read_task(task_id)["validation"]["status"] == "passed"
 
