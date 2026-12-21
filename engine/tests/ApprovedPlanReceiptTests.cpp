@@ -34,6 +34,12 @@ int main() {
     check(!aige::writeApprovedPlanReceipt(blocked, "task-valid", 2, error),
           "report destination publication failure");
     check(fs::is_directory(blocked), "preserve destination on publication failure");
+    check(aige::approvedPlanReceiptMatches(receipt, "task-0123456789abcdef0123456789abcdef", 7),
+          "recognize matching completed task receipt");
+    check(!aige::approvedPlanReceiptMatches(receipt, "another-task", 7),
+          "reject receipt belonging to another task");
+    check(!aige::approvedPlanReceiptMatches(receipt, "task-0123456789abcdef0123456789abcdef", 8),
+          "reject receipt with different action count");
     fs::remove_all(root, ec);
     return failures ? 1 : 0;
 }
