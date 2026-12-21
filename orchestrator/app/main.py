@@ -1581,7 +1581,7 @@ def run_allowlisted_tests(request: TestRunRequest):
     if request.suite == "physics":
         command.extend(["-R", "^aige_physics_tests$"])
     elif request.suite == "gameplay":
-        command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"])
+        command.extend(["-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests|playable_project_integration_tests)$"])
 
     started = datetime.now(timezone.utc)
     try:
