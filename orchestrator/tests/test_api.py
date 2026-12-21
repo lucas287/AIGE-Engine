@@ -4091,3 +4091,58 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
     assert body["placement_reports"]
     assert body["placement_reports"][0]["entity_id"] == "SurvivalShelter"
 
+
+
+
+def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypatch):
+    """Exercise the full orchestrator lifecycle from generated plan to editor receipt."""
+    workspace = tmp_path / "workspace"
+    project = workspace / "survival_demo"
+    (project / ".aige" / "ai").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
+        {"type": "create_scene", "name": "Survival_Prototype"},
+        {"type": "create_entity", "name": "Player"},
+    ])
+
+    created = client.post("/api/tasks", json={
+        "project": "survival_demo",
+        "instruction": "Crie um prototipo de sobrevivencia jogavel",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+
+    generated = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "mock"},
+    )
+    assert generated.status_code == 200, generated.text
+    assert generated.json()["status"] == "planned"
+    assert generated.json()["note"] == "Validated proposal only. Actions have not been executed."
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    handoff = project / ".aige" / "ai" / "approved.plan"
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert lines[1] == task_id
+    assert lines[2] == "2"
+    assert lines[3:] == ["CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer"]
+
+    # Simulate the native editor's receipt only after the approved handoff exists.
+    receipt = project / ".aige" / "ai" / "last_result.txt"
+    receipt.write_text(
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n2\n",
+        encoding="utf-8",
+    )
+    completed = client.get(f"/api/tasks/{task_id}")
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "applied"
+    assert completed.json()["applied_action_count"] == 2
