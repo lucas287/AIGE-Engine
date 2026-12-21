@@ -852,7 +852,7 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
     monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
         "status": "passed", "exit_code": 0, "project_under_test": True,
         "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
-        "stdout": "{\\"status\\":\\"passed\\"}", "stderr": "",
+        "stdout": "runner passed", "stderr": "",
     })
     response = client.post(f"/api/tasks/{task_id}/validate")
     assert response.status_code == 200, response.text
