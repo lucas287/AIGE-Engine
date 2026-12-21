@@ -2403,6 +2403,48 @@ def propose_plan(task_id: str, request: PlanRequest):
     return task
 
 
+def build_execution_plan(actions: list[dict]) -> dict:
+    """Group validated actions into ordered, reviewable implementation phases."""
+    phases = [
+        ("scene_setup", "Preparar a cena", "A cena-alvo e seus elementos-base estão definidos."),
+        ("world_construction", "Construir o mundo", "Terreno, entidades e estruturas visuais estão preparados."),
+        ("entity_configuration", "Configurar entidades e física", "Transformações, materiais, malhas e colisões estão configurados."),
+        ("gameplay_scripts", "Adicionar lógica de gameplay", "Scripts Lua foram criados ou vinculados aos objetos corretos."),
+        ("presentation", "Configurar câmera e iluminação", "Câmera principal e iluminação estão configuradas."),
+    ]
+    phase_for_type = {
+        "create_scene": "scene_setup",
+        "create_terrain": "world_construction", "create_composite": "world_construction",
+        "create_entity": "world_construction", "create_primitive": "world_construction",
+        "set_transform": "entity_configuration", "set_material": "entity_configuration",
+        "set_mesh": "entity_configuration", "set_physics": "entity_configuration",
+        "create_lua_script": "gameplay_scripts", "update_lua_script": "gameplay_scripts",
+        "attach_lua_script": "gameplay_scripts",
+        "set_camera": "presentation", "set_directional_light": "presentation",
+    }
+    grouped = {key: [] for key, _, _ in phases}
+    for index, action in enumerate(actions):
+        grouped[phase_for_type.get(action.get("type"), "entity_configuration")].append(index)
+    steps = []
+    previous_step = None
+    for phase, title, outcome in phases:
+        indices = grouped[phase]
+        if not indices:
+            continue
+        step_id = f"step_{len(steps) + 1}"
+        steps.append({
+            "id": step_id, "title": title, "status": "proposed",
+            "action_indices": indices, "action_count": len(indices),
+            "depends_on": [previous_step] if previous_step else [],
+            "expected_outcome": outcome,
+        })
+        previous_step = step_id
+    return {
+        "status": "proposed", "execution_mode": "approval_required",
+        "action_count": len(actions), "step_count": len(steps), "steps": steps,
+        "note": "As etapas organizam a revisão e preservam os índices da ordem original. Nada foi executado.",
+    }
+
 def build_project_context_report(inspected: dict, context: list[dict],
                                   total_bytes: int, relationships: dict) -> dict:
     """Return an auditable summary of the bounded context supplied to the planner."""
@@ -2560,6 +2602,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         )
         task = read_task(task_id)
         task["project_context_report"] = context_report
+        task["execution_plan"] = build_execution_plan(task.get("plan", []))
         task["updated_at"] = datetime.now(timezone.utc).isoformat()
         task_path(task_id).write_text(
             json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"

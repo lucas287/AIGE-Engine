@@ -63,7 +63,8 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [ ] ChatGPT and Claude provider adapters
 - [x] Bounded project context inspection and relationship-aware context selection for AI plans
 - [x] Auditable context report on generated plans (included/omitted files, byte limits, scan truncation and scene relationships)
-- [ ] Agent task planner and project context (semantic prioritization and multi-step planning remain pending)
+- [x] Deterministic multi-step execution plan with ordered phases, action references and dependencies
+- [ ] Semantic prioritization of project context and task decomposition by user intent
 - [ ] Proposed code changes as reviewable patches
 - [ ] Controlled build/test execution and repair loop
 - [ ] User approval for destructive actions and publishing
