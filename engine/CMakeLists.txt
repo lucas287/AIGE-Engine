@@ -267,6 +267,22 @@ if(BUILD_TESTING)
     target_link_libraries(aige_melee_combat_script_tests PRIVATE "${LUA_LIBRARY}")
     target_compile_definitions(aige_melee_combat_script_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
 
+    add_executable(aige_enemy_chase_script_tests
+        tests/EnemyChaseScriptTests.cpp
+        src/scripting/LuaRuntime.cpp
+        src/scene/Scene.cpp
+        src/core/Log.cpp
+        src/physics/PhysicsWorld.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_enemy_chase_script_tests PRIVATE
+        include
+        "${LUA_INCLUDE_DIR}"
+        "${GLM_INCLUDE_DIR}"
+    )
+    target_link_libraries(aige_enemy_chase_script_tests PRIVATE "${LUA_LIBRARY}")
+    target_compile_definitions(aige_enemy_chase_script_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
+
     add_executable(aige_lua_runtime_tests
         tests/LuaRuntimeTests.cpp
         src/scripting/LuaRuntime.cpp
@@ -336,6 +352,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_crafting_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_consumables_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_melee_combat_script_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_enemy_chase_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_script_system_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_playable_project_integration_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
@@ -357,6 +374,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_crafting_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_consumables_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_melee_combat_script_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_enemy_chase_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_script_system_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_playable_project_integration_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -379,6 +397,7 @@ if(BUILD_TESTING)
     add_test(NAME aige_crafting_script_tests COMMAND aige_crafting_script_tests)
     add_test(NAME aige_consumables_script_tests COMMAND aige_consumables_script_tests)
     add_test(NAME aige_melee_combat_script_tests COMMAND aige_melee_combat_script_tests)
+    add_test(NAME aige_enemy_chase_script_tests COMMAND aige_enemy_chase_script_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
     add_test(NAME aige_playable_project_integration_tests COMMAND aige_playable_project_integration_tests)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
