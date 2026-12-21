@@ -1902,6 +1902,57 @@ def get_task(task_id: str):
         audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
     return task
 
+@app.post("/api/tasks/{task_id}/validate")
+def validate_applied_task(task_id: str):
+    """Build and run gameplay checks for an applied AI task, then persist the result."""
+    task = read_task(task_id)
+    if task.get("status") != "applied":
+        raise HTTPException(
+            status_code=409,
+            detail="Only tasks confirmed as applied by the editor can be validated.",
+        )
+
+    root = task_project_root(task)
+    request = TestRunRequest(suite="gameplay", project_root=str(root))
+    result = run_engine_build_and_tests(request)
+    diagnosis = None
+    if result.get("status") != "passed":
+        try:
+            diagnosis = diagnose_test_result(
+                result.get("suite", "gameplay"),
+                result.get("exit_code", 1),
+                structured_test_output(result),
+                result.get("stderr", ""),
+            )
+        except ProviderError as exc:
+            diagnosis = {
+                "status": "unavailable",
+                "message": str(exc),
+                "needs_human_review": True,
+            }
+
+    validation = {
+        "status": result.get("status", "failed"),
+        "suite": "gameplay",
+        "validated_at": datetime.now(timezone.utc).isoformat(),
+        "test_run": result,
+        "diagnosis": diagnosis,
+    }
+    task["validation"] = validation
+    task["updated_at"] = validation["validated_at"]
+    task_path(task_id).write_text(
+        json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    audit({
+        "event": "applied_task_validated",
+        "task_id": task_id,
+        "status": validation["status"],
+        "diagnosis_available": isinstance(diagnosis, dict)
+            and diagnosis.get("status") != "unavailable",
+    })
+    return {"task": task, "validation": validation}
+
+
 @app.post("/api/tasks/{task_id}/plan")
 def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
