@@ -45,6 +45,6 @@ bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
     expected << "AIGE_RESULT_V1\n" << taskId << "\napplied\n" << actionCount << "\n";
     const std::string actual((std::istreambuf_iterator<char>(input)),
                              std::istreambuf_iterator<char>());
-    return input.eof() && actual == expected.str();
+    return !input.bad() && actual == expected.str();
 }
 }
