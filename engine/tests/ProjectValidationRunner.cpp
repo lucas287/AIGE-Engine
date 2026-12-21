@@ -1,0 +1,152 @@
+#include "aige/project/Project.hpp"
+#include "aige/scene/Scene.hpp"
+#include "aige/scripting/ScriptSystem.hpp"
+#include "aige/physics/PhysicsWorld.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <system_error>
+
+namespace fs = std::filesystem;
+
+namespace {
+bool resolveInside(const fs::path& root, const fs::path& relative, fs::path& output) {
+    if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
+        relative.has_root_directory()) return false;
+    for (const auto& part : relative) {
+        if (part == "." || part == "..") return false;
+    }
+    std::error_code ec;
+    const fs::path canonicalRoot = fs::weakly_canonical(root, ec);
+    if (ec) return false;
+    const fs::path candidate = fs::weakly_canonical(canonicalRoot / relative, ec);
+    if (ec) return false;
+    const fs::path remainder = fs::relative(candidate, canonicalRoot, ec);
+    if (ec || remainder.empty() || remainder.is_absolute()) return false;
+    for (const auto& part : remainder) if (part == "..") return false;
+    output = candidate;
+    return true;
+}
+
+std::string jsonEscape(const std::string& value) {
+    std::string result;
+    for (const unsigned char ch : value) {
+        switch (ch) {
+        case '"': result += "\\\""; break;
+        case '\\': result += "\\\\"; break;
+        case '\n': result += "\\n"; break;
+        case '\r': result += "\\r"; break;
+        case '\t': result += "\\t"; break;
+        default:
+            if (ch >= 0x20) result += static_cast<char>(ch);
+            break;
+        }
+    }
+    return result;
+}
+
+int fail(const std::string& message) {
+    std::cout << "{\"status\":\"failed\",\"error\":\"" << jsonEscape(message) << "\"}\n";
+    return 1;
+}
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2 || argc > 3) {
+        std::cerr << "Usage: aige_project_validation_runner <project-root> [frames]\n";
+        return 2;
+    }
+
+    int frames = 120;
+    if (argc == 3) {
+        try {
+            std::size_t consumed = 0;
+            frames = std::stoi(argv[2], &consumed);
+            if (consumed != std::string(argv[2]).size() || frames < 1 || frames > 3600)
+                return fail("Frame count must be an integer between 1 and 3600.");
+        } catch (...) {
+            return fail("Frame count must be an integer between 1 and 3600.");
+        }
+    }
+
+    aige::Project project;
+    std::string error;
+    if (!aige::Project::open(argv[1], project, &error))
+        return fail("Could not open project: " + error);
+
+    fs::path scenePath;
+    if (!resolveInside(project.rootPath(), fs::path(project.defaultScene()), scenePath) ||
+        !fs::is_regular_file(scenePath))
+        return fail("Default scene is missing or resolves outside the project root.");
+
+    aige::Scene scene;
+    if (!scene.loadFromFile(scenePath.string()))
+        return fail("Could not load the project's default scene.");
+
+    aige::PhysicsWorld physics;
+    std::size_t physicsBodies = 0;
+    std::size_t scriptsFound = 0;
+    for (const aige::EntityId id : scene.entities()) {
+        if (const auto* mesh = scene.mesh(id)) {
+            fs::path meshPath;
+            if (!resolveInside(project.assetsPath(), fs::path(mesh->assetId), meshPath) ||
+                !fs::is_regular_file(meshPath))
+                return fail("Mesh asset is missing or outside Assets for entity " +
+                            std::to_string(id) + ": " + mesh->assetId);
+        }
+
+        if (const auto* script = scene.script(id); script && script->enabled)
+            ++scriptsFound;
+
+        const auto* component = scene.physics(id);
+        if (!component) continue;
+        aige::RigidBody body;
+        body.mass = component->body.mass;
+        body.restitution = component->body.restitution;
+        body.velocity = component->body.velocity;
+        body.useGravity = component->body.useGravity;
+        body.isStatic = component->body.isStatic;
+        bool added = false;
+        if (component->isRamp) {
+            aige::RampCollider ramp;
+            ramp.halfExtents = component->collider.halfExtents;
+            ramp.riseAxis = component->rampRiseAxis;
+            ramp.risesTowardPositive = component->rampRisesTowardPositive;
+            added = physics.addRampBody(id, ramp, body);
+        } else {
+            aige::BoxCollider collider{component->collider.halfExtents};
+            added = physics.addBoxBody(id, collider, body);
+        }
+        if (!added)
+            return fail("Could not initialize physics body for entity " + std::to_string(id));
+        ++physicsBodies;
+    }
+
+    aige::ScriptSystem scripts;
+    if (!scripts.start(scene, project.assetsPath().string(), &physics))
+        return fail("Lua script startup failed: " + scripts.lastError());
+
+    for (int frame = 0; frame < frames; ++frame) {
+        physics.step(scene, 1.0f / 60.0f);
+        scripts.update(scene, 1.0f / 60.0f);
+        if (!scripts.lastError().empty()) {
+            const std::string runtimeError = scripts.lastError();
+            scripts.stop();
+            return fail("Lua runtime failed at frame " + std::to_string(frame) + ": " +
+                        runtimeError);
+        }
+    }
+
+    scripts.stop();
+    std::cout << "{\"status\":\"passed\",\"project\":\"" << jsonEscape(project.name())
+              << "\",\"scene\":\"" << jsonEscape(project.defaultScene())
+              << "\",\"entity_count\":" << scene.entities().size()
+              << ",\"script_count\":" << scriptsFound
+              << ",\"physics_body_count\":" << physicsBodies
+              << ",\"frames_executed\":" << frames
+              << ",\"project_under_test\":true}\n";
+    return 0;
+}

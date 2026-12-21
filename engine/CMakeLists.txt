@@ -218,6 +218,25 @@ if(BUILD_TESTING)
         src/assets/ImageLoader.cpp
     )
 
+    # Loads and executes the actual project passed by the orchestrator without opening the editor UI.
+    add_executable(aige_project_validation_runner
+        tests/ProjectValidationRunner.cpp
+        src/project/Project.cpp
+        src/scripting/ScriptSystem.cpp
+        src/scripting/LuaRuntime.cpp
+        src/physics/PhysicsWorld.cpp
+        src/scene/Scene.cpp
+        src/core/Log.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_project_validation_runner PRIVATE
+        include
+        "${LUA_INCLUDE_DIR}"
+        "${GLM_INCLUDE_DIR}"
+    )
+    target_link_libraries(aige_project_validation_runner PRIVATE "${LUA_LIBRARY}")
+    target_compile_definitions(aige_project_validation_runner PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
+
     add_executable(aige_script_system_tests
         tests/ScriptSystemTests.cpp
         src/scripting/ScriptSystem.cpp
@@ -360,6 +379,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_consumables_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_melee_combat_script_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_enemy_chase_script_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_project_validation_runner PRIVATE /W4 /permissive-)
         target_compile_options(aige_script_system_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_playable_project_integration_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE /W4 /permissive-)
@@ -382,6 +402,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_consumables_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_melee_combat_script_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_enemy_chase_script_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_project_validation_runner PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_script_system_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_playable_project_integration_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_approved_plan_fields_tests PRIVATE -Wall -Wextra -Wpedantic)

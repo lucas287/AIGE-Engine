@@ -849,15 +849,74 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
         }
 
     monkeypatch.setattr(main, "run_engine_build_and_tests", fake_run)
+    monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
+        "status": "passed", "exit_code": 0, "project_under_test": True,
+        "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
+        "stdout": "runner passed", "stderr": "",
+    })
     response = client.post(f"/api/tasks/{task_id}/validate")
     assert response.status_code == 200, response.text
     assert captured == {"suite": "gameplay", "project_root": str(project.resolve())}
-    assert response.json()["validation"]["status"] == "passed"
-    assert response.json()["validation"]["scope"] == "engine_gameplay_smoke"
-    assert response.json()["validation"]["project_under_test"] is False
-    assert "does not launch or execute the generated project" in response.json()["validation"]["scope_note"]
+    validation = response.json()["validation"]
+    assert validation["status"] == "passed"
+    assert validation["scope"] == "engine_and_generated_project"
+    assert validation["project_under_test"] is True
+    assert "executes 120 bounded frames" in validation["scope_note"]
+    assert validation["test_run"]["project_validation"]["report"]["script_count"] == 2
     assert response.json()["validation"]["diagnosis"] is None
     assert main.read_task(task_id)["validation"]["status"] == "passed"
+
+
+
+def test_validate_applied_task_reports_real_project_execution_failure(tmp_path, monkeypatch):
+    task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "passed", "suite": "gameplay", "exit_code": 0,
+        "stdout": "100% tests passed", "stderr": "", "test_summary": {"passed": 4},
+    })
+    monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
+        "status": "failed", "exit_code": 1, "project_under_test": True,
+        "report": {"status": "failed", "error": "OnUpdate failed: test error"},
+        "stdout": "Lua runtime failed", "stderr": "",
+    })
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, exit_code, stdout, stderr: {
+        "summary": "The applied project's Lua runtime failed.",
+        "likely_causes": ["An OnUpdate callback raised an error."],
+        "next_steps": ["Inspect the failing script."],
+        "needs_human_review": True,
+    })
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 200, response.text
+    validation = response.json()["validation"]
+    assert validation["status"] == "failed"
+    assert validation["project_under_test"] is True
+    assert validation["test_run"]["project_validation"]["report"]["status"] == "failed"
+    assert validation["diagnosis"]["summary"] == "The applied project's Lua runtime failed."
+
+
+def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr="")
+
+    monkeypatch.setattr(main.subprocess, "run", fake_run)
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "passed"
+    assert result["project_under_test"] is True
+    assert captured["command"] == [str(runner), str(project), "120"]
+    assert captured["kwargs"]["shell"] is False
+    assert captured["kwargs"]["timeout"] == 120
 
 
 def test_validate_applied_task_persists_failure_diagnosis(tmp_path, monkeypatch):
