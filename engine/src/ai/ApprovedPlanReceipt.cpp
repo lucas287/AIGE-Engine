@@ -42,7 +42,7 @@ bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
     std::ifstream input(receipt, std::ios::binary);
     if (!input) return false;
     std::ostringstream expected;
-    expected << "AIGE_RESULT_V1\\n" << taskId << "\\napplied\\n" << actionCount << "\\n";
+    expected << "AIGE_RESULT_V1\n" << taskId << "\napplied\n" << actionCount << "\n";
     const std::string actual((std::istreambuf_iterator<char>(input)),
                              std::istreambuf_iterator<char>());
     return input.eof() && actual == expected.str();
