@@ -66,6 +66,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Deterministic multi-step execution plan with ordered phases, action references and dependencies
 - [x] Deterministic semantic ranking of project context files against the user's instruction
 - [x] Deterministic task-intent coverage report comparing requested domains, existing project evidence and proposed actions (review hint; not a completeness guarantee)
+- [x] Explicit action-level prerequisites for scene, entity and script creation where dependencies are provable
 - [ ] Deeper task decomposition by user intent and existing project state
 - [ ] Proposed code changes as reviewable patches
 - [ ] Controlled build/test execution and repair loop
