@@ -1908,6 +1908,68 @@ def get_task(task_id: str):
         audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
     return task
 
+def run_generated_project_validation(project_root: Path) -> dict:
+    """Execute the applied project's own scene and sandboxed Lua scripts in the headless runtime."""
+    executable_name = "aige_project_validation_runner.exe" if os.name == "nt" else "aige_project_validation_runner"
+    candidates = [
+        TEST_BUILD_DIR / "Release" / executable_name,
+        TEST_BUILD_DIR / executable_name,
+        TEST_BUILD_DIR / "Debug" / executable_name,
+    ]
+    runner = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if runner is None:
+        return {
+            "status": "unavailable",
+            "exit_code": 127,
+            "project_under_test": False,
+            "stdout": "",
+            "stderr": "Headless project validation runner was not produced by the engine build.",
+        }
+
+    try:
+        completed = subprocess.run(
+            [str(runner), str(project_root), "120"],
+            cwd=str(TEST_BUILD_DIR),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        return {
+            "status": "timeout",
+            "exit_code": 124,
+            "project_under_test": True,
+            "stdout": stdout[-20000:],
+            "stderr": stderr[-20000:],
+        }
+
+    try:
+        report = json.loads(completed.stdout.strip().splitlines()[-1])
+        if not isinstance(report, dict):
+            raise ValueError("Runner report must be a JSON object.")
+    except (IndexError, json.JSONDecodeError, ValueError):
+        report = {"status": "failed", "error": "Runner did not return a valid JSON report."}
+
+    return {
+        "status": "passed" if completed.returncode == 0 and report.get("status") == "passed" else "failed",
+        "exit_code": completed.returncode,
+        "project_under_test": True,
+        "report": report,
+        "stdout": completed.stdout[-20000:],
+        "stderr": completed.stderr[-20000:],
+    }
+
+
 @app.post("/api/tasks/{task_id}/validate")
 def validate_applied_task(task_id: str):
     """Build and run gameplay checks for an applied AI task, then persist the result."""
@@ -1921,6 +1983,21 @@ def validate_applied_task(task_id: str):
     root = task_project_root(task)
     request = TestRunRequest(suite="gameplay", project_root=str(root))
     result = run_engine_build_and_tests(request)
+    project_validation = None
+    if result.get("status") == "passed":
+        project_validation = run_generated_project_validation(root)
+        result["project_validation"] = project_validation
+        if project_validation["status"] != "passed":
+            result["status"] = "failed"
+            result["exit_code"] = project_validation.get("exit_code", 1)
+            result["stdout"] = (
+                result.get("stdout", "") + "\n[generated project execution]\n"
+                + project_validation.get("stdout", "")
+            )[-20000:]
+            result["stderr"] = (
+                result.get("stderr", "") + "\n[generated project execution]\n"
+                + project_validation.get("stderr", "")
+            )[-20000:]
     diagnosis = None
     if result.get("status") != "passed":
         try:
@@ -1940,12 +2017,22 @@ def validate_applied_task(task_id: str):
     validation = {
         "status": result.get("status", "failed"),
         "suite": "gameplay",
-        "scope": "engine_gameplay_smoke",
-        "project_under_test": False,
+        "scope": (
+            "engine_and_generated_project"
+            if isinstance(project_validation, dict) and project_validation.get("project_under_test")
+            else "engine_gameplay_smoke"
+        ),
+        "project_under_test": bool(
+            isinstance(project_validation, dict) and project_validation.get("project_under_test")
+        ),
         "scope_note": (
-            "This runs AIGE's preconfigured headless engine gameplay CTest targets. "
-            "It does not launch or execute the generated project; project_root is "
-            "used to associate the task with its workspace only."
+            "Runs AIGE's allowlisted gameplay CTest targets, then opens the applied project's "
+            "default scene in the headless runtime, initializes its project-local assets and "
+            "Lua scripts, and executes 120 bounded frames. Lua filesystem, operating-system, "
+            "and package-loading libraries are disabled. No graphical editor or GPU rendering "
+            "is launched."
+            if isinstance(project_validation, dict) and project_validation.get("project_under_test")
+            else "Only AIGE's preconfigured headless engine gameplay CTest targets ran; the generated project was not executed."
         ),
         "validated_at": datetime.now(timezone.utc).isoformat(),
         "test_run": result,
