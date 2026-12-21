@@ -4131,15 +4131,15 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
 
     handoff = project / ".aige" / "ai" / "approved.plan"
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "AIGE_PLAN_V1"
+    assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
     assert lines[2] == "2"
-    assert lines[3:] == ["CREATE_SCENE\\tSurvival_Prototype", "CREATE_ENTITY\\tPlayer"]
+    assert lines[3:] == ["CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer"]
 
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\\n{task_id}\\napplied\\n2\\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n2\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
