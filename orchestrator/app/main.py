@@ -1940,6 +1940,13 @@ def validate_applied_task(task_id: str):
     validation = {
         "status": result.get("status", "failed"),
         "suite": "gameplay",
+        "scope": "engine_gameplay_smoke",
+        "project_under_test": False,
+        "scope_note": (
+            "This runs AIGE's preconfigured headless engine gameplay CTest targets. "
+            "It does not launch or execute the generated project; project_root is "
+            "used to associate the task with its workspace only."
+        ),
         "validated_at": datetime.now(timezone.utc).isoformat(),
         "test_run": result,
         "diagnosis": diagnosis,
