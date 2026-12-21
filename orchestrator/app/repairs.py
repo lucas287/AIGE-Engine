@@ -265,6 +265,95 @@ def _diagnose_and_propose_repair(suite: str, result: dict, project_root: str | N
     return {"test_run": result, "diagnosis": diagnosis, "proposal": proposal_result}
 
 
+@router.post("/api/tasks/{task_id}/propose-lua-repair")
+def propose_lua_repair(task_id: str):
+    """Turn a failed gameplay validation into a reviewable existing-Lua update plan."""
+    from . import main
+
+    task = main.read_task(task_id)
+    validation = task.get("validation")
+    if task.get("status") != "applied" or not isinstance(validation, dict):
+        raise HTTPException(status_code=409, detail="Only an applied task with a recorded validation can be repaired.")
+    if validation.get("status") == "passed":
+        raise HTTPException(status_code=409, detail="A passing gameplay validation does not need a repair proposal.")
+    if task.get("repair_proposal_status") == "proposed":
+        raise HTTPException(status_code=409, detail="A Lua repair proposal is already pending review.")
+
+    root = main.task_project_root(task)
+    inspected = main.inspect_project_files(root)
+    scripts = [
+        item for item in inspected.get("files", [])
+        if item.get("category") == "script"
+        and isinstance(item.get("content"), str)
+        and item.get("path", "").casefold().startswith("assets/scripts/")
+    ]
+    if not scripts:
+        raise HTTPException(status_code=409, detail="No readable Lua scripts under Assets/Scripts were found.")
+    if len(scripts) > 20:
+        scripts = scripts[:20]
+
+    known_entities = set()
+    for action in task.get("plan", []):
+        if not isinstance(action, dict):
+            continue
+        if action.get("type") == "create_entity" and isinstance(action.get("name"), str):
+            known_entities.add(action["name"])
+        if isinstance(action.get("entity_id"), str):
+            known_entities.add(action["entity_id"])
+    if not known_entities:
+        raise HTTPException(status_code=409, detail="The original task does not identify a safe entity target for a Lua update.")
+
+    diagnosis = validation.get("diagnosis")
+    diagnosis_text = json.dumps(diagnosis, ensure_ascii=False)[:12000]
+    instruction = (
+        "Prepare a minimal repair for the failed gameplay validation below. "
+        "Return ONLY update_lua_script actions for existing files shown in project context, "
+        "only under Assets/Scripts, and only for these known entity targets: "
+        + ", ".join(sorted(known_entities))
+        + ". Do not create scenes, entities, files, assets, or change C++ code. "
+        "Use only documented AIGE Lua APIs already present in the project context. "
+        "Preserve unrelated behavior and return no action if evidence is insufficient.\n"
+        "Original task: " + str(task.get("instruction", ""))[:2000]
+        + "\nValidation result: " + str(validation.get("status"))
+        + "\nDiagnosis: " + diagnosis_text
+    )
+    context = [{"path": item["path"], "content": item["content"]} for item in scripts]
+    try:
+        proposed = main.generate_actions(instruction, context, provider="openai")
+        actions = [main.PlannedAction.model_validate(item) for item in proposed]
+    except ProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail=f"AI returned an invalid Lua repair proposal: {exc}") from exc
+
+    if not actions or len(actions) > 3 or any(action.type != "update_lua_script" for action in actions):
+        raise HTTPException(status_code=422, detail="Lua repair proposals may contain only 1 to 3 existing-script updates.")
+    allowed_paths = {item["path"][len("Assets/"):]: item["path"] for item in scripts}
+    for action in actions:
+        if action.script_path not in allowed_paths:
+            raise HTTPException(status_code=422, detail="Lua repair may target only scripts included in the inspected project context.")
+        if action.entity_id not in known_entities:
+            raise HTTPException(status_code=422, detail="Lua repair target must be an entity identified by the original task.")
+    plan = main.propose_plan(
+        task_id,
+        main.PlanRequest(actions=actions, provider="openai"),
+    )
+    plan["repair_proposal_status"] = "proposed"
+    plan["repair_validation_snapshot"] = validation.get("validated_at")
+    main.task_path(task_id).write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    main.audit({
+        "event": "failed_gameplay_validation_lua_repair_proposed",
+        "task_id": task_id,
+        "action_count": len(actions),
+        "script_paths": [action.script_path for action in actions],
+    })
+    return {
+        "task": plan,
+        "proposal": plan.get("plan", []),
+        "note": "Lua diff generated and validated. Nothing was changed; inspect the proposal and explicitly approve it.",
+    }
+
+
 @router.post("/api/repairs/check")
 def check_and_propose_repair(request: RepairCheckRequest):
     """Run the existing build and test suite, then diagnose failures and prepare a bounded proposal."""
