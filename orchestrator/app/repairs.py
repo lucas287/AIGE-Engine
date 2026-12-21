@@ -276,8 +276,17 @@ def propose_lua_repair(task_id: str):
         raise HTTPException(status_code=409, detail="Only an applied task with a recorded validation can be repaired.")
     if validation.get("status") == "passed":
         raise HTTPException(status_code=409, detail="A passing gameplay validation does not need a repair proposal.")
-    if task.get("repair_proposal_status") == "proposed":
-        raise HTTPException(status_code=409, detail="A Lua repair proposal is already pending review.")
+    if task.get("repair_proposal_status") in {"proposed", "approved", "applied"}:
+        raise HTTPException(
+            status_code=409,
+            detail="The previous Lua repair must be approved, applied by the editor, and validated before another proposal.",
+        )
+    history = task.get("repair_history", [])
+    if not isinstance(history, list):
+        raise HTTPException(status_code=409, detail="Lua repair history is invalid; human review is required.")
+    iteration = len(history) + 1
+    if iteration > MAX_REPAIR_ITERATIONS:
+        raise HTTPException(status_code=409, detail="Lua repair retry limit reached; human review is required.")
 
     root = main.task_project_root(task)
     inspected = main.inspect_project_files(root)
@@ -338,8 +347,17 @@ def propose_lua_repair(task_id: str):
         task_id,
         main.PlanRequest(actions=actions, provider="openai"),
     )
+    now = datetime.now(timezone.utc).isoformat()
     plan["repair_proposal_status"] = "proposed"
     plan["repair_validation_snapshot"] = validation.get("validated_at")
+    plan["repair_iteration"] = iteration
+    plan.setdefault("repair_history", []).append({
+        "iteration": iteration,
+        "status": "proposed",
+        "created_at": now,
+        "validation_snapshot": validation.get("validated_at"),
+        "script_paths": [action.script_path for action in actions],
+    })
     main.task_path(task_id).write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
     main.audit({
         "event": "failed_gameplay_validation_lua_repair_proposed",

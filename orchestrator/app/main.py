@@ -1893,6 +1893,12 @@ def get_task(task_id: str):
             return task
         now = datetime.now(timezone.utc).isoformat()
         task["status"] = "applied"
+        if task.get("repair_proposal_status") == "approved":
+            task["repair_proposal_status"] = "applied"
+            history = task.get("repair_history", [])
+            if isinstance(history, list) and history and isinstance(history[-1], dict):
+                history[-1]["status"] = "applied"
+                history[-1]["applied_at"] = now
         task["handoff_state"] = "applied"
         task["applied_at"] = now
         task["updated_at"] = now
@@ -1939,6 +1945,14 @@ def validate_applied_task(task_id: str):
         "diagnosis": diagnosis,
     }
     task["validation"] = validation
+    if task.get("repair_proposal_status") == "applied":
+        task["repair_proposal_status"] = "validated"
+        task["repair_validation_status"] = validation["status"]
+        history = task.get("repair_history", [])
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            history[-1]["status"] = "validated"
+            history[-1]["validated_at"] = validation["validated_at"]
+            history[-1]["validation_status"] = validation["status"]
     task["updated_at"] = validation["validated_at"]
     task_path(task_id).write_text(
         json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -2759,6 +2773,12 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     now = datetime.now(timezone.utc).isoformat()
     task["status"] = "approved"
     task["approved_at"] = now
+    if task.get("repair_proposal_status") == "proposed":
+        task["repair_proposal_status"] = "approved"
+        history = task.get("repair_history", [])
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            history[-1]["status"] = "approved"
+            history[-1]["approved_at"] = now
     task["updated_at"] = now
     task["editor_action_count"] = len(editor_actions)
     task["note"] = "Human-approved plan published to the local editor bridge. Waiting for AIGE to apply it."
