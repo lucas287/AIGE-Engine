@@ -156,8 +156,13 @@ int main(int argc, char** argv) {
     }
 
     bool movementTested = false;
+    bool wasdTested = false;
     float playerMovement = 0.0f;
-    if (playerId != aige::InvalidEntity && frames >= 60) {
+    float movementW = 0.0f;
+    float movementS = 0.0f;
+    float movementA = 0.0f;
+    float movementD = 0.0f;
+    if (playerId != aige::InvalidEntity && frames >= 90) {
         for (int frame = 0; frame < 30; ++frame) {
             if (!stepFrame()) {
                 const std::string runtimeError = scripts.lastError();
@@ -167,35 +172,73 @@ int main(int argc, char** argv) {
             }
         }
 
-        const auto* beforeTransform = scene.transform(playerId);
-        if (!beforeTransform) {
-            scripts.stop();
-            return fail("Player entity has no transform component.");
-        }
-        const glm::vec3 startPosition = beforeTransform->value.position;
-        scripts.setKeyDown("w", true);
-        for (int frame = 0; frame < 30; ++frame) {
-            if (!stepFrame()) {
-                const std::string runtimeError = scripts.lastError();
-                scripts.stop();
-                return fail("Lua runtime failed during simulated W input at frame " +
-                            std::to_string(framesExecuted) + ": " + runtimeError);
+        const auto measureDirection = [&](const std::string& key, float& distanceX,
+                                          float& distanceZ) {
+            const auto* before = scene.transform(playerId);
+            if (!before) return false;
+            const glm::vec3 origin = before->value.position;
+            scripts.setKeyDown(key, true);
+            for (int frame = 0; frame < 15; ++frame) {
+                if (!stepFrame()) {
+                    scripts.setKeyDown(key, false);
+                    return false;
+                }
             }
-        }
-        scripts.setKeyDown("w", false);
-        const auto* afterTransform = scene.transform(playerId);
-        if (!afterTransform) {
+            scripts.setKeyDown(key, false);
+            const auto* after = scene.transform(playerId);
+            if (!after) return false;
+            distanceX = after->value.position.x - origin.x;
+            distanceZ = after->value.position.z - origin.z;
+            return std::isfinite(distanceX) && std::isfinite(distanceZ);
+        };
+
+        float dx = 0.0f, dz = 0.0f;
+        if (!measureDirection("W", dx, dz)) {
+            const std::string runtimeError = scripts.lastError();
             scripts.stop();
-            return fail("Player entity disappeared during simulated movement.");
+            return fail("Could not execute simulated W input: " + runtimeError);
         }
-        playerMovement = glm::length(glm::vec2(
-            afterTransform->value.position.x - startPosition.x,
-            afterTransform->value.position.z - startPosition.z));
+        movementW = glm::length(glm::vec2(dx, dz));
+        if (movementW < 0.05f || dz >= -0.02f) {
+            scripts.stop();
+            return fail("Player did not move forward on negative Z in response to W.");
+        }
+
+        if (!measureDirection("S", dx, dz)) {
+            const std::string runtimeError = scripts.lastError();
+            scripts.stop();
+            return fail("Could not execute simulated S input: " + runtimeError);
+        }
+        movementS = glm::length(glm::vec2(dx, dz));
+        if (movementS < 0.05f || dz <= 0.02f) {
+            scripts.stop();
+            return fail("Player did not move backward on positive Z in response to S.");
+        }
+
+        if (!measureDirection("A", dx, dz)) {
+            const std::string runtimeError = scripts.lastError();
+            scripts.stop();
+            return fail("Could not execute simulated A input: " + runtimeError);
+        }
+        movementA = glm::length(glm::vec2(dx, dz));
+        if (movementA < 0.05f || dx >= -0.02f) {
+            scripts.stop();
+            return fail("Player did not move left on negative X in response to A.");
+        }
+
+        if (!measureDirection("D", dx, dz)) {
+            const std::string runtimeError = scripts.lastError();
+            scripts.stop();
+            return fail("Could not execute simulated D input: " + runtimeError);
+        }
+        movementD = glm::length(glm::vec2(dx, dz));
+        if (movementD < 0.05f || dx <= 0.02f) {
+            scripts.stop();
+            return fail("Player did not move right on positive X in response to D.");
+        }
         movementTested = true;
-        if (!std::isfinite(playerMovement) || playerMovement < 0.05f) {
-            scripts.stop();
-            return fail("Player did not move in response to simulated W input.");
-        }
+        wasdTested = true;
+        playerMovement = movementW;
     }
 
     while (framesExecuted < frames) {
@@ -215,6 +258,11 @@ int main(int argc, char** argv) {
               << ",\"physics_body_count\":" << physicsBodies
               << ",\"frames_executed\":" << framesExecuted
               << ",\"player_movement_tested\":" << (movementTested ? "true" : "false")
+              << ",\"wasd_tested\":" << (wasdTested ? "true" : "false")
+              << ",\"movement_w\":" << movementW
+              << ",\"movement_s\":" << movementS
+              << ",\"movement_a\":" << movementA
+              << ",\"movement_d\":" << movementD
               << ",\"player_movement_distance\":" << playerMovement
               << ",\"project_under_test\":true}\n";
     return 0;
