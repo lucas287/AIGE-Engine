@@ -61,7 +61,9 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 
 - [x] Initial scoped AI task endpoint and explicit autonomy safety policy
 - [ ] ChatGPT and Claude provider adapters
-- [ ] Agent task planner and project context
+- [x] Bounded project context inspection and relationship-aware context selection for AI plans
+- [x] Auditable context report on generated plans (included/omitted files, byte limits, scan truncation and scene relationships)
+- [ ] Agent task planner and project context (semantic prioritization and multi-step planning remain pending)
 - [ ] Proposed code changes as reviewable patches
 - [ ] Controlled build/test execution and repair loop
 - [ ] User approval for destructive actions and publishing

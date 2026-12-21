@@ -6,6 +6,59 @@ from app import main, providers
 
 client = TestClient(main.app)
 
+def test_project_context_report_marks_complete_context_and_tracks_relationships():
+    report = main.build_project_context_report(
+        {
+            "files": [
+                {"path": "Scenes/Main.aige", "category": "scene",
+                 "scene_summary": {"valid": True}},
+                {"path": "Scripts/player.lua", "category": "script"},
+            ],
+            "truncated": False,
+        },
+        [
+            {"path": "Scenes/Main.aige", "content": "{}"},
+            {"path": "Scripts/player.lua", "content": "function OnUpdate() end"},
+            {"path": "__aige_project_relationships__.json", "content": "{}"},
+        ],
+        24,
+        {"node_count": 2, "edge_count": 1, "truncated": False},
+    )
+
+    assert report["status"] == "complete"
+    assert report["files_discovered"] == 2
+    assert report["files_included"] == 2
+    assert report["files_omitted"] == 0
+    assert report["included_paths"] == ["Scenes/Main.aige", "Scripts/player.lua"]
+    assert report["category_counts"] == {"scene": 1, "script": 1}
+    assert report["context_bytes"] == 24
+    assert report["relationships"] == {"nodes": 2, "edges": 1, "truncated": False}
+    assert report["scene_summaries"] == 1
+
+
+def test_project_context_report_exposes_omissions_and_truncated_scan():
+    report = main.build_project_context_report(
+        {
+            "files": [
+                {"path": "Scenes/Main.aige", "category": "scene"},
+                {"path": "Scripts/player.lua", "category": "script"},
+                {"path": "Scripts/enemy.lua", "category": "script"},
+            ],
+            "truncated": True,
+        },
+        [{"path": "Scenes/Main.aige", "content": "{}"}],
+        2,
+        {"node_count": 3, "edge_count": 2, "truncated": True},
+    )
+
+    assert report["status"] == "partial"
+    assert report["files_discovered"] == 3
+    assert report["files_included"] == 1
+    assert report["files_omitted"] == 2
+    assert report["project_scan_truncated"] is True
+    assert report["relationships"]["truncated"] is True
+
+
 def test_construction_report_summarizes_plan_and_spatial_warnings():
     actions = [
         {"type": "create_entity", "name": "Tree_Trunk"},

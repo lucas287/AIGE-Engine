@@ -2403,6 +2403,50 @@ def propose_plan(task_id: str, request: PlanRequest):
     return task
 
 
+def build_project_context_report(inspected: dict, context: list[dict],
+                                  total_bytes: int, relationships: dict) -> dict:
+    """Return an auditable summary of the bounded context supplied to the planner."""
+    inspected_files = inspected.get("files", [])
+    included_paths = [
+        item["path"] for item in context
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+        and not item["path"].startswith("__aige_")
+    ]
+    included_set = set(included_paths)
+    category_counts = {}
+    for item in inspected_files:
+        if not isinstance(item, dict):
+            continue
+        category = item.get("category", "unknown")
+        category_counts[category] = category_counts.get(category, 0) + 1
+    omitted_paths = [
+        item["path"] for item in inspected_files
+        if isinstance(item, dict) and isinstance(item.get("path"), str)
+        and item["path"] not in included_set
+    ]
+    return {
+        "status": "partial" if inspected.get("truncated") or omitted_paths else "complete",
+        "files_discovered": len(inspected_files),
+        "files_included": len(included_paths),
+        "files_omitted": len(omitted_paths),
+        "included_paths": included_paths,
+        "category_counts": category_counts,
+        "context_bytes": total_bytes,
+        "context_byte_limit": 65536,
+        "file_limit": 30,
+        "project_scan_truncated": bool(inspected.get("truncated", False)),
+        "relationships": {
+            "nodes": relationships.get("node_count", 0),
+            "edges": relationships.get("edge_count", 0),
+            "truncated": bool(relationships.get("truncated", False)),
+        },
+        "scene_summaries": sum(
+            1 for item in inspected_files
+            if isinstance(item, dict) and isinstance(item.get("scene_summary"), dict)
+        ),
+    }
+
+
 @app.post("/api/tasks/{task_id}/generate-plan")
 def generate_plan(task_id: str, request: GeneratePlanRequest):
     task = read_task(task_id)
@@ -2490,6 +2534,10 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
         if total_bytes + len(scene_context["content"].encode("utf-8")) <= 65536:
             context.append(scene_context)
+            total_bytes += len(scene_context["content"].encode("utf-8"))
+    context_report = build_project_context_report(
+        inspected, context, total_bytes, relationships
+    )
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         parsed_actions = [PlannedAction.model_validate(item) for item in proposed]
@@ -2504,12 +2552,27 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     # In particular, expand create_composite into editor-supported primitive actions
     # before the plan can be approved and serialized to the local editor bridge.
     try:
-        return propose_plan(
+        result = propose_plan(
             task_id,
             PlanRequest(actions=parsed_actions, provider=request.provider,
                         existing_static_colliders=existing_static_colliders,
                         scene_obstacle_context_complete=scene_obstacle_context_complete),
         )
+        task = read_task(task_id)
+        task["project_context_report"] = context_report
+        task["updated_at"] = datetime.now(timezone.utc).isoformat()
+        task_path(task_id).write_text(
+            json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        audit({
+            "event": "project_context_report_created",
+            "task_id": task_id,
+            "status": context_report["status"],
+            "files_included": context_report["files_included"],
+            "files_omitted": context_report["files_omitted"],
+        })
+        result["project_context_report"] = context_report
+        return result
     except HTTPException as exc:
         if exc.status_code == 422:
             raise HTTPException(
