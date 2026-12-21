@@ -380,7 +380,7 @@ def test_gameplay_suite_is_allowlisted_and_selects_only_gameplay_tests(tmp_path,
     result = main.run_allowlisted_tests(main.TestRunRequest(suite="gameplay"))
     assert result["status"] == "passed"
     assert captured["command"][-2:] == [
-        "-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests)$"
+        "-R", "^aige_(physics_tests|lua_runtime_tests|script_system_tests|playable_project_integration_tests)$"
     ]
     assert captured["kwargs"]["shell"] is False
     assert captured["kwargs"]["timeout"] == main.TEST_TIMEOUT_SECONDS
