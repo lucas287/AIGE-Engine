@@ -2895,7 +2895,34 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     const std::filesystem::path planPath =
         currentProject_.rootPath() / ".aige" / "ai" / "approved.plan";
+    std::filesystem::path processingPath = planPath;
+    processingPath += ".processing";
     std::error_code filesystemError;
+
+    // A leftover processing plan is never replayed blindly. If its exact receipt
+    // exists, the previous run completed and only cleanup was interrupted.
+    if (std::filesystem::is_regular_file(processingPath, filesystemError) && !filesystemError) {
+        std::ifstream recoveryInput(processingPath, std::ios::binary);
+        std::string recoveryTaskId;
+        std::vector<ApprovedPlanAction> recoveryActions;
+        std::string recoveryError;
+        if (recoveryInput && readApprovedPlanDocument(
+                recoveryInput, recoveryTaskId, recoveryActions, recoveryError) &&
+            approvedPlanReceiptMatches(
+                currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt",
+                recoveryTaskId, recoveryActions.size())) {
+            recoveryInput.close();
+            std::filesystem::remove(processingPath, filesystemError);
+            statusMessage_ = filesystemError
+                ? "Tarefa da IA ja estava concluida; nao foi possivel limpar o marcador de recuperacao."
+                : "Recuperacao concluida: recibo confirmado e marcador temporario removido.";
+        } else {
+            statusMessage_ = "Existe uma tarefa interrompida da IA sem recibo correspondente. "
+                             "Ela foi preservada e nao sera executada novamente automaticamente.";
+        }
+        return;
+    }
+    filesystemError.clear();
     if (!std::filesystem::is_regular_file(planPath, filesystemError) || filesystemError) return;
 
     const auto fileSize = std::filesystem::file_size(planPath, filesystemError);
@@ -2911,8 +2938,6 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                                std::istreambuf_iterator<char>());
     file.close();
 
-    std::filesystem::path processingPath = planPath;
-    processingPath += ".processing";
     std::filesystem::remove(processingPath, filesystemError);
     filesystemError.clear();
     std::filesystem::rename(planPath, processingPath, filesystemError);
