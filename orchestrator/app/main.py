@@ -2514,11 +2514,15 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     project_entities = set()
     existing_scripts = set()
     slash = chr(92)
+    def normalize_script_path(value: str) -> str:
+        normalized = value.replace(slash, "/").strip("/").casefold()
+        return normalized[6:] if normalized.startswith("assets/") else normalized
+
     for item in files:
         if not isinstance(item, dict):
             continue
         if item.get("category") == "script" and isinstance(item.get("path"), str):
-            existing_scripts.add(item["path"].replace(slash, "/").casefold())
+            existing_scripts.add(normalize_script_path(item["path"]))
         summary = item.get("scene_summary")
         if not isinstance(summary, dict) or not summary.get("valid"):
             continue
@@ -2539,7 +2543,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         elif kind == "create_scene":
             planned_entities.update({"main camera", "directional light"})
         if kind == "create_lua_script" and isinstance(action.get("script_path"), str):
-            planned_scripts.add(action["script_path"].replace(slash, "/").casefold())
+            planned_scripts.add(normalize_script_path(action["script_path"]))
 
     entity_references = []
     for index, action in enumerate(actions):
@@ -2560,7 +2564,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         path = action.get("script_path")
         if kind not in {"attach_lua_script", "update_lua_script", "create_lua_script"} or not isinstance(path, str):
             continue
-        key = path.replace(slash, "/").casefold()
+        key = normalize_script_path(path)
         if kind == "create_lua_script":
             status = "path_conflict" if key in existing_scripts else "created_in_plan"
         else:
