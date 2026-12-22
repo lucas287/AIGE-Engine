@@ -470,6 +470,34 @@ int main(int argc, char** argv) {
         },
         "actual runner rejects a project where the Player cannot become grounded");
 
+    expectRunnerRejection("InvalidPlayerMass",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                auto* physics = scene.physics(id);
+                if (name && name->value == "Player" && physics) {
+                    physics->body.mass = 0.0f;
+                    return true;
+                }
+            }
+            return false;
+        },
+        "actual runner rejects a Player with non-positive dynamic mass");
+
+    expectRunnerRejection("InvalidPlayerCollider",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                auto* physics = scene.physics(id);
+                if (name && name->value == "Player" && physics) {
+                    physics->collider.halfExtents.x = 0.0f;
+                    return true;
+                }
+            }
+            return false;
+        },
+        "actual runner rejects a Player with a zero-width collider");
+
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
         std::cerr << failures << " playable-project integration test(s) failed.\n";
