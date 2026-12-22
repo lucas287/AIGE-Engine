@@ -1839,6 +1839,17 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    if (const MeshComponent* currentMesh = scene.mesh(selectedEntity_)) {
+        bool meshVisible = currentMesh->visible;
+        if (ImGui::Checkbox("Malha visivel", &meshVisible)) {
+            pushUndo(scene);
+            if (scene.setMeshVisible(selectedEntity_, meshVisible)) {
+                sceneDirty_ = true;
+                statusMessage_ = meshVisible ? "Malha exibida." : "Malha ocultada; entidade e scripts continuam ativos.";
+            }
+        }
+    }
+
     ImGui::Separator();
     ImGui::Text("Physics");
 
