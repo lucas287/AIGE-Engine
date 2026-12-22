@@ -4719,7 +4719,7 @@ def test_post_execution_reference_report_requires_entities_and_scripts_to_exist(
     ]
     report = main.build_post_execution_reference_report(files, actions)
     assert report["status"] == "verified"
-    assert report["verified_count"] == 4
+    assert report["verified_count"] == 5
     assert report["missing_after_apply_count"] == 0
     assert all(item["status"] == "verified"
                for item in report["entity_references"] + report["script_references"])
@@ -4730,7 +4730,7 @@ def test_post_execution_reference_report_requires_entities_and_scripts_to_exist(
     ]}
     report = main.build_post_execution_reference_report(missing_entity, actions)
     assert report["status"] == "failed"
-    assert report["missing_after_apply_count"] == 3
+    assert report["missing_after_apply_count"] == 5
     assert all(item["status"] == "missing_after_apply"
                for item in report["entity_references"] if item["entity_id"] == "Player")
     assert all(item["status"] == "missing_after_apply"
