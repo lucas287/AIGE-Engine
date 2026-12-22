@@ -120,6 +120,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("heal", &LuaRuntime::luaHeal);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
     addFunction("set_mesh_visible", &LuaRuntime::luaSetMeshVisible);
+    addFunction("set_interactable_enabled", &LuaRuntime::luaSetInteractableEnabled);
     addFunction("set_rotation_by_name", &LuaRuntime::luaSetRotationByName);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
@@ -522,6 +523,27 @@ int LuaRuntime::luaSetMeshVisible(lua_State* state) {
     luaL_checktype(state, visibleArgument, LUA_TBOOLEAN);
     const bool visible = lua_toboolean(state, visibleArgument) != 0;
     lua_pushboolean(state, runtime->boundScene_->setMeshVisible(target, visible));
+    return 1;
+}
+
+int LuaRuntime::luaSetInteractableEnabled(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    if (!runtime || !runtime->boundScene_ ||
+        !runtime->boundScene_->exists(runtime->boundEntity_)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    luaL_checktype(state, 1, LUA_TBOOLEAN);
+    const InteractableComponent* current =
+        runtime->boundScene_->interactable(runtime->boundEntity_);
+    if (!current) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    InteractableComponent updated = *current;
+    updated.enabled = lua_toboolean(state, 1) != 0;
+    lua_pushboolean(state,
+        runtime->boundScene_->setInteractable(runtime->boundEntity_, updated));
     return 1;
 }
 
