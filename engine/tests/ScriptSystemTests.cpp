@@ -351,6 +351,46 @@ int main() {
     gameplayScripts.stop();
     std::filesystem::remove_all(gameplayRoot, error);
 
+    const auto resourceRoot = root / "resource";
+    const auto resourceAssets = resourceRoot / "Assets";
+    std::filesystem::create_directories(resourceAssets, error);
+    const auto pickupSource = std::filesystem::path(AIGE_SOURCE_DIR) /
+        "engine" / "scripts" / "resource_pickup.lua";
+    std::filesystem::copy_file(pickupSource, resourceAssets / "resource_pickup.lua",
+        std::filesystem::copy_options::overwrite_existing, error);
+    check(!error, "copy the production resource pickup script into the test project");
+
+    aige::Scene resourceScene;
+    const auto resourcePlayer = resourceScene.createEntity("Player");
+    const auto woodNode = resourceScene.createEntity("Oak Tree");
+    check(resourceScene.setInteractable(woodNode,
+        aige::InteractableComponent{true, "Gather wood", 3.0f}) &&
+        resourceScene.setScript(woodNode,
+            aige::ScriptComponent{"resource_pickup.lua", true}),
+        "configure a one-time harvestable resource node");
+    aige::ScriptSystem resourceScripts;
+    check(resourceScripts.start(resourceScene, resourceAssets.string()),
+        "start the production resource pickup script");
+    aige::EntityId harvestedTarget = aige::InvalidEntity;
+    std::string harvestPrompt;
+    check(resourceScripts.interactNearest(resourceScene, resourcePlayer,
+        &harvestedTarget, &harvestPrompt),
+        "player can harvest the nearest resource node");
+    check(harvestedTarget == woodNode && harvestPrompt == "Gather wood",
+        "harvest dispatch identifies the resource and its prompt");
+    check(resourceScene.inventory(resourcePlayer) &&
+        resourceScene.inventory(resourcePlayer)->stacks.size() == 1 &&
+        resourceScene.inventory(resourcePlayer)->stacks[0].itemId == "wood" &&
+        resourceScene.inventory(resourcePlayer)->stacks[0].quantity == 1,
+        "harvesting transfers one wood into the player's inventory");
+    check(resourceScene.interactable(woodNode) &&
+        !resourceScene.interactable(woodNode)->enabled,
+        "successful harvest disables the resource interaction component");
+    check(!resourceScripts.interactNearest(resourceScene, resourcePlayer),
+        "a harvested resource cannot be collected a second time");
+    resourceScripts.stop();
+    std::filesystem::remove_all(resourceRoot, error);
+
     validateProjectLuaScripts();
     std::filesystem::remove_all(root, error);
     if (failures != 0) {
