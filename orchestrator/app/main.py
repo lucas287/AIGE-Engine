@@ -2654,11 +2654,16 @@ def build_post_execution_reference_report(files: list[dict], actions: list[dict]
     planned = build_plan_reference_report(files, actions)
     actual_entities = set()
     actual_scripts = set()
+
+    def normalize_script_path(value: str) -> str:
+        normalized = value.replace(chr(92), "/").strip("/").casefold()
+        return normalized[6:] if normalized.startswith("assets/") else normalized
+
     for item in files:
         if not isinstance(item, dict):
             continue
         if item.get("category") == "script" and isinstance(item.get("path"), str):
-            actual_scripts.add(item["path"].replace(chr(92), "/").strip("/").casefold())
+            actual_scripts.add(normalize_script_path(item["path"]))
         summary = item.get("scene_summary")
         if isinstance(summary, dict) and summary.get("valid"):
             for entity in summary.get("entities", []):
@@ -2674,7 +2679,7 @@ def build_post_execution_reference_report(files: list[dict], actions: list[dict]
     script_checks = [
         {**reference, "status": (
             "verified" if isinstance(reference.get("script_path"), str)
-            and reference["script_path"].replace(chr(92), "/").strip("/").casefold() in actual_scripts
+            and normalize_script_path(reference["script_path"]) in actual_scripts
             else "missing_after_apply"
         )}
         for reference in planned["script_references"]
