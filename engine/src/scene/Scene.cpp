@@ -168,6 +168,7 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
 
     const MeshComponent* sourceMesh = mesh(source);
     const std::string meshCopy = sourceMesh ? sourceMesh->assetId : std::string{};
+    const bool meshVisibleCopy = sourceMesh ? sourceMesh->visible : true;
     const MaterialComponent* sourceMaterial = material(source);
     const bool hasMaterialCopy = sourceMaterial != nullptr;
     const MaterialComponent materialCopy = sourceMaterial
@@ -207,7 +208,8 @@ EntityId Scene::duplicateEntity(EntityId source, const std::string& newName) {
         return InvalidEntity;
     }
     duplicateTransform->value = transformCopy;
-    if (!meshCopy.empty() && !setMesh(duplicate, meshCopy)) {
+    if (!meshCopy.empty() && (!setMesh(duplicate, meshCopy) ||
+                              !setMeshVisible(duplicate, meshVisibleCopy))) {
         destroyEntity(duplicate);
         return InvalidEntity;
     }
@@ -294,6 +296,7 @@ SceneSnapshot Scene::createSnapshot() const {
             const auto* entityMaterial = material(id);
             snapshot.entities.push_back({id, entityName->value, entityTransform->value,
                                          entityMesh ? entityMesh->assetId : std::string{},
+                                         entityMesh ? entityMesh->visible : true,
                                          entityMaterial ? *entityMaterial : MaterialComponent{},
                                          entityMaterial != nullptr,
                                          physics(id) ? *physics(id) : PhysicsComponent{},
@@ -344,7 +347,7 @@ bool Scene::restoreSnapshot(const SceneSnapshot& snapshot) {
         restored.names_.emplace(entity.id, NameComponent{entity.name});
         restored.transforms_.emplace(entity.id, TransformComponent{entity.transform});
         if (!entity.meshAsset.empty())
-            restored.meshes_.emplace(entity.id, MeshComponent{entity.meshAsset});
+            restored.meshes_.emplace(entity.id, MeshComponent{entity.meshAsset, entity.meshVisible});
         if (entity.hasMaterial)
             restored.materials_.emplace(entity.id, entity.material);
         if (entity.hasPhysics)
@@ -395,7 +398,17 @@ bool Scene::setMesh(EntityId id, const std::string& assetPath) {
         meshes_.erase(id);
         return true;
     }
-    meshes_[id] = MeshComponent{assetPath};
+    const auto existing = meshes_.find(id);
+    const bool visible = existing == meshes_.end() ? true : existing->second.visible;
+    meshes_[id] = MeshComponent{assetPath, visible};
+    return true;
+}
+
+bool Scene::setMeshVisible(EntityId id, bool visible) {
+    if (!exists(id)) return false;
+    const auto it = meshes_.find(id);
+    if (it == meshes_.end()) return false;
+    it->second.visible = visible;
     return true;
 }
 
@@ -573,8 +586,8 @@ bool Scene::saveToFile(const std::string& path) const {
         std::ofstream file(temporaryPath, std::ios::out | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        // Version 13 adds persistent health state.
-        file << "AIGE_SCENE 13\n";
+        // Version 14 adds per-entity mesh visibility.
+        file << "AIGE_SCENE 14\n";
         file << nextId_ << ' ' << alive_.size() << '\n';
         file << std::setprecision(9);
 
@@ -594,7 +607,8 @@ bool Scene::saveToFile(const std::string& path) const {
                  << value.position.x << ' ' << value.position.y << ' ' << value.position.z << ' '
                  << value.rotationEuler.x << ' ' << value.rotationEuler.y << ' ' << value.rotationEuler.z << ' '
                  << value.scale.x << ' ' << value.scale.y << ' ' << value.scale.z << ' '
-                 << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{});
+                 << std::quoted(mesh(id) ? mesh(id)->assetId : std::string{})
+                 << ' ' << (mesh(id) && mesh(id)->visible ? 1 : 0);
             if (const MaterialComponent* value = material(id)) {
                 if (!validMaterial(*value)) { file.close(); std::filesystem::remove(temporaryPath, error); return false; }
                 file << ' ' << 1 << ' ' << value->baseColor.r << ' ' << value->baseColor.g << ' ' << value->baseColor.b
@@ -708,7 +722,7 @@ bool Scene::loadFromFile(const std::string& path) {
     std::string signature;
     int version = 0;
     if (!(file >> signature >> version) || signature != "AIGE_SCENE" ||
-        (version < 1 || version > 13)) {
+        (version < 1 || version > 14)) {
         return false;
     }
 
@@ -731,6 +745,7 @@ bool Scene::loadFromFile(const std::string& path) {
         std::string entityName;
         Transform transformValue{};
         std::string meshAsset;
+        int meshVisible = 1;
         MaterialComponent materialValue{};
         int hasMaterial = 0;
         PhysicsComponent physicsValue{};
@@ -778,6 +793,7 @@ bool Scene::loadFromFile(const std::string& path) {
         }
 
         if (version >= 3 && !(file >> std::quoted(meshAsset))) return false;
+        if (version >= 14 && (!(file >> meshVisible) || (meshVisible != 0 && meshVisible != 1))) return false;
         if (version >= 4 && (!(file >> hasMaterial) || (hasMaterial != 0 && hasMaterial != 1))) return false;
         if (version >= 4 && hasMaterial == 1 &&
             !(file >> materialValue.baseColor.r >> materialValue.baseColor.g >> materialValue.baseColor.b
@@ -873,7 +889,7 @@ bool Scene::loadFromFile(const std::string& path) {
         loaded.alive_.push_back(id);
         loaded.names_.emplace(id, NameComponent{entityName});
         loaded.transforms_.emplace(id, TransformComponent{transformValue});
-        if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset});
+        if (!meshAsset.empty()) loaded.meshes_.emplace(id, MeshComponent{meshAsset, meshVisible != 0});
         if (hasMaterial == 1) loaded.materials_.emplace(id, materialValue);
         if (hasPhysics == 1 && !loaded.setPhysics(id, physicsValue)) return false;
         if (hasScript == 1 && !loaded.setScript(id, scriptValue)) return false;
