@@ -2020,7 +2020,7 @@ def validate_applied_task(task_id: str):
         result["status"] = "inconclusive"
         result["stderr"] = (
             result.get("stderr", "") +
-            "\\n[post-execution references] Project inspection was incomplete; "
+            "\n[post-execution references] Project inspection was incomplete; "
             "reference verification is inconclusive."
         )[-20000:]
 
