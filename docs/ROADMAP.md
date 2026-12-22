@@ -68,7 +68,9 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Deterministic semantic ranking of project context files against the user's instruction
 - [x] Deterministic task-intent coverage report comparing requested domains, existing project evidence and proposed actions (review hint; not a completeness guarantee)
 - [x] Explicit action-level prerequisites for scene, entity and script creation where dependencies are provable
-- [x] Orchestrator AI Creator lifecycle regression: plan, explicit approval, native-editor handoff contract and result receipt (editor/runtime execution is simulated in this test; real Windows gameplay remains separate validation)
+- [x] Orchestrator AI Creator lifecycle regression: plan, explicit approval, native-editor handoff contract and result receipt (this API test simulates the editor receipt)
+- [x] Applied-project headless validation endpoint: opens the actual project/default scene, initializes project-local physics and Lua scripts, executes bounded frames, and simulates WASD for a conventionally named Player; does not launch the graphical editor or GPU renderer
+- [x] Native playable-project integration regression: approved-plan execution, scene save/reload, production OBJ loading, physics, Lua movement, jumping, landing and static-wall collision
 - [ ] Deeper task decomposition by user intent and existing project state
 - [ ] Proposed code changes as reviewable patches
 - [x] Controlled CMake configure/build + allowlisted CTest pipeline and approval-gated repair proposal/retest loop
