@@ -169,6 +169,14 @@ int main(int argc, char** argv) {
     const auto* playerPhysics = scene.physics(playerId);
     if (!playerPhysics || playerPhysics->body.isStatic)
         return fail("Playable project validation requires Player to have a dynamic physics body.");
+    const float playerMass = playerPhysics->body.mass;
+    const glm::vec3 playerHalfExtents = playerPhysics->collider.halfExtents;
+    if (!std::isfinite(playerMass) || playerMass <= 0.0f)
+        return fail("Playable project validation requires Player to have a finite positive physics mass.");
+    if (!std::isfinite(playerHalfExtents.x) || !std::isfinite(playerHalfExtents.y) ||
+        !std::isfinite(playerHalfExtents.z) || playerHalfExtents.x <= 0.0f ||
+        playerHalfExtents.y <= 0.0f || playerHalfExtents.z <= 0.0f)
+        return fail("Playable project validation requires Player to have finite positive collider half-extents.");
     if (primaryCameraCount == 0)
         return fail("Playable project validation requires a primary camera.");
     if (directionalLightCount == 0)
