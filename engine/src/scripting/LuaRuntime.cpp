@@ -119,6 +119,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("damage_entity", &LuaRuntime::luaDamageEntity);
     addFunction("heal", &LuaRuntime::luaHeal);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
+    addFunction("set_mesh_visible", &LuaRuntime::luaSetMeshVisible);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
     addFunction("get_scale", &LuaRuntime::luaGetScale);
@@ -488,6 +489,19 @@ int LuaRuntime::luaFindNearestInteractable(lua_State* state) {
     lua_pushnumber(state, closestDistance);
     lua_pushstring(state, target ? target->prompt.c_str() : "");
     return 4;
+}
+
+int LuaRuntime::luaSetMeshVisible(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    if (!runtime || !runtime->boundScene_ ||
+        !runtime->boundScene_->exists(runtime->boundEntity_)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    luaL_checktype(state, 1, LUA_TBOOLEAN);
+    const bool visible = lua_toboolean(state, 1) != 0;
+    lua_pushboolean(state, runtime->boundScene_->setMeshVisible(runtime->boundEntity_, visible));
+    return 1;
 }
 
 int LuaRuntime::luaSetPosition(lua_State* state) {
