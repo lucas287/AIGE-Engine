@@ -239,6 +239,8 @@ int main() {
           near(scene.health(player)->maximum, 125.0f), "snapshot preserves health state");
     check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
           scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
+    check(scene.mesh(duplicatedPlayer) && !scene.mesh(duplicatedPlayer)->visible,
+          "snapshot restores hidden mesh state independently");
     auto duplicateIdSnapshot = snapshot;
     duplicateIdSnapshot.entities.push_back(duplicateIdSnapshot.entities.front());
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
