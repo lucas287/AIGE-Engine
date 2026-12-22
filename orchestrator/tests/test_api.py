@@ -4706,4 +4706,6 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     ):
         assert api in system_prompt
     assert "only entities already carrying an enabled InteractableComponent" in system_prompt
-    assert "These APIs do not create editor components" in system_prompt
+    assert "set_interactable action" in system_prompt
+    assert "create or configure InteractableComponent" in system_prompt
+    assert "Lua query, inventory, and health APIs do not create editor components" in system_prompt
