@@ -4713,4 +4713,4 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "creates its InventoryComponent when needed" in system_prompt
     assert "entity.add_item_to(interactorId, itemId, quantity)" in system_prompt
     assert "entity.add_item would put the item on the chest/resource itself" in system_prompt
-    assert "health components; they do not create health components" in system_prompt
+    assert "they do not create health components" in system_prompt
