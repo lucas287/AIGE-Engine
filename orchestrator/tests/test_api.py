@@ -4438,6 +4438,10 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
         {"type": "create_scene", "name": "Survival_Prototype"},
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Chest"},
+        {"type": "set_interactable", "entity_id": "Chest",
+         "interactable_enabled": True, "interaction_prompt": "Open chest",
+         "interaction_max_distance": 2.5},
     ])
 
     created = client.post("/api/tasks", json={
@@ -4466,19 +4470,22 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     lines = handoff.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
-    assert lines[2] == "2"
-    assert lines[3:] == ["CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer"]
+    assert lines[2] == "4"
+    assert lines[3:] == [
+        "CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer",
+        "CREATE_ENTITY\tChest", "SET_INTERACTABLE\tChest\t1\t2.5\tOpen chest",
+    ]
 
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n2\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n4\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
-    assert completed.json()["applied_action_count"] == 2
+    assert completed.json()["applied_action_count"] == 4
 
 
 def test_execution_plan_groups_actions_into_ordered_dependent_phases():
