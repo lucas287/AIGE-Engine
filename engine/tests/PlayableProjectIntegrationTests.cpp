@@ -403,6 +403,73 @@ int main(int argc, char** argv) {
     check(runnerExitCode == 0,
           "actual project validation runner accepts the generated playable project");
 
+    // Exercise the runner's negative contract against persisted project variants.
+    // Each variant is copied from the same valid generated project, then one
+    // required gameplay capability is removed before the real process is launched.
+    const auto expectRunnerRejection = [&](const std::string& variantName,
+                                           const auto& mutateScene,
+                                           const char* assertion) {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            ("AIGE_PlayableProject_" + variantName);
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        if (copyError) {
+            check(false, assertion);
+            return;
+        }
+        Scene variantScene;
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        const bool loaded = variantScene.loadFromFile(variantScenePath.string());
+        const bool mutated = loaded && mutateScene(variantScene);
+        const bool saved = mutated && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(saved && exitCode != 0, assertion);
+        fs::remove_all(variantRoot, copyError);
+    };
+
+    expectRunnerRejection("MissingPlayerPhysics",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (name && name->value == "Player") return scene.removePhysics(id);
+            }
+            return false;
+        },
+        "actual runner rejects a Player without dynamic physics");
+
+    expectRunnerRejection("MissingPrimaryCamera",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* cameraComponent = scene.camera(id);
+                if (cameraComponent && cameraComponent->primary) return scene.removeCamera(id);
+            }
+            return false;
+        },
+        "actual runner rejects a project without a primary camera");
+
+    expectRunnerRejection("MissingDirectionalLight",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                if (scene.directionalLight(id)) return scene.removeDirectionalLight(id);
+            }
+            return false;
+        },
+        "actual runner rejects a project without directional lighting");
+
+    expectRunnerRejection("MissingGroundSupport",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (name && name->value == "WorldTerrain") return scene.destroyEntity(id);
+            }
+            return false;
+        },
+        "actual runner rejects a project where the Player cannot become grounded");
+
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
         std::cerr << failures << " playable-project integration test(s) failed.\n";
