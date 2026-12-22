@@ -4843,3 +4843,65 @@ def test_validate_applied_task_does_not_run_project_when_engine_gameplay_tests_f
     assert runner_calls == []
     assert validation["diagnosis"]["summary"] == "The engine gameplay test suite failed."
     assert main.read_task(task_id)["validation"]["status"] == "failed"
+
+
+def test_project_validation_runner_timeout_is_reported_as_failure(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+
+    def timeout_run(command, **kwargs):
+        assert kwargs["shell"] is False
+        assert kwargs["timeout"] == 120
+        raise main.subprocess.TimeoutExpired(command, kwargs["timeout"], output="partial output", stderr="still running")
+
+    monkeypatch.setattr(main.subprocess, "run", timeout_run)
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "timeout"
+    assert result["exit_code"] == 124
+    assert result["project_under_test"] is True
+    assert result["stdout"] == "partial output"
+    assert result["stderr"] == "still running"
+
+
+def test_project_validation_runner_missing_executable_is_unavailable(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    result = main.run_generated_project_validation(tmp_path / "project")
+    assert result["status"] == "unavailable"
+    assert result["exit_code"] == 127
+    assert result["project_under_test"] is False
+    assert "was not produced" in result["stderr"]
+
+
+def test_project_validation_runner_rejects_invalid_report_and_nonzero_exit(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+
+    monkeypatch.setattr(main.subprocess, "run", lambda command, **kwargs: SimpleNamespace(
+        returncode=0, stdout="not-json", stderr=""
+    ))
+    invalid = main.run_generated_project_validation(project)
+    assert invalid["status"] == "failed"
+    assert invalid["project_under_test"] is True
+    assert invalid["report"]["status"] == "failed"
+
+    monkeypatch.setattr(main.subprocess, "run", lambda command, **kwargs: SimpleNamespace(
+        returncode=1, stdout='{"status":"passed"}', stderr="runner error"
+    ))
+    nonzero = main.run_generated_project_validation(project)
+    assert nonzero["status"] == "failed"
+    assert nonzero["exit_code"] == 1
+    assert nonzero["report"]["status"] == "passed"
