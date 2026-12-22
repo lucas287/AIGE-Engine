@@ -37,7 +37,8 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 
 ## Engine systems
 
-- [ ] Render imported meshes in the viewport instead of relying on placeholder geometry in all cases
+- [x] Render valid imported OBJ mesh references through the viewport's real GPU mesh path (missing/invalid assets retain a logged fallback; GPU behavior still needs manual validation)
+- [ ] Manually validate imported OBJ rendering, missing-asset fallback, and scene reopen on the target Windows GPU
 - [x] Material components, texture loading, texture cache/reload, lighting and shader support (initial implementation)
 - [x] Configure a 24-bit depth buffer and use physical pixel dimensions for the OpenGL viewport
 - [ ] Manually validate depth behavior, texture rendering and HiDPI scaling on the target Windows machine
@@ -54,7 +55,7 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] AI terrain-generation action with bounded approval and execution
 - [x] Explicit terrain-aware object placement using sampled height and configurable clearance
 - [x] Terrain-aware construction validation for slopes, footprints and overlapping static colliders
-- [ ] AI construction placement solver: search nearby terrain-valid positions, enforce clearance and return explainable placement failures
+- [x] AI construction placement solver: deterministic bounded nearby search, terrain validation, static-collider clearance and explainable failure codes
 - [ ] Terrain collision caching, navigation and world streaming
 
 ## AI development workflow
@@ -67,9 +68,10 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [x] Deterministic semantic ranking of project context files against the user's instruction
 - [x] Deterministic task-intent coverage report comparing requested domains, existing project evidence and proposed actions (review hint; not a completeness guarantee)
 - [x] Explicit action-level prerequisites for scene, entity and script creation where dependencies are provable
+- [x] Orchestrator AI Creator lifecycle regression: plan, explicit approval, native-editor handoff contract and result receipt (editor/runtime execution is simulated in this test; real Windows gameplay remains separate validation)
 - [ ] Deeper task decomposition by user intent and existing project state
 - [ ] Proposed code changes as reviewable patches
-- [ ] Controlled build/test execution and repair loop
+- [x] Controlled CMake configure/build + allowlisted CTest pipeline and approval-gated repair proposal/retest loop
 - [ ] User approval for destructive actions and publishing
 
 ## First game: dark fantasy survival RPG
