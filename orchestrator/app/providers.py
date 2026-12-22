@@ -8,7 +8,7 @@ ACTION_SCHEMA = {
  "properties":{"actions":{"type":"array","items":{
   "type":"object","additionalProperties":False,
   "properties":{
-   "type":{"type":"string","enum":["create_scene","create_entity","create_primitive","create_composite","create_terrain","set_transform","set_material","set_mesh","set_physics","set_camera","set_directional_light","attach_lua_script","create_lua_script","update_lua_script"]},
+   "type":{"type":"string","enum":["create_scene","create_entity","create_primitive","create_composite","create_terrain","set_transform","set_material","set_mesh","set_physics","set_camera","set_directional_light","set_interactable","attach_lua_script","create_lua_script","update_lua_script"]},
    "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},
    "position":{"type":["array","null"],"items":{"type":"number"}},
    "terrain_entity_id":{"type":["string","null"]},
@@ -31,6 +31,9 @@ ACTION_SCHEMA = {
    "far_plane":{"type":["number","null"]},"primary":{"type":["boolean","null"]},
    "light_color":{"type":["array","null"],"items":{"type":"number"}},
    "intensity":{"type":["number","null"]},
+   "interactable_enabled":{"type":["boolean","null"]},
+   "interaction_prompt":{"type":["string","null"]},
+   "interaction_max_distance":{"type":["number","null"]},
    "half_extents":{"type":["array","null"],"items":{"type":"number"}},
    "mass":{"type":["number","null"]},"restitution":{"type":["number","null"]},
    "use_gravity":{"type":["boolean","null"]},"is_static":{"type":["boolean","null"]},
@@ -55,7 +58,7 @@ ACTION_SCHEMA = {
      "base_color":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
      "roughness":{"type":"number"},"metallic":{"type":"number"},"collision":{"type":"boolean"}},
     "required":["name","primitive","position","rotation","scale","base_color","roughness","metallic","collision"]}}},
-  "required":["type","name","entity_id","position","terrain_entity_id","terrain_footprint_half_extents","terrain_max_slope_degrees","terrain_max_height_variation","auto_place","placement_footprint_half_extents","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","half_extents","mass","restitution","use_gravity","is_static","terrain_width","terrain_depth","terrain_cell_size","terrain_seed","terrain_amplitude","terrain_frequency","terrain_octaves","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","parts"]}}},
+  "required":["type","name","entity_id","position","terrain_entity_id","terrain_footprint_half_extents","terrain_max_slope_degrees","terrain_max_height_variation","auto_place","placement_footprint_half_extents","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","interactable_enabled","interaction_prompt","interaction_max_distance","half_extents","mass","restitution","use_gravity","is_static","terrain_width","terrain_depth","terrain_cell_size","terrain_seed","terrain_amplitude","terrain_frequency","terrain_octaves","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","parts"]}}},
  "required":["actions"]}
 
 class ProviderError(RuntimeError):
