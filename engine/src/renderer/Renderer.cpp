@@ -408,7 +408,7 @@ void Renderer::focusScene(const Scene& scene) {
             }
         }
         const MeshComponent* mesh = scene.mesh(id);
-        if (!mesh || mesh->assetId.empty()) continue;
+        if (!mesh || mesh->assetId.empty() || !mesh->visible) continue;
 
         GpuMesh importedMesh;
         if (!loadMesh(mesh->assetId, importedMesh)) continue;
@@ -1385,7 +1385,7 @@ void Renderer::beginFrame(const Scene& scene, bool runtimeView) {
 
         const MeshComponent* mesh = scene.mesh(id);
         GpuMesh importedMesh;
-        if (mesh && loadMesh(mesh->assetId, importedMesh)) {
+        if (mesh && mesh->visible && loadMesh(mesh->assetId, importedMesh)) {
             const glm::mat4 modelMatrix = transform->value.matrix();
             glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(modelMatrix));
             const glm::mat3 normalMatrix = glm::transpose(glm::inverse(
