@@ -264,8 +264,8 @@ int main() {
     const auto* firstPersonPlayerTransform = runtimeScene.transform(player);
     const auto* firstPersonCameraTransform = runtimeScene.transform(camera);
     check(firstPersonPlayerTransform && firstPersonCameraTransform &&
-          std::abs(firstPersonCameraTransform->value.rotation.y - 0.2f) < 0.002f &&
-          std::abs(firstPersonPlayerTransform->value.rotation.y - 0.2f) < 0.002f,
+          std::abs(firstPersonCameraTransform->value.rotationEuler.y - 0.2f) < 0.002f &&
+          std::abs(firstPersonPlayerTransform->value.rotationEuler.y - 0.2f) < 0.002f,
           "first-person mouse look rotates the camera and synchronizes player yaw");
     scripts.setKeyDown("V", false);
     scripts.update(runtimeScene, 1.0f / 60.0f);
