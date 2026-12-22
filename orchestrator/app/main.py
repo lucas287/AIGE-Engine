@@ -2444,6 +2444,18 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
         "gameplay": ("gameplay", "movimento", "movement", "controle", "controller", "mecânica", "mechanic", "script", "lua"),
         "lighting": ("luz", "ilumina", "light", "lighting"),
         "assets": ("modelo", "model", "textura", "texture", "malha", "mesh", "asset", "recurso"),
+        "combat": ("combate", "luta", "ataque", "atacar", "dano", "arma", "armas", "combat", "weapon", "damage"),
+        "inventory": ("inventário", "inventario", "inventory", "itens", "item", "equipamento", "equipment"),
+        "gathering": ("coleta", "coletar", "mineração", "mineracao", "minerar", "gathering", "gather", "mining", "resource"),
+        "crafting": ("crafting", "fabricar", "fabricação", "fabricacao", "forja", "forging", "receita", "recipe"),
+        "progression": ("progressão", "progressao", "experiência", "experiencia", "experience", "skill tree", "level", "nível", "nivel"),
+        "enemy_ai": ("ia inimiga", "ia dos inimigos", "inteligência inimiga", "inteligencia inimiga", "enemy ai", "enemy", "enemies", "inimigo", "inimigos", "boss"),
+        "npc_ai": ("npc", "personagem não jogável", "personagem nao jogavel", "rotina de npc", "npc routine"),
+        "persistence": ("persistência", "persistencia", "salvamento", "salvar", "salvar progresso", "save game", "savegame", "save/load", "load game"),
+        "multiplayer": ("multiplayer", "multijogador", "co-op", "coop", "network", "rede", "servidor", "server"),
+        "audio": ("áudio", "audio", "som", "sound", "música", "musica"),
+        "animation": ("animação", "animacao", "animações", "animacoes", "animation", "animar", "skeleton", "rigging"),
+        "navigation": ("navegação", "navegacao", "navigation", "navmesh", "pathfinding"),
     }
     action_domains = {
         "world": {"create_terrain"},
@@ -2454,6 +2466,20 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
         "gameplay": {"create_lua_script", "update_lua_script", "attach_lua_script"},
         "lighting": {"set_directional_light"},
         "assets": {"set_mesh", "set_material"},
+        # These systems have no dedicated engine/editor action yet. A mention in
+        # documentation or a Lua file is not evidence that the runtime supports them.
+        "combat": set(),
+        "inventory": set(),
+        "gathering": set(),
+        "crafting": set(),
+        "progression": set(),
+        "enemy_ai": set(),
+        "npc_ai": set(),
+        "persistence": set(),
+        "multiplayer": set(),
+        "audio": set(),
+        "animation": set(),
+        "navigation": set(),
     }
     text = str(instruction or "").casefold()
     requested = [
@@ -2482,7 +2508,12 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             index for index, action_type in enumerate(action_types)
             if action_type in action_domains[domain]
         ]
-        status = "planned" if action_indices else "existing_evidence" if evidence_paths else "missing"
+        supported_actions = action_domains[domain]
+        status = (
+            "planned" if action_indices else
+            "unsupported" if not supported_actions else
+            "existing_evidence" if evidence_paths else "missing"
+        )
         domains.append({
             "domain": domain,
             "status": status,
@@ -2491,17 +2522,20 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             "note": (
                 "Requested capability has proposed actions."
                 if status == "planned" else
+                "no dedicated supported editor action exists for this gameplay system yet; documentation or script mentions do not prove runtime support."
+                if status == "unsupported" else
                 "Related project evidence exists, but this plan adds no action for this domain."
                 if status == "existing_evidence" else
                 "No matching project evidence or proposed action was found; review whether this scope was omitted."
             ),
         })
     return {
-        "status": "review_required" if any(item["status"] == "missing" for item in domains) else "covered",
+        "status": "review_required" if any(item["status"] in {"missing", "unsupported"} for item in domains) else "covered",
         "requested_domain_count": len(domains),
         "planned_domain_count": sum(item["status"] == "planned" for item in domains),
         "existing_evidence_domain_count": sum(item["status"] == "existing_evidence" for item in domains),
         "missing_domain_count": sum(item["status"] == "missing" for item in domains),
+        "unsupported_domain_count": sum(item["status"] == "unsupported" for item in domains),
         "domains": domains,
         "analysis_mode": "deterministic_keyword_and_action_coverage",
         "note": "This is a bounded coverage hint, not proof of feature completeness or runtime correctness.",

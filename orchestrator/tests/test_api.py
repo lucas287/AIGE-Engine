@@ -44,6 +44,39 @@ def test_task_decomposition_report_flags_requested_scope_without_actions():
     assert report["missing_domain_count"] == 2
 
 
+def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_runtime_support():
+    report = main.build_task_decomposition_report(
+        "Criar um RPG survival com combate, inventário, coleta, crafting, progressão, "
+        "IA dos inimigos, NPCs, salvamento, multiplayer, áudio, animações e navegação",
+        [{
+            "path": "docs/ROADMAP.md",
+            "content": (
+                "Combat, inventory, gathering, crafting, progression, enemy AI, NPC routines, "
+                "save/load, multiplayer, audio, animation and navigation are planned."
+            ),
+        }],
+        [
+            {"type": "create_entity", "name": "Player"},
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua"},
+        ],
+    )
+
+    by_domain = {item["domain"]: item for item in report["domains"]}
+    unsupported = {
+        "combat", "inventory", "gathering", "crafting", "progression",
+        "enemy_ai", "npc_ai", "persistence", "multiplayer", "audio",
+        "animation", "navigation",
+    }
+    assert unsupported.issubset(by_domain)
+    assert all(by_domain[name]["status"] == "unsupported" for name in unsupported)
+    assert all(by_domain[name]["action_indices"] == [] for name in unsupported)
+    assert report["unsupported_domain_count"] == len(unsupported)
+    assert report["status"] == "review_required"
+    assert all("no dedicated supported editor action" in by_domain[name]["note"]
+               for name in unsupported)
+
+
 def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
     report = main.build_task_decomposition_report(
         "Organize os arquivos do projeto",
