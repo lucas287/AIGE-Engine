@@ -110,7 +110,7 @@ def test_search_rejects_terrain_edge_and_finds_nearest_valid_footprint():
         return True
 
     result = solve_construction_placement(
-        [0.5, 0.0, 0.0], [0.5, 0.5],
+        [0.75, 0.0, 0.0], [0.5, 0.5],
         search_radius=1.0, grid_step=0.5, candidate_budget=32,
         terrain_validator=terrain,
     )
