@@ -493,14 +493,34 @@ int LuaRuntime::luaFindNearestInteractable(lua_State* state) {
 
 int LuaRuntime::luaSetMeshVisible(lua_State* state) {
     auto* runtime = runtimeFromLua(state);
-    if (!runtime || !runtime->boundScene_ ||
-        !runtime->boundScene_->exists(runtime->boundEntity_)) {
+    if (!runtime || !runtime->boundScene_) {
         lua_pushboolean(state, false);
         return 1;
     }
-    luaL_checktype(state, 1, LUA_TBOOLEAN);
-    const bool visible = lua_toboolean(state, 1) != 0;
-    lua_pushboolean(state, runtime->boundScene_->setMeshVisible(runtime->boundEntity_, visible));
+
+    EntityId target = runtime->boundEntity_;
+    int visibleArgument = 1;
+    if (lua_type(state, 1) == LUA_TSTRING) {
+        const char* requestedName = lua_tostring(state, 1);
+        target = InvalidEntity;
+        for (const EntityId id : runtime->boundScene_->entities()) {
+            const NameComponent* name = runtime->boundScene_->name(id);
+            if (!name || name->value != requestedName) continue;
+            if (target != InvalidEntity) {
+                lua_pushboolean(state, false);
+                return 1;
+            }
+            target = id;
+        }
+        visibleArgument = 2;
+    }
+    if (target == InvalidEntity || !runtime->boundScene_->exists(target)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    luaL_checktype(state, visibleArgument, LUA_TBOOLEAN);
+    const bool visible = lua_toboolean(state, visibleArgument) != 0;
+    lua_pushboolean(state, runtime->boundScene_->setMeshVisible(target, visible));
     return 1;
 }
 
