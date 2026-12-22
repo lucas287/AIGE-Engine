@@ -2522,7 +2522,7 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             "note": (
                 "Requested capability has proposed actions."
                 if status == "planned" else
-                "No dedicated supported editor action exists for this gameplay system yet; documentation or script mentions do not prove runtime support."
+                "no dedicated supported editor action exists for this gameplay system yet; documentation or script mentions do not prove runtime support."
                 if status == "unsupported" else
                 "Related project evidence exists, but this plan adds no action for this domain."
                 if status == "existing_evidence" else
