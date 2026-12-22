@@ -76,6 +76,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (frames < 120)
+        return fail("Playable project validation requires at least 120 frames for settling and movement checks.");
+
     aige::Project project;
     std::string error;
     if (!aige::Project::open(argv[1], project, &error))
