@@ -1043,6 +1043,31 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
 
 
 
+def test_validate_applied_task_keeps_incomplete_reference_scan_inconclusive(tmp_path, monkeypatch):
+    task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "passed", "suite": "gameplay", "exit_code": 0,
+        "stdout": "100% tests passed", "stderr": "", "test_summary": {"passed": 4},
+    })
+    monkeypatch.setattr(main, "inspect_project_files", lambda root: {
+        "files": [], "truncated": True,
+    })
+    monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
+        "status": "passed", "exit_code": 0, "project_under_test": True,
+        "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
+        "stdout": "runner passed", "stderr": "",
+    })
+
+    response = client.post(f"/api/tasks/{task_id}/validate")
+
+    assert response.status_code == 200, response.text
+    validation = response.json()["validation"]
+    assert validation["status"] == "inconclusive"
+    assert validation["test_run"]["post_execution_references"]["status"] == "inconclusive"
+    assert validation["diagnosis"]["status"] == "inconclusive"
+    assert validation["diagnosis"]["needs_human_review"] is True
+
+
 def test_validate_applied_task_reports_real_project_execution_failure(tmp_path, monkeypatch):
     task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
@@ -4698,6 +4723,49 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     assert all(item["status"] == "created_in_plan"
                for item in report["entity_references"])
 
+
+
+def test_post_execution_reference_report_requires_entities_and_scripts_to_exist():
+    actions = [
+        {"type": "create_scene", "name": "Main"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "function OnStart() end"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+    ]
+    files = [
+        {"path": "Scenes/Main.aige", "category": "scene",
+         "scene_summary": {"valid": True, "entities": [
+             {"name": "Main Camera"}, {"name": "Directional Light"}, {"name": "Player"}
+         ]}},
+        {"path": "Scripts/player.lua", "category": "script"},
+    ]
+    report = main.build_post_execution_reference_report(files, actions)
+    assert report["status"] == "verified"
+    assert report["verified_count"] == 5
+    assert report["missing_after_apply_count"] == 0
+    assert all(item["status"] == "verified"
+               for item in report["entity_references"] + report["script_references"])
+
+    missing_entity = [dict(files[0])]
+    missing_entity[0]["scene_summary"] = {"valid": True, "entities": [
+        {"name": "Main Camera"}, {"name": "Directional Light"}
+    ]}
+    report = main.build_post_execution_reference_report(missing_entity, actions)
+    assert report["status"] == "failed"
+    assert report["missing_after_apply_count"] == 5
+    assert all(item["status"] == "missing_after_apply"
+               for item in report["entity_references"] if item["entity_id"] == "Player")
+    assert all(item["status"] == "missing_after_apply"
+               for item in report["script_references"])
+
+    incomplete_report = main.build_post_execution_reference_report(
+        missing_entity, actions, scan_truncated=True
+    )
+    assert incomplete_report["status"] == "inconclusive"
+    assert incomplete_report["inspection_incomplete"] is True
 
 def test_interactable_plan_action_model_accepts_supported_configuration():
     action = main.PlannedAction.model_validate({

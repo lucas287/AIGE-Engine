@@ -1986,6 +1986,20 @@ def validate_applied_task(task_id: str):
     root = task_project_root(task)
     request = TestRunRequest(suite="gameplay", project_root=str(root))
     result = run_engine_build_and_tests(request)
+    inspected_after_apply = inspect_project_files(root)
+    add_structured_scene_summaries(inspected_after_apply["files"])
+    post_apply_references = build_post_execution_reference_report(
+        inspected_after_apply["files"], task.get("plan", []),
+        scan_truncated=inspected_after_apply.get("truncated", False)
+    )
+    result["post_execution_references"] = post_apply_references
+    if post_apply_references["status"] == "failed":
+        result["status"] = "failed"
+        result["exit_code"] = 1
+        result["stderr"] = (
+            result.get("stderr", "") + "\n[post-execution references] "
+            + f'{post_apply_references["missing_after_apply_count"]} reference(s) missing after editor apply.'
+        )[-20000:]
     project_validation = None
     if result.get("status") == "passed":
         project_validation = run_generated_project_validation(root)
@@ -2001,8 +2015,23 @@ def validate_applied_task(task_id: str):
                 result.get("stderr", "") + "\n[generated project execution]\n"
                 + project_validation.get("stderr", "")
             )[-20000:]
+    if (post_apply_references["status"] == "inconclusive"
+            and result.get("status") == "passed"):
+        result["status"] = "inconclusive"
+        result["stderr"] = (
+            result.get("stderr", "") +
+            "\n[post-execution references] Project inspection was incomplete; "
+            "reference verification is inconclusive."
+        )[-20000:]
+
     diagnosis = None
-    if result.get("status") != "passed":
+    if result.get("status") == "inconclusive":
+        diagnosis = {
+            "status": "inconclusive",
+            "summary": "Runtime checks completed, but post-apply reference inspection was incomplete.",
+            "needs_human_review": True,
+        }
+    elif result.get("status") != "passed":
         try:
             diagnosis = diagnose_test_result(
                 result.get("suite", "gameplay"),
@@ -2633,6 +2662,64 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         "script_references": script_references,
         "analysis_mode": "deterministic_project_manifest_and_plan_matching",
         "note": "This report checks names and paths visible in the bounded project scan; unresolved references may still exist in files or scenes outside the inspected context.",
+    }
+
+
+def build_post_execution_reference_report(files: list[dict], actions: list[dict],
+                                          scan_truncated: bool = False) -> dict:
+    """Verify planned entity and Lua-script references against the inspected project after editor apply."""
+    planned = build_plan_reference_report(files, actions)
+    actual_entities = set()
+    actual_scripts = set()
+    entity_scan_truncated = False
+
+    def normalize_script_path(value: str) -> str:
+        normalized = value.replace(chr(92), "/").strip("/").casefold()
+        return normalized[6:] if normalized.startswith("assets/") else normalized
+
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        if item.get("category") == "script" and isinstance(item.get("path"), str):
+            actual_scripts.add(normalize_script_path(item["path"]))
+        summary = item.get("scene_summary")
+        if isinstance(summary, dict) and summary.get("valid"):
+            entity_scan_truncated = entity_scan_truncated or bool(summary.get("entities_truncated"))
+            for entity in summary.get("entities", []):
+                if isinstance(entity, dict) and isinstance(entity.get("name"), str):
+                    actual_entities.add(entity["name"].casefold())
+    entity_checks = [
+        {**reference, "status": (
+            "verified" if isinstance(reference.get("entity_id"), str)
+            and reference["entity_id"].casefold() in actual_entities else "missing_after_apply"
+        )}
+        for reference in planned["entity_references"]
+    ]
+    script_checks = [
+        {**reference, "status": (
+            "verified" if isinstance(reference.get("script_path"), str)
+            and normalize_script_path(reference["script_path"]) in actual_scripts
+            else "missing_after_apply"
+        )}
+        for reference in planned["script_references"]
+    ]
+    missing = sum(item["status"] == "missing_after_apply"
+                  for item in entity_checks + script_checks)
+    incomplete = scan_truncated or entity_scan_truncated
+    return {
+        "status": "inconclusive" if incomplete else "verified" if missing == 0 else "failed",
+        "entity_reference_count": len(entity_checks),
+        "script_reference_count": len(script_checks),
+        "verified_count": len(entity_checks) + len(script_checks) - missing,
+        "missing_after_apply_count": missing,
+        "inspection_incomplete": incomplete,
+        "entity_references": entity_checks,
+        "script_references": script_checks,
+        "verification_mode": "post_apply_project_manifest",
+        "note": (
+            "References were checked against scene entities and Lua files found in the bounded project scan. "
+            "This does not prove runtime attachment behavior or references outside the inspected manifest."
+        ),
     }
 
 
