@@ -36,6 +36,9 @@ struct ApprovedPlanAction {
     bool primaryCamera{false};
     glm::vec3 lightColor{1.0f};
     float lightIntensity{1.0f};
+    bool interactableEnabled{true};
+    std::string interactablePrompt{"Interact"};
+    float interactableMaxDistance{3.0f};
     glm::vec3 physicsHalfExtents{0.5f};
     float physicsMass{1.0f};
     float physicsRestitution{0.0f};
