@@ -4657,3 +4657,35 @@ def test_mock_starter_camera_supports_first_and_third_person_modes():
     assert "FIRST_PERSON_HEIGHT=1.65" in camera_script
     assert "MIN_FIRST_PITCH=-1.25" in camera_script
     assert "MIN_THIRD_PITCH=0.12" in camera_script
+
+
+def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_apis(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"actions": []}'}}]}
+
+    def fake_post(url, **kwargs):
+        captured["payload"] = kwargs["json"]
+        return FakeResponse()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(providers.httpx, "post", fake_post)
+
+    assert providers.generate_actions(
+        "Create a survival game with usable chests and collectible resources",
+        [], "openai"
+    ) == []
+
+    system_prompt = captured["payload"]["messages"][0]["content"]
+    for api in (
+        "find_nearest_interactable", "add_item", "remove_item",
+        "get_item_count", "get_health", "damage_entity", "heal",
+    ):
+        assert api in system_prompt
+    assert "only entities already carrying an enabled InteractableComponent" in system_prompt
+    assert "These APIs do not create editor components" in system_prompt
