@@ -76,6 +76,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (frames < 120)
+        return fail("Playable project validation requires at least 120 frames for settling and movement checks.");
+
     aige::Project project;
     std::string error;
     if (!aige::Project::open(argv[1], project, &error))
@@ -142,18 +145,34 @@ int main(int argc, char** argv) {
     };
 
     aige::EntityId playerId = aige::InvalidEntity;
+    std::size_t primaryCameraCount = 0;
+    std::size_t directionalLightCount = 0;
+    std::size_t cameraScriptCount = 0;
     for (const aige::EntityId id : scene.entities()) {
         const auto* name = scene.name(id);
         const auto* script = scene.script(id);
-        if (!name || !script || !script->enabled) continue;
-        std::string normalized = name->value;
-        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
-            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        if (normalized == "player") {
-            playerId = id;
-            break;
+        if (name && script && script->enabled) {
+            std::string normalized = name->value;
+            std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            if (normalized == "player") playerId = id;
         }
+        if (const auto* camera = scene.camera(id); camera && camera->primary) {
+            ++primaryCameraCount;
+            if (script && script->enabled) ++cameraScriptCount;
+        }
+        if (scene.directionalLight(id)) ++directionalLightCount;
     }
+
+    if (playerId == aige::InvalidEntity)
+        return fail("Playable project validation requires an entity named Player with an enabled Lua script.");
+    const auto* playerPhysics = scene.physics(playerId);
+    if (!playerPhysics || playerPhysics->body.isStatic)
+        return fail("Playable project validation requires Player to have a dynamic physics body.");
+    if (primaryCameraCount == 0)
+        return fail("Playable project validation requires a primary camera.");
+    if (directionalLightCount == 0)
+        return fail("Playable project validation requires at least one directional light.");
 
     bool movementTested = false;
     bool wasdTested = false;
@@ -163,13 +182,17 @@ int main(int argc, char** argv) {
     float movementA = 0.0f;
     float movementD = 0.0f;
     if (playerId != aige::InvalidEntity && frames >= 90) {
-        for (int frame = 0; frame < 30; ++frame) {
+        for (int frame = 0; frame < 60; ++frame) {
             if (!stepFrame()) {
                 const std::string runtimeError = scripts.lastError();
                 scripts.stop();
                 return fail("Lua runtime failed during settling at frame " +
                             std::to_string(framesExecuted) + ": " + runtimeError);
             }
+        }
+        if (!physics.isGrounded(scene, playerId)) {
+            scripts.stop();
+            return fail("Player did not become grounded during the bounded settling period.");
         }
 
         const auto measureDirection = [&](const std::string& key, float& distance,
@@ -265,6 +288,11 @@ int main(int argc, char** argv) {
               << "\",\"entity_count\":" << scene.entities().size()
               << ",\"script_count\":" << scriptsFound
               << ",\"physics_body_count\":" << physicsBodies
+              << ",\"primary_camera_count\":" << primaryCameraCount
+              << ",\"camera_script_count\":" << cameraScriptCount
+              << ",\"directional_light_count\":" << directionalLightCount
+              << ",\"player_physics_verified\":true"
+              << ",\"player_grounded_after_settle\":true"
               << ",\"frames_executed\":" << framesExecuted
               << ",\"player_movement_tested\":" << (movementTested ? "true" : "false")
               << ",\"wasd_tested\":" << (wasdTested ? "true" : "false")
