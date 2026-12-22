@@ -4736,6 +4736,12 @@ def test_post_execution_reference_report_requires_entities_and_scripts_to_exist(
     assert all(item["status"] == "missing_after_apply"
                for item in report["script_references"])
 
+    incomplete_report = main.build_post_execution_reference_report(
+        missing_entity, actions, scan_truncated=True
+    )
+    assert incomplete_report["status"] == "inconclusive"
+    assert incomplete_report["inspection_incomplete"] is True
+
 def test_interactable_plan_action_model_accepts_supported_configuration():
     action = main.PlannedAction.model_validate({
         "type": "set_interactable", "entity_id": "Chest",
