@@ -4641,6 +4641,17 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
                for item in report["entity_references"])
 
 
+def test_interactable_plan_action_model_accepts_supported_configuration():
+    action = main.PlannedAction.model_validate({
+        "type": "set_interactable", "entity_id": "Chest",
+        "interactable_enabled": True, "interaction_prompt": "Open chest",
+        "interaction_max_distance": 2.5,
+    })
+    assert action.interactable_enabled is True
+    assert action.interaction_prompt == "Open chest"
+    assert action.interaction_max_distance == 2.5
+
+
 def test_mock_starter_camera_supports_first_and_third_person_modes():
     actions = providers.generate_actions(
         "Create a playable third-person survival prototype", [], "mock"
