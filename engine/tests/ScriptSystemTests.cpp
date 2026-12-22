@@ -142,7 +142,7 @@ int main() {
         "starts = 0\nupdates = 0\n"
         "function OnStart() starts = starts + 1; entity.set_position(1, 2, 3); entity.set_rotation(0, 0.5, 0); entity.set_scale(2, 2, 2) end\n"
         "function OnUpdate(dt) updates = updates + 1; last_dt = dt; entity.translate(dt, 0, 0) end\n"
-        "function OnInteract(interactorId) entity.set_position(interactorId, 2, 3) end\n");
+        "function OnInteract(interactorId) entity.set_position(interactorId, 2, 3); assert(entity.add_item_to(interactorId, 'wood', 2)) end\n");
     check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
           "attach valid Lua script");
     check(scene.setInteractable(entity, aige::InteractableComponent{}),
@@ -186,6 +186,10 @@ int main() {
     check(moved && moved->value.position.x == static_cast<float>(interactor) &&
           moved->value.position.y == 2.0f && moved->value.position.z == 3.0f,
           "OnInteract receives the interactor EntityId in the target entity context");
+    check(scene.inventory(interactor) && scene.inventory(interactor)->stacks.size() == 1 &&
+          scene.inventory(interactor)->stacks[0].itemId == "wood" &&
+          scene.inventory(interactor)->stacks[0].quantity == 2,
+          "interactable Lua callback transfers collected items into the interacting player inventory");
     check(!system.interact(scene, entity, aige::InvalidEntity),
           "reject interaction attempts without a valid interactor");
     check(!system.interact(scene, secondEntity, interactor),
@@ -346,6 +350,46 @@ int main() {
           "gravity brings the player back to the floor without falling through it");
     gameplayScripts.stop();
     std::filesystem::remove_all(gameplayRoot, error);
+
+    const auto resourceRoot = root / "resource";
+    const auto resourceAssets = resourceRoot / "Assets";
+    std::filesystem::create_directories(resourceAssets, error);
+    const auto pickupSource = std::filesystem::path(AIGE_SOURCE_DIR) /
+        "engine" / "scripts" / "resource_pickup.lua";
+    std::filesystem::copy_file(pickupSource, resourceAssets / "resource_pickup.lua",
+        std::filesystem::copy_options::overwrite_existing, error);
+    check(!error, "copy the production resource pickup script into the test project");
+
+    aige::Scene resourceScene;
+    const auto resourcePlayer = resourceScene.createEntity("Player");
+    const auto woodNode = resourceScene.createEntity("Oak Tree");
+    check(resourceScene.setInteractable(woodNode,
+        aige::InteractableComponent{true, "Gather wood", 3.0f}) &&
+        resourceScene.setScript(woodNode,
+            aige::ScriptComponent{"resource_pickup.lua", true}),
+        "configure a one-time harvestable resource node");
+    aige::ScriptSystem resourceScripts;
+    check(resourceScripts.start(resourceScene, resourceAssets.string()),
+        "start the production resource pickup script");
+    aige::EntityId harvestedTarget = aige::InvalidEntity;
+    std::string harvestPrompt;
+    check(resourceScripts.interactNearest(resourceScene, resourcePlayer,
+        &harvestedTarget, &harvestPrompt),
+        "player can harvest the nearest resource node");
+    check(harvestedTarget == woodNode && harvestPrompt == "Gather wood",
+        "harvest dispatch identifies the resource and its prompt");
+    check(resourceScene.inventory(resourcePlayer) &&
+        resourceScene.inventory(resourcePlayer)->stacks.size() == 1 &&
+        resourceScene.inventory(resourcePlayer)->stacks[0].itemId == "wood" &&
+        resourceScene.inventory(resourcePlayer)->stacks[0].quantity == 1,
+        "harvesting transfers one wood into the player's inventory");
+    check(resourceScene.interactable(woodNode) &&
+        !resourceScene.interactable(woodNode)->enabled,
+        "successful harvest disables the resource interaction component");
+    check(!resourceScripts.interactNearest(resourceScene, resourcePlayer),
+        "a harvested resource cannot be collected a second time");
+    resourceScripts.stop();
+    std::filesystem::remove_all(resourceRoot, error);
 
     validateProjectLuaScripts();
     std::filesystem::remove_all(root, error);

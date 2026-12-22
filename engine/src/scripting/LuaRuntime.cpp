@@ -119,6 +119,9 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("damage_entity", &LuaRuntime::luaDamageEntity);
     addFunction("heal", &LuaRuntime::luaHeal);
     addFunction("set_position", &LuaRuntime::luaSetPosition);
+    addFunction("set_mesh_visible", &LuaRuntime::luaSetMeshVisible);
+    addFunction("set_interactable_enabled", &LuaRuntime::luaSetInteractableEnabled);
+    addFunction("set_rotation_by_name", &LuaRuntime::luaSetRotationByName);
     addFunction("get_rotation", &LuaRuntime::luaGetRotation);
     addFunction("set_rotation", &LuaRuntime::luaSetRotation);
     addFunction("get_scale", &LuaRuntime::luaGetScale);
@@ -488,6 +491,92 @@ int LuaRuntime::luaFindNearestInteractable(lua_State* state) {
     lua_pushnumber(state, closestDistance);
     lua_pushstring(state, target ? target->prompt.c_str() : "");
     return 4;
+}
+
+int LuaRuntime::luaSetMeshVisible(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    if (!runtime || !runtime->boundScene_) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+
+    EntityId target = runtime->boundEntity_;
+    int visibleArgument = 1;
+    if (lua_type(state, 1) == LUA_TSTRING) {
+        const char* requestedName = lua_tostring(state, 1);
+        target = InvalidEntity;
+        for (const EntityId id : runtime->boundScene_->entities()) {
+            const NameComponent* name = runtime->boundScene_->name(id);
+            if (!name || name->value != requestedName) continue;
+            if (target != InvalidEntity) {
+                lua_pushboolean(state, false);
+                return 1;
+            }
+            target = id;
+        }
+        visibleArgument = 2;
+    }
+    if (target == InvalidEntity || !runtime->boundScene_->exists(target)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    luaL_checktype(state, visibleArgument, LUA_TBOOLEAN);
+    const bool visible = lua_toboolean(state, visibleArgument) != 0;
+    lua_pushboolean(state, runtime->boundScene_->setMeshVisible(target, visible));
+    return 1;
+}
+
+int LuaRuntime::luaSetInteractableEnabled(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    if (!runtime || !runtime->boundScene_ ||
+        !runtime->boundScene_->exists(runtime->boundEntity_)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    luaL_checktype(state, 1, LUA_TBOOLEAN);
+    const InteractableComponent* current =
+        runtime->boundScene_->interactable(runtime->boundEntity_);
+    if (!current) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    InteractableComponent updated = *current;
+    updated.enabled = lua_toboolean(state, 1) != 0;
+    lua_pushboolean(state,
+        runtime->boundScene_->setInteractable(runtime->boundEntity_, updated));
+    return 1;
+}
+
+int LuaRuntime::luaSetRotationByName(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const char* requestedName = luaL_checkstring(state, 1);
+    const float x = static_cast<float>(luaL_checknumber(state, 2));
+    const float y = static_cast<float>(luaL_checknumber(state, 3));
+    const float z = static_cast<float>(luaL_checknumber(state, 4));
+    if (!runtime || !runtime->boundScene_ || !std::isfinite(x) ||
+        !std::isfinite(y) || !std::isfinite(z)) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    EntityId target = InvalidEntity;
+    for (const EntityId id : runtime->boundScene_->entities()) {
+        const NameComponent* name = runtime->boundScene_->name(id);
+        if (!name || name->value != requestedName) continue;
+        if (target != InvalidEntity) {
+            lua_pushboolean(state, false);
+            return 1;
+        }
+        target = id;
+    }
+    TransformComponent* transform = target != InvalidEntity
+        ? runtime->boundScene_->transform(target) : nullptr;
+    if (!transform) {
+        lua_pushboolean(state, false);
+        return 1;
+    }
+    transform->value.rotationEuler = {x, y, z};
+    lua_pushboolean(state, true);
+    return 1;
 }
 
 int LuaRuntime::luaSetPosition(lua_State* state) {

@@ -227,6 +227,14 @@ bool applyApprovedPlanActions(Scene& scene,
                     }
                 }
             }
+        } else if (action.type == "SET_INTERACTABLE") {
+            InteractableComponent interactable = scene.interactable(targets[action.target])
+                ? *scene.interactable(targets[action.target]) : InteractableComponent{};
+            interactable.enabled = action.interactableEnabled;
+            interactable.prompt = action.interactablePrompt;
+            interactable.maxDistance = action.interactableMaxDistance;
+            if (!scene.setInteractable(targets[action.target], interactable))
+                return fail("componente interativo nao aplicado.");
         } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
             DirectionalLightComponent light = scene.directionalLight(targets[action.target])
                 ? *scene.directionalLight(targets[action.target]) : DirectionalLightComponent{};

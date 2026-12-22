@@ -96,6 +96,18 @@ int main() {
           error.find("duplicado")!=std::string::npos,
           "reject a duplicate entity name");
 
+    Scene interactionScene;
+    interactionScene.createEntity("Chest");
+    auto interaction = action("SET_INTERACTABLE", "Chest");
+    interaction.interactableEnabled = true;
+    interaction.interactablePrompt = "Open chest";
+    interaction.interactableMaxDistance = 2.5f;
+    check(applyApprovedPlanActions(interactionScene, {interaction}, before, last, error) &&
+          interactionScene.interactable(1) && interactionScene.interactable(1)->enabled &&
+          interactionScene.interactable(1)->prompt == "Open chest" &&
+          interactionScene.interactable(1)->maxDistance == 2.5f,
+          "approved plan creates and configures an interactable component");
+
     Scene ambiguous;
     ambiguous.createEntity("Twin"); ambiguous.createEntity("Twin");
     std::vector<ApprovedPlanAction> ambiguousTarget{action("SET_TRANSFORM","Twin")};

@@ -1840,6 +1840,62 @@ void Editor::drawInspector(Scene& scene) {
     }
 
     ImGui::Separator();
+    ImGui::Text("Interacao");
+    bool hasInteractable = scene.interactable(selectedEntity_) != nullptr;
+    if (ImGui::Checkbox("Componente interativo", &hasInteractable)) {
+        pushUndo(scene);
+        if (hasInteractable) {
+            if (scene.setInteractable(selectedEntity_, InteractableComponent{})) {
+                sceneDirty_ = true;
+                statusMessage_ = "Componente interativo adicionado.";
+            }
+        } else if (scene.removeInteractable(selectedEntity_)) {
+            sceneDirty_ = true;
+            statusMessage_ = "Componente interativo removido.";
+        }
+    }
+    if (const InteractableComponent* storedInteractable = scene.interactable(selectedEntity_)) {
+        InteractableComponent edited = *storedInteractable;
+        const InteractableComponent previous = edited;
+        bool changed = ImGui::Checkbox("Interacao habilitada", &edited.enabled);
+        bool activated = ImGui::IsItemActivated();
+        char promptBuffer[128]{};
+        std::snprintf(promptBuffer, sizeof(promptBuffer), "%s", edited.prompt.c_str());
+        changed |= ImGui::InputText("Prompt", promptBuffer, sizeof(promptBuffer));
+        activated |= ImGui::IsItemActivated();
+        edited.prompt = promptBuffer;
+        changed |= ImGui::DragFloat("Distancia maxima", &edited.maxDistance,
+                                    0.05f, 0.01f, 1000.0f, "%.2f");
+        activated |= ImGui::IsItemActivated();
+        edited.maxDistance = glm::clamp(edited.maxDistance, 0.01f, 1000.0f);
+        if (changed) {
+            if (activated) pushUndo(scene);
+            if (scene.setInteractable(selectedEntity_, edited)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Configuracao de interacao atualizada.";
+            }
+        }
+        if (ImGui::Button("Remover componente interativo")) {
+            pushUndo(scene);
+            if (scene.removeInteractable(selectedEntity_)) {
+                sceneDirty_ = true;
+                statusMessage_ = "Componente interativo removido.";
+            }
+        }
+    }
+
+    if (const MeshComponent* currentMesh = scene.mesh(selectedEntity_)) {
+        bool meshVisible = currentMesh->visible;
+        if (ImGui::Checkbox("Malha visivel", &meshVisible)) {
+            pushUndo(scene);
+            if (scene.setMeshVisible(selectedEntity_, meshVisible)) {
+                sceneDirty_ = true;
+                statusMessage_ = meshVisible ? "Malha exibida." : "Malha ocultada; entidade e scripts continuam ativos.";
+            }
+        }
+    }
+
+    ImGui::Separator();
     ImGui::Text("Physics");
 
     bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;

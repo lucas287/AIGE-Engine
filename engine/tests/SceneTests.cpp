@@ -60,7 +60,11 @@ int main() {
     playerTransform->value.rotationEuler = {0.1f, 0.2f, 0.3f};
     playerTransform->value.scale = {1.5f, 2.0f, 0.75f};
     check(scene.setMesh(player, "Models/hero.obj"), "assign relative mesh asset path");
-    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "read assigned mesh component");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj" && scene.mesh(player)->visible, "mesh defaults to visible");
+    check(scene.setMeshVisible(player, false) && !scene.mesh(player)->visible,
+          "hide mesh without removing its component");
+    check(scene.setMeshVisible(player, true) && scene.mesh(player)->visible,
+          "show hidden mesh again");
     check(!scene.setMesh(player, "../outside.obj"), "reject mesh path traversal");
     check(!scene.setMesh(player, "C:/outside.obj"), "reject absolute mesh path");
     check(!scene.setMesh(999999, "Models/missing.obj"), "reject mesh assignment to missing entity");
@@ -97,7 +101,10 @@ int main() {
           near(duplicatedTransform->value.position.x, 3.0f) &&
           near(duplicatedTransform->value.scale.y, 2.0f), "duplicate preserves transform");
     check(scene.mesh(duplicatedPlayer) &&
-          scene.mesh(duplicatedPlayer)->assetId == "Models/hero.obj", "duplicate preserves mesh asset");
+          scene.mesh(duplicatedPlayer)->assetId == "Models/hero.obj" &&
+          scene.mesh(duplicatedPlayer)->visible, "duplicate preserves mesh asset and visibility");
+    check(scene.setMeshVisible(duplicatedPlayer, false) && !scene.mesh(duplicatedPlayer)->visible,
+          "duplicate mesh visibility is independent from source");
     check(scene.material(duplicatedPlayer) &&
           near(scene.material(duplicatedPlayer)->baseColor.g, 0.4f) &&
           near(scene.material(duplicatedPlayer)->metallic, 0.7f) &&
@@ -190,6 +197,10 @@ int main() {
     invalidInteractable = interactable;
     invalidInteractable.prompt = "   ";
     check(!scene.setInteractable(player, invalidInteractable), "reject blank interaction prompt");
+    const auto harvestedResource = scene.createEntity("Harvested Resource");
+    aige::InteractableComponent harvestedInteraction{false, "Gather wood", 3.0f};
+    check(scene.setInteractable(harvestedResource, harvestedInteraction),
+          "store a disabled harvested resource interaction state");
 
     aige::HealthComponent playerHealth;
     playerHealth.current = 65.0f;
@@ -225,6 +236,9 @@ int main() {
     check(scene.interactable(player) && scene.interactable(player)->prompt == "Open chest" &&
           near(scene.interactable(player)->maxDistance, 2.5f),
           "snapshot preserves interaction prompt and range");
+    check(scene.interactable(harvestedResource) &&
+          !scene.interactable(harvestedResource)->enabled,
+          "snapshot preserves a harvested resource's disabled interaction state");
     check(scene.inventory(player) && scene.inventory(player)->stacks.size() == 2 &&
           scene.inventory(player)->stacks[0].itemId == "wood" && scene.inventory(player)->stacks[0].quantity == 12,
           "snapshot preserves inventory item stacks");
@@ -232,12 +246,15 @@ int main() {
           near(scene.health(player)->maximum, 125.0f), "snapshot preserves health state");
     check(scene.entities().size() == snapshot.entities.size() && scene.exists(player) &&
           scene.exists(duplicatedPlayer), "snapshot restores entity set including duplicated entity");
+    check(scene.mesh(duplicatedPlayer) && !scene.mesh(duplicatedPlayer)->visible,
+          "snapshot restores hidden mesh state independently");
     auto duplicateIdSnapshot = snapshot;
     duplicateIdSnapshot.entities.push_back(duplicateIdSnapshot.entities.front());
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
     check(scene.exists(player) && scene.exists(duplicatedPlayer) &&
           scene.entities().size() == snapshot.entities.size(), "invalid snapshot leaves scene unchanged");
-    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj" &&
+          scene.mesh(player)->visible, "snapshot restores mesh component visibility");
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
           near(scene.material(player)->metallic, 0.7f) &&
           scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
@@ -259,6 +276,7 @@ int main() {
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
+    check(scene.setMeshVisible(player, false), "hide mesh before scene serialization");
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
@@ -274,7 +292,8 @@ int main() {
           near(loadedTransform->value.rotationEuler.y, 0.2f) &&
           near(loadedTransform->value.scale.x, 1.5f), "version 3 load preserves rotation and scale");
 
-    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj", "version 4 load preserves mesh asset path");
+    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj" &&
+          !loaded.mesh(player)->visible, "version 14 load preserves hidden mesh state");
     check(loaded.material(player) && near(loaded.material(player)->baseColor.r, 0.2f) &&
           near(loaded.material(player)->roughness, 0.25f) && near(loaded.material(player)->metallic, 0.7f),
           "version 4 load preserves material properties");
@@ -300,6 +319,9 @@ int main() {
           loaded.interactable(player)->prompt == "Open chest" &&
           near(loaded.interactable(player)->maxDistance, 2.5f),
           "scene file roundtrip preserves interaction settings");
+    check(loaded.interactable(harvestedResource) &&
+          !loaded.interactable(harvestedResource)->enabled,
+          "scene file roundtrip preserves the harvested resource disabled state");
     check(loaded.terrain(player) && loaded.terrain(player)->width == 3 &&
           loaded.terrain(player)->depth == 2 && near(loaded.terrain(player)->cellSize, 2.0f) &&
           near(loaded.terrain(player)->origin.x, -4.0f) &&

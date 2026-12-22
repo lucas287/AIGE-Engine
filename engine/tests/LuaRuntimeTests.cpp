@@ -154,6 +154,8 @@ int main() {
     const auto lookupCamera = lookupScene.createEntity("Camera");
     if (auto* transform = lookupScene.transform(lookupPlayer))
         transform->value.position = {3.0f, 4.0f, 5.0f};
+    check(lookupScene.setMesh(lookupPlayer, "Models/player.obj"),
+          "assign mesh for Lua visibility test");
     aige::LuaRuntime lookupRuntime;
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
@@ -164,6 +166,18 @@ int main() {
     aige::LuaRuntime healthRuntime;
     check(healthRuntime.initialize() && healthRuntime.bindEntity(lookupScene, lookupPlayer),
           "bind Lua health API to the player entity");
+    check(healthRuntime.executeString(
+        "assert(type(entity.set_rotation_by_name) == 'function'); "
+        "assert(entity.set_rotation_by_name('Player', 0.1, 0.5, 0.0)); "
+        "assert(not entity.set_rotation_by_name('Missing', 0.0, 0.0, 0.0))"),
+        "Lua can safely set a uniquely named entity rotation");
+    check(healthRuntime.executeString(
+        "assert(type(entity.set_mesh_visible) == 'function'); "
+        "assert(entity.set_mesh_visible(false)); "
+        "assert(entity.set_mesh_visible(true)); "
+        "assert(entity.set_mesh_visible('Player', false)); "
+        "assert(entity.set_mesh_visible('Player', true))"),
+        "Lua toggles bound and named entity mesh visibility");
     check(healthRuntime.executeString(
         "assert(type(entity.get_health) == 'function' and type(entity.get_max_health) == 'function' and type(entity.damage) == 'function' and type(entity.heal) == 'function'); "
         "assert(entity.get_health() == 40 and entity.get_max_health() == 100); "
@@ -253,6 +267,20 @@ int main() {
     chestInteraction.maxDistance = 2.0f;
     check(lookupScene.setInteractable(nearbyItem, chestInteraction),
           "mark nearby object as interactable");
+    aige::LuaRuntime resourceRuntime;
+    check(resourceRuntime.initialize() &&
+          resourceRuntime.bindEntity(lookupScene, nearbyItem),
+          "bind Lua runtime to a harvestable resource entity");
+    check(resourceRuntime.executeString(
+        "assert(type(entity.set_interactable_enabled) == 'function'); "
+        "assert(entity.set_interactable_enabled(false))"),
+        "Lua resource scripts can disable their own interaction component");
+    check(lookupScene.interactable(nearbyItem) &&
+          !lookupScene.interactable(nearbyItem)->enabled,
+        "Lua interaction toggle updates the native component");
+    check(resourceRuntime.executeString("assert(entity.set_interactable_enabled(true))") &&
+          lookupScene.interactable(nearbyItem)->enabled,
+        "Lua resource scripts can re-enable their own interaction component");
     if (auto* transform = lookupScene.transform(nearbyItem))
         transform->value.position = {6.0f, 4.0f, 5.0f};
     check(lookupRuntime.executeString(

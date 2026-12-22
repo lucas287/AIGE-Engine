@@ -115,14 +115,17 @@ int main() {
     check(!controller.empty() &&
           writeFile(assets / "character_controller.lua", controller),
           "copy the production Lua controller into the generated project");
-    const std::string cameraController =
-        "function OnStart() print('AIGE camera controller ready') end\n"
-        "function OnUpdate(dt)\n"
-        "  local x, y, z = entity.get_position()\n"
-        "  entity.set_position(x, y, z)\n"
-        "end\n";
-    check(writeFile(assets / "camera_controller.lua", cameraController),
-          "write a runtime camera controller into the generated project");
+    const fs::path cameraSource = fs::path(AIGE_SOURCE_DIR) /
+        "engine" / "scripts" / "third_person_camera.lua";
+    std::ifstream cameraInput(cameraSource, std::ios::binary);
+    const std::string cameraController{
+        std::istreambuf_iterator<char>(cameraInput),
+        std::istreambuf_iterator<char>()};
+    check(cameraInput.good() || cameraInput.eof(),
+          "read the production first-/third-person camera controller");
+    check(!cameraController.empty() &&
+          writeFile(assets / "camera_controller.lua", cameraController),
+          "copy the production camera controller into the generated project");
 
     std::string taskId;
     std::string error;
@@ -245,6 +248,39 @@ int main() {
           "generated player responds to W by moving forward on negative Z");
     scripts.setKeyDown("W", false);
     scripts.update(runtimeScene, 0.016f);
+
+    // Exercise the actual production camera script, not a no-op test double.
+    scripts.setKeyDown("V", true);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+    check(runtimeScene.mesh(player) && !runtimeScene.mesh(player)->visible,
+          "V switches to first person and hides only the player mesh");
+    const auto* firstPersonCamera = runtimeScene.transform(camera);
+    check(firstPersonCamera && playerTransform &&
+          std::abs(firstPersonCamera->value.position.y -
+                   (playerTransform->value.position.y + 1.65f)) < 0.002f,
+          "first-person camera follows the player's head height");
+    scripts.addMouseDelta(50.0f, 0.0f);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+    const auto* firstPersonPlayerTransform = runtimeScene.transform(player);
+    const auto* firstPersonCameraTransform = runtimeScene.transform(camera);
+    check(firstPersonPlayerTransform && firstPersonCameraTransform &&
+          std::abs(firstPersonCameraTransform->value.rotationEuler.y - 0.2f) < 0.002f &&
+          std::abs(firstPersonPlayerTransform->value.rotationEuler.y - 0.2f) < 0.002f,
+          "first-person mouse look rotates the camera and synchronizes player yaw");
+    scripts.setKeyDown("V", false);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+    scripts.setKeyDown("V", true);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+    check(runtimeScene.mesh(player) && runtimeScene.mesh(player)->visible,
+          "V switches back to third person and restores the player mesh");
+    scripts.setKeyDown("V", false);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+
+    // Cardinal movement checks use a neutral facing. The preceding first-person
+    // mouse-look assertion deliberately turns the player, so reset its yaw before
+    // asserting world-axis deltas; gameplay movement itself remains facing-relative.
+    playerTransform = runtimeScene.transform(player);
+    if (playerTransform) playerTransform->value.rotationEuler.y = 0.0f;
 
     const float afterForwardZ = playerTransform ? playerTransform->value.position.z : 0.0f;
     scripts.setKeyDown("S", true);

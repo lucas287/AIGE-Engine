@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
+#include <cctype>
 
 namespace aige {
 namespace {
@@ -168,6 +169,21 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
             action.farPlane <= action.nearPlane || action.farPlane > 100000)
             return bad("configuracao de camera invalida.");
         action.primaryCamera = fields[5] == "1";
+        return true;
+    }
+    if (fields[0] == "SET_INTERACTABLE" && fields.size() == 5 &&
+        isValidApprovedPlanLabel(fields[1])) {
+        action.type = fields[0]; action.target = fields[1];
+        if ((fields[2] != "0" && fields[2] != "1") ||
+            !parseApprovedPlanFloat(fields[3], action.interactableMaxDistance) ||
+            action.interactableMaxDistance <= 0.0f || action.interactableMaxDistance > 1000.0f ||
+            fields[4].empty() || fields[4].size() > 127 ||
+            std::all_of(fields[4].begin(), fields[4].end(),
+                [](unsigned char ch) { return std::isspace(ch) != 0; }) ||
+            fields[4].find_first_of("\r\n\t") != std::string::npos)
+            return bad("configuracao de interacao invalida.");
+        action.interactableEnabled = fields[2] == "1";
+        action.interactablePrompt = fields[4];
         return true;
     }
     if (fields[0] == "SET_DIRECTIONAL_LIGHT" && fields.size() == 6 &&

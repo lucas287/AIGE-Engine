@@ -610,11 +610,11 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 17
+    assert sum(action["type"] == "create_entity" for action in plan) == 18
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
-    assert sum(action["type"] == "create_lua_script" for action in plan) == 2
+    assert sum(action["type"] == "create_lua_script" for action in plan) == 3
     # The API normalizes composite blueprints into ordinary editor actions
     # before returning a plan; verify the resulting independently editable parts.
     assert not any(action["type"] == "create_composite" for action in plan)
@@ -1260,10 +1260,17 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert generated.json()["status"] == "planned"
     assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
     script = project / "Assets" / "Scripts" / "player_controller.lua"
+    resource_script = project / "Assets" / "Scripts" / "resource_pickup.lua"
     assert not script.exists()
+    assert not resource_script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     assert script.exists()
+    assert resource_script.is_file()
+    resource_source = resource_script.read_text(encoding="utf-8")
+    assert "function OnInteract(interactorId)" in resource_source
+    assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource_source
+    assert "entity.set_interactable_enabled(false)" in resource_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     lines = bridge.splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
@@ -1273,8 +1280,9 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "CREATE_ENTITY\tPlayer" in lines
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tWoodResource\tScripts/resource_pickup.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 17
+    assert len(mesh_lines) == 18
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
@@ -4471,6 +4479,13 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
         {"type": "create_scene", "name": "Survival_Prototype"},
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Chest"},
+        {"type": "set_interactable", "entity_id": "Chest",
+         "interactable_enabled": True, "interaction_prompt": "Open chest",
+         "interaction_max_distance": 2.5},
+        {"type": "create_lua_script", "entity_id": "Chest",
+         "script_path": "Scripts/chest.lua",
+         "script_content": "function OnInteract(interactorId)\n  entity.add_item_to(interactorId, 'wood', 1)\nend"},
     ])
 
     created = client.post("/api/tasks", json={
@@ -4499,19 +4514,29 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     lines = handoff.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
-    assert lines[2] == "2"
-    assert lines[3:] == ["CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer"]
+    assert lines[2] == "5"
+    assert lines[3:] == [
+        "CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer",
+        "CREATE_ENTITY\tChest", "SET_INTERACTABLE\tChest\t1\t2.5\tOpen chest",
+        "ATTACH_LUA_SCRIPT\tChest\tScripts/chest.lua",
+    ]
+    generated_script = project / "Assets" / "Scripts" / "chest.lua"
+    assert generated_script.read_text(encoding="utf-8") == (
+        "function OnInteract(interactorId)\n"
+        "  entity.add_item_to(interactorId, 'wood', 1)\n"
+        "end"
+    )
 
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n2\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n5\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
-    assert completed.json()["applied_action_count"] == 2
+    assert completed.json()["applied_action_count"] == 5
 
 
 def test_execution_plan_groups_actions_into_ordered_dependent_phases():
@@ -4672,3 +4697,116 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     }
     assert all(item["status"] == "created_in_plan"
                for item in report["entity_references"])
+
+
+def test_interactable_plan_action_model_accepts_supported_configuration():
+    action = main.PlannedAction.model_validate({
+        "type": "set_interactable", "entity_id": "Chest",
+        "interactable_enabled": True, "interaction_prompt": "Open chest",
+        "interaction_max_distance": 2.5,
+    })
+    assert action.interactable_enabled is True
+    assert action.interaction_prompt == "Open chest"
+    assert action.interaction_max_distance == 2.5
+
+
+def test_mock_starter_camera_supports_first_and_third_person_modes():
+    actions = providers.generate_actions(
+        "Create a playable third-person survival prototype", [], "mock"
+    )
+    camera_script = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Main Camera"
+    )["script_content"]
+
+    assert "input.was_key_pressed('v')" in camera_script
+    assert "entity.set_mesh_visible(PLAYER_NAME,not firstPerson)" in camera_script
+    assert "entity.set_rotation_by_name(PLAYER_NAME,0.0,yaw,0.0)" in camera_script
+    assert "FIRST_PERSON_HEIGHT=1.65" in camera_script
+    assert "MIN_FIRST_PITCH=-1.25" in camera_script
+    assert "MIN_THIRD_PITCH=0.12" in camera_script
+
+
+def test_mock_survival_starter_includes_one_time_harvestable_resource():
+    actions = providers.generate_actions(
+        "Create a playable survival prototype with collectible resources", [], "mock"
+    )
+    resource = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "WoodResource"
+    )
+    player_script = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Player"
+    )["script_content"]
+    assert "function crafting.craft(recipe)" in player_script
+    assert "WOODEN_AXE_RECIPE" in player_script
+    assert "input.was_key_pressed('c')" in player_script
+    assert "entity.get_item_count" in player_script
+    assert "entity.remove_item" in player_script
+    assert "entity.add_item" in player_script
+    resource_actions = [
+        action for action in actions
+        if action.get("entity_id") == "WoodResource"
+    ]
+    assert [action["type"] for action in resource_actions] == [
+        "create_primitive", "set_transform", "set_material",
+        "set_interactable", "create_lua_script",
+    ]
+    assert resource["script_path"] == "Scripts/resource_pickup.lua"
+    assert "function OnInteract(interactorId)" in resource["script_content"]
+    assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource["script_content"]
+    assert "entity.set_interactable_enabled(false)" in resource["script_content"]
+    assert "local collected=false" in resource["script_content"]
+    assert "local AMOUNT=3" in resource["script_content"]
+
+
+def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_apis(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"actions": []}'}}]}
+
+    def fake_post(url, **kwargs):
+        captured["payload"] = kwargs["json"]
+        return FakeResponse()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(providers.httpx, "post", fake_post)
+
+    assert providers.generate_actions(
+        "Create a survival game with usable chests and collectible resources",
+        [], "openai"
+    ) == []
+
+    system_prompt = captured["payload"]["messages"][0]["content"]
+    for api in (
+        "find_nearest_interactable", "add_item", "remove_item",
+        "get_item_count", "get_health", "damage_entity", "heal",
+    ):
+        assert api in system_prompt
+    assert "only entities already carrying an enabled InteractableComponent" in system_prompt
+    assert "set_interactable action" in system_prompt
+    assert "create or configure InteractableComponent" in system_prompt
+    assert "OnInteract(interactorId)" in system_prompt
+    assert "do not implement a competing E-key handler" in system_prompt
+    assert "creates its InventoryComponent when needed" in system_prompt
+    assert "entity.add_item_to(interactorId, itemId, quantity)" in system_prompt
+    assert "entity.add_item would put the item on the chest/resource itself" in system_prompt
+    assert "entity.set_interactable_enabled(false)" in system_prompt
+    assert "cannot be harvested again" in system_prompt
+    assert "they do not create health components" in system_prompt
+    assert "Each attached entity script runs in its own LuaRuntime" in system_prompt
+    assert "globals and helper modules are not shared" in system_prompt
+    assert "put recipe data and the crafting helper in the same Player-bound script" in system_prompt
+    assert "Do not assume engine/scripts/crafting.lua or engine/scripts/consumables.lua is automatically loaded" in system_prompt
+    assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
+    assert "When a survival request asks for harvestable resources" in system_prompt
+    assert "local collected guard" in system_prompt

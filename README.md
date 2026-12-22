@@ -20,6 +20,9 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - AI Lua script creation and approved updates to existing scripts, with source diffs and snapshot checks. Updates are staged separately; the editor validates Lua syntax and confirms the original has not changed since approval before replacing it, while retaining the previous version as a backup.
 - AI composite blueprints: one reviewed plan action can describe up to 20 named parts with local offsets, rotation, scale, and material; the orchestrator expands it into independent editable entities and generated meshes.
 - Directional light and camera components.
+- Configurable `InteractableComponent` support in the editor and approved AI Creator plans, including enabled state, a non-empty prompt (up to 127 characters), and a maximum interaction distance greater than zero and up to 1000 world units; settings persist through scene save/load and are discoverable by Lua gameplay scripts.
+- Lua inventory and health APIs with bounded item stacks, cross-entity pickup transfer, consumable use, and data-driven crafting helpers (`engine/scripts/consumables.lua` and `engine/scripts/crafting.lua`).
+- One-time resource harvesting example (`engine/scripts/resource_pickup.lua`): a successful pickup transfers the item to the player and disables that resource's `InteractableComponent`; the disabled state is stored in the scene and survives save/load.
 - Basic rigid-body physics, character movement, jumping, and static ramp support.
 - Sandboxed Lua gameplay scripts with input actions.
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
@@ -38,15 +41,15 @@ The orchestrator expands the blueprint into the existing editor action format. P
 
 Before a generated composite plan is approved, the orchestrator reports substantial overlaps between its generated static colliders. The check compares conservative axis-aligned bounds from collider sizes and world positions; it ignores rotation and is advisory, not a reason to reject a plan. Intentional intersections (such as joined building pieces) may be reported and should be reviewed; merely touching faces are not flagged. Warnings are included as `spatial_warnings` on the proposed task and do not alter the generated scene.
 
-## Third-person camera example
-The reusable script at `engine/scripts/third_person_camera.lua` provides a mouse-orbit camera that smoothly follows an entity named `Player`.
+## First- and third-person camera example
+The reusable script at `engine/scripts/third_person_camera.lua` provides a mouse-look camera for an entity named exactly `Player`, with a third-person orbit and first-person mode.
 
-1. Create or import a player entity and name it exactly `Player`.
+1. Create or import a player entity and name it exactly `Player`; add a mesh and a dynamic, gravity-enabled physics body.
 2. Create a camera entity, add a Camera component, and mark it as the primary camera.
 3. Attach `engine/scripts/third_person_camera.lua` to that camera.
-4. Start Play mode with F6. Move the mouse to orbit; press Esc to stop and return to the editor.
+4. Start Play mode with F6. Move the mouse to look around and press **V** to switch between third and first person. In first person, the Player mesh is hidden without disabling the entity, its physics, or its scripts. Press **V** again to restore third person; press Esc to stop and return to the editor.
 
-The player movement example is `engine/scripts/character_controller.lua`. It uses the default WASD, Shift, and Space input actions and the physics character movement API. Add a dynamic, gravity-enabled physics body to the player and static physics bodies to the floor and obstacles.
+The player movement example is `engine/scripts/character_controller.lua`. It uses the default WASD, Shift, and Space input actions and the physics character movement API. Add static physics bodies to the floor and obstacles.
 
 ## Build prerequisites (Windows)
 - Visual Studio Build Tools with the Desktop development with C++ workload
