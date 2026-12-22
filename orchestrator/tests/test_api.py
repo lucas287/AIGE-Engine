@@ -4810,3 +4810,36 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+
+
+def test_validate_applied_task_does_not_run_project_when_engine_gameplay_tests_fail(tmp_path, monkeypatch):
+    task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    runner_calls = []
+
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": "gameplay", "exit_code": 8,
+        "stdout": "gameplay CTest failed", "stderr": "physics assertion failed",
+        "test_summary": {"failed": 1},
+    })
+
+    def unexpected_project_validation(root):
+        runner_calls.append(root)
+        raise AssertionError("Generated project must not execute after engine gameplay tests fail.")
+
+    monkeypatch.setattr(main, "run_generated_project_validation", unexpected_project_validation)
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, exit_code, stdout, stderr: {
+        "summary": "The engine gameplay test suite failed.",
+        "likely_causes": ["A gameplay regression was detected."],
+        "next_steps": ["Fix the engine test failure before validating generated projects."],
+        "needs_human_review": True,
+    })
+
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 200, response.text
+    validation = response.json()["validation"]
+    assert validation["status"] == "failed"
+    assert validation["scope"] == "engine_gameplay_smoke"
+    assert validation["project_under_test"] is False
+    assert runner_calls == []
+    assert validation["diagnosis"]["summary"] == "The engine gameplay test suite failed."
+    assert main.read_task(task_id)["validation"]["status"] == "failed"
