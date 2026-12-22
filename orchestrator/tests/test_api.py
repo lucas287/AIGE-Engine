@@ -73,8 +73,18 @@ def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_r
     assert all(by_domain[name]["action_indices"] == [] for name in unsupported)
     assert report["unsupported_domain_count"] == len(unsupported)
     assert report["status"] == "review_required"
-    assert all("no dedicated supported editor action" in by_domain[name]["note"]
+    assert all(by_domain[name]["editor_action_support"] == "unavailable"
                for name in unsupported)
+    assert all("No dedicated AI Creator editor action" in by_domain[name]["note"]
+               for name in unsupported)
+    assert by_domain["combat"]["engine_support"] == "lua_example"
+    assert by_domain["inventory"]["engine_support"] == "lua_api"
+    assert by_domain["gathering"]["engine_support"] == "lua_example_and_interactable_component"
+    assert by_domain["crafting"]["engine_support"] == "lua_helper"
+    assert by_domain["enemy_ai"]["engine_support"] == "lua_example"
+    assert by_domain["persistence"]["engine_support"] == "scene_project_persistence"
+    assert by_domain["multiplayer"]["engine_support"] == "not_verified"
+    assert "save-game progression" in by_domain["persistence"]["support_note"]
 
 
 def test_task_decomposition_report_does_not_invent_scope_for_generic_request():

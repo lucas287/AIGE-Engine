@@ -2493,6 +2493,16 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
         "animation": set(),
         "navigation": set(),
     }
+    # Runtime capability is tracked separately from AI Creator actions.
+    # Lua APIs/examples do not imply a dedicated approved editor action.
+    runtime_capabilities = {
+        "combat": {"level": "lua_example", "evidence": ["engine/scripts/melee_combat.lua"], "note": "A melee-combat Lua example exists; no dedicated AI Creator combat action is registered."},
+        "inventory": {"level": "lua_api", "evidence": ["engine/src/scripting/LuaRuntime.cpp", "engine/scripts/consumables.lua"], "note": "Inventory operations are exposed to Lua; the planner still has no dedicated inventory action."},
+        "gathering": {"level": "lua_example_and_interactable_component", "evidence": ["engine/scripts/resource_pickup.lua", "engine/include/aige/scene/Components.hpp"], "note": "Interactable resources and a Lua pickup example exist; no dedicated gathering action is registered."},
+        "crafting": {"level": "lua_helper", "evidence": ["engine/scripts/crafting.lua"], "note": "Data-driven crafting helpers exist for Lua scripts; no dedicated AI Creator crafting action is registered."},
+        "enemy_ai": {"level": "lua_example", "evidence": ["engine/scripts/enemy_chase.lua"], "note": "An enemy-chase Lua example exists; this is not a general NPC or boss AI authoring action."},
+        "persistence": {"level": "scene_project_persistence", "evidence": ["engine/src/scene/Scene.cpp"], "note": "Scene save/load persistence exists; save-game progression persistence is not established by this evidence."},
+    }
     text = str(instruction or "").casefold()
     requested = [
         domain for domain, terms in domain_rules.items()
@@ -2526,15 +2536,20 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             "unsupported" if not supported_actions else
             "existing_evidence" if evidence_paths else "missing"
         )
+        capability = runtime_capabilities.get(domain, {})
         domains.append({
             "domain": domain,
             "status": status,
+            "editor_action_support": "available" if supported_actions else "unavailable",
+            "engine_support": capability.get("level", "not_verified"),
+            "engine_evidence_paths": capability.get("evidence", []),
+            "support_note": capability.get("note", "No bounded runtime implementation evidence is registered for this domain."),
             "evidence_paths": evidence_paths,
             "action_indices": action_indices,
             "note": (
                 "Requested capability has proposed actions."
                 if status == "planned" else
-                "no dedicated supported editor action exists for this gameplay system yet; documentation or script mentions do not prove runtime support."
+                "No dedicated AI Creator editor action is available for this domain. Engine/Lua capability evidence is reported separately and must not be mistaken for planner action support."
                 if status == "unsupported" else
                 "Related project evidence exists, but this plan adds no action for this domain."
                 if status == "existing_evidence" else
