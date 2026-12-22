@@ -36,6 +36,8 @@ The orchestrator persists queued tasks, exposes a bounded project file inventory
 
 The separate `POST /api/tests/diagnose` endpoint can send bounded captured test output to the configured model for a structured explanation and safe next steps. The orchestrator can therefore build AIGE through its fixed, configured pipeline; it still does not install dependencies or execute model-provided shell commands. Passing CTest is not proof of correct gameplay or rendering, which still require integration and manual validation.
 
+Applied AI tasks have a separate runtime-validation path: `POST /api/tasks/{task_id}/validate` first runs the allowlisted gameplay CTest targets, then invokes `aige_project_validation_runner` against the applied project's root. The native runner opens the project and its default scene, verifies referenced mesh files remain inside the project Assets directory, initializes physics bodies and enabled Lua scripts, and executes a bounded number of headless frames. For projects with an enabled entity named exactly `Player`, runs of at least 90 frames also simulate W/A/S/D input and verify movement in the player's facing directions. This is real project-local scene/Lua/physics execution, not a simulated editor receipt; it does not launch the graphical editor, create a GPU context, or prove rendered output. `aige_playable_project_integration_tests` separately exercises approved-plan execution, scene save/reload, production OBJ loading, physics, Lua movement, jumping, landing and wall collision in a native integration test.
+
 
 ## AIGE source repair endpoints
 
