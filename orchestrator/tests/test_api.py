@@ -4810,3 +4810,98 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+
+
+def test_validate_applied_task_does_not_run_project_when_engine_gameplay_tests_fail(tmp_path, monkeypatch):
+    task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
+    runner_calls = []
+
+    monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
+        "status": "failed", "suite": "gameplay", "exit_code": 8,
+        "stdout": "gameplay CTest failed", "stderr": "physics assertion failed",
+        "test_summary": {"failed": 1},
+    })
+
+    def unexpected_project_validation(root):
+        runner_calls.append(root)
+        raise AssertionError("Generated project must not execute after engine gameplay tests fail.")
+
+    monkeypatch.setattr(main, "run_generated_project_validation", unexpected_project_validation)
+    monkeypatch.setattr(main, "diagnose_test_result", lambda suite, exit_code, stdout, stderr: {
+        "summary": "The engine gameplay test suite failed.",
+        "likely_causes": ["A gameplay regression was detected."],
+        "next_steps": ["Fix the engine test failure before validating generated projects."],
+        "needs_human_review": True,
+    })
+
+    response = client.post(f"/api/tasks/{task_id}/validate")
+    assert response.status_code == 200, response.text
+    validation = response.json()["validation"]
+    assert validation["status"] == "failed"
+    assert validation["scope"] == "engine_gameplay_smoke"
+    assert validation["project_under_test"] is False
+    assert runner_calls == []
+    assert validation["diagnosis"]["summary"] == "The engine gameplay test suite failed."
+    assert main.read_task(task_id)["validation"]["status"] == "failed"
+
+
+def test_project_validation_runner_timeout_is_reported_as_failure(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+
+    def timeout_run(command, **kwargs):
+        assert kwargs["shell"] is False
+        assert kwargs["timeout"] == 120
+        raise main.subprocess.TimeoutExpired(command, kwargs["timeout"], output="partial output", stderr="still running")
+
+    monkeypatch.setattr(main.subprocess, "run", timeout_run)
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "timeout"
+    assert result["exit_code"] == 124
+    assert result["project_under_test"] is True
+    assert result["stdout"] == "partial output"
+    assert result["stderr"] == "still running"
+
+
+def test_project_validation_runner_missing_executable_is_unavailable(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    result = main.run_generated_project_validation(tmp_path / "project")
+    assert result["status"] == "unavailable"
+    assert result["exit_code"] == 127
+    assert result["project_under_test"] is False
+    assert "was not produced" in result["stderr"]
+
+
+def test_project_validation_runner_rejects_invalid_report_and_nonzero_exit(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+
+    monkeypatch.setattr(main.subprocess, "run", lambda command, **kwargs: SimpleNamespace(
+        returncode=0, stdout="not-json", stderr=""
+    ))
+    invalid = main.run_generated_project_validation(project)
+    assert invalid["status"] == "failed"
+    assert invalid["project_under_test"] is True
+    assert invalid["report"]["status"] == "failed"
+
+    monkeypatch.setattr(main.subprocess, "run", lambda command, **kwargs: SimpleNamespace(
+        returncode=1, stdout='{"status":"passed"}', stderr="runner error"
+    ))
+    nonzero = main.run_generated_project_validation(project)
+    assert nonzero["status"] == "failed"
+    assert nonzero["exit_code"] == 1
+    assert nonzero["report"]["status"] == "passed"
