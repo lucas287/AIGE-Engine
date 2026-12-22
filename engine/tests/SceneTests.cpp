@@ -267,6 +267,7 @@ int main() {
     check(!scene.exists(snapshot.nextId), "snapshot removes entities created after capture");
 
     const fs::path sceneFile = testDir / "roundtrip.aige";
+    check(scene.setMeshVisible(player, false), "hide mesh before scene serialization");
     check(scene.saveToFile(sceneFile.string()), "save scene to file");
 
     Scene loaded;
@@ -283,7 +284,7 @@ int main() {
           near(loadedTransform->value.scale.x, 1.5f), "version 3 load preserves rotation and scale");
 
     check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj" &&
-          loaded.mesh(player)->visible, "version 14 load preserves mesh asset and visibility");
+          !loaded.mesh(player)->visible, "version 14 load preserves hidden mesh state");
     check(loaded.material(player) && near(loaded.material(player)->baseColor.r, 0.2f) &&
           near(loaded.material(player)->roughness, 0.25f) && near(loaded.material(player)->metallic, 0.7f),
           "version 4 load preserves material properties");
