@@ -259,6 +259,14 @@ int main() {
           std::abs(firstPersonCamera->value.position.y -
                    (playerTransform->value.position.y + 1.65f)) < 0.002f,
           "first-person camera follows the player's head height");
+    scripts.addMouseDelta(50.0f, 0.0f);
+    scripts.update(runtimeScene, 1.0f / 60.0f);
+    const auto* firstPersonPlayerTransform = runtimeScene.transform(player);
+    const auto* firstPersonCameraTransform = runtimeScene.transform(camera);
+    check(firstPersonPlayerTransform && firstPersonCameraTransform &&
+          std::abs(firstPersonCameraTransform->value.rotation.y - 0.2f) < 0.002f &&
+          std::abs(firstPersonPlayerTransform->value.rotation.y - 0.2f) < 0.002f,
+          "first-person mouse look rotates the camera and synchronizes player yaw");
     scripts.setKeyDown("V", false);
     scripts.update(runtimeScene, 1.0f / 60.0f);
     scripts.setKeyDown("V", true);
