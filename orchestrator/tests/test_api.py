@@ -4442,6 +4442,9 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
         {"type": "set_interactable", "entity_id": "Chest",
          "interactable_enabled": True, "interaction_prompt": "Open chest",
          "interaction_max_distance": 2.5},
+        {"type": "create_lua_script", "entity_id": "Chest",
+         "script_path": "Scripts/chest.lua",
+         "script_content": "function OnInteract(interactorId)\\n  entity.add_item_to(interactorId, 'wood', 1)\\nend"},
     ])
 
     created = client.post("/api/tasks", json={
@@ -4470,16 +4473,23 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     lines = handoff.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
-    assert lines[2] == "4"
+    assert lines[2] == "5"
     assert lines[3:] == [
         "CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer",
         "CREATE_ENTITY\tChest", "SET_INTERACTABLE\tChest\t1\t2.5\tOpen chest",
+        "ATTACH_LUA_SCRIPT\tChest\tScripts/chest.lua",
     ]
+    generated_script = project / "Assets" / "Scripts" / "chest.lua"
+    assert generated_script.read_text(encoding="utf-8") == (
+        "function OnInteract(interactorId)\\n"
+        "  entity.add_item_to(interactorId, 'wood', 1)\\n"
+        "end"
+    )
 
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n4\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n5\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
