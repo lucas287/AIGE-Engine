@@ -435,4 +435,12 @@ if(BUILD_TESTING)
     add_test(NAME aige_approved_plan_executor_tests COMMAND aige_approved_plan_executor_tests)
     add_test(NAME aige_approved_plan_pipeline_tests COMMAND aige_approved_plan_pipeline_tests)
     add_test(NAME aige_approved_plan_document_tests COMMAND aige_approved_plan_document_tests)
+
+    add_executable(aige_project_validation_runner_contract_tests
+        tests/ProjectValidationRunnerContractTests.cpp
+    )
+    add_test(NAME aige_project_validation_runner_contract_tests
+        COMMAND aige_project_validation_runner_contract_tests
+            $<TARGET_FILE:aige_project_validation_runner>
+    )
 endif()
