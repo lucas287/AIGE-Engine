@@ -626,11 +626,11 @@ def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path,
     (project / "Scenes").mkdir(parents=True)
     (project / "Scripts").mkdir()
     (project / "Scenes" / "Main.aige").write_text(
-        'AIGE_SCENE 1\\n1\\n"Player" 0 0 0 0 0 0 1 1 1\\n',
+        'AIGE_SCENE 1\n1\n"Player" 0 0 0 0 0 0 1 1 1\n',
         encoding="utf-8",
     )
     (project / "Scripts" / "player.lua").write_text(
-        "function OnUpdate(dt) end\\n", encoding="utf-8"
+        "function OnUpdate(dt) end\n", encoding="utf-8"
     )
     monkeypatch.setattr(main, "WORKSPACE", workspace)
     monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
