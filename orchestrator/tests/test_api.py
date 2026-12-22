@@ -1227,10 +1227,17 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert generated.json()["status"] == "planned"
     assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
     script = project / "Assets" / "Scripts" / "player_controller.lua"
+    resource_script = project / "Assets" / "Scripts" / "resource_pickup.lua"
     assert not script.exists()
+    assert not resource_script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     assert script.exists()
+    assert resource_script.is_file()
+    resource_source = resource_script.read_text(encoding="utf-8")
+    assert "function OnInteract(interactorId)" in resource_source
+    assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource_source
+    assert "entity.set_interactable_enabled(false)" in resource_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     lines = bridge.splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
@@ -1240,6 +1247,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "CREATE_ENTITY\tPlayer" in lines
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tWoodResource\tScripts/resource_pickup.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
     assert len(mesh_lines) == 18
     for line in mesh_lines:
