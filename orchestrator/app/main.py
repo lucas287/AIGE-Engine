@@ -2346,7 +2346,7 @@ def propose_plan(task_id: str, request: PlanRequest):
             distance = action.interaction_max_distance
             if (not action.entity_id or action.interactable_enabled is None or
                     not isinstance(prompt, str) or not prompt.strip() or
-                    any(ch in prompt for ch in "\\r\\n\\t") or distance is None):
+                    any(ch in prompt for ch in "\r\n\t") or distance is None):
                 raise HTTPException(status_code=422, detail="set_interactable requires entity_id, interactable_enabled, interaction_prompt, and interaction_max_distance")
             if not 0.0 < distance <= 1000.0:
                 raise HTTPException(status_code=422, detail="Interaction distance must be greater than 0 and at most 1000")
