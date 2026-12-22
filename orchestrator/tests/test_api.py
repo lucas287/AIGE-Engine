@@ -4687,6 +4687,30 @@ def test_mock_starter_camera_supports_first_and_third_person_modes():
     assert "MIN_THIRD_PITCH=0.12" in camera_script
 
 
+def test_mock_survival_starter_includes_one_time_harvestable_resource():
+    actions = providers.generate_actions(
+        "Create a playable survival prototype with collectible resources", [], "mock"
+    )
+    resource = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "WoodResource"
+    )
+    resource_actions = [
+        action for action in actions
+        if action.get("entity_id") == "WoodResource"
+    ]
+    assert [action["type"] for action in resource_actions] == [
+        "create_primitive", "set_transform", "set_material",
+        "set_interactable", "create_lua_script",
+    ]
+    assert resource["script_path"] == "Scripts/resource_pickup.lua"
+    assert "function OnInteract(interactorId)" in resource["script_content"]
+    assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource["script_content"]
+    assert "entity.set_interactable_enabled(false)" in resource["script_content"]
+    assert "local collected=false" in resource["script_content"]
+
+
 def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_apis(monkeypatch):
     captured = {}
 
@@ -4726,3 +4750,10 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "entity.set_interactable_enabled(false)" in system_prompt
     assert "cannot be harvested again" in system_prompt
     assert "they do not create health components" in system_prompt
+    assert "Each attached entity script runs in its own LuaRuntime" in system_prompt
+    assert "globals and helper modules are not shared" in system_prompt
+    assert "put recipe data and the crafting helper in the same Player-bound script" in system_prompt
+    assert "Do not assume engine/scripts/crafting.lua or engine/scripts/consumables.lua is automatically loaded" in system_prompt
+    assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
+    assert "When a survival request asks for harvestable resources" in system_prompt
+    assert "local collected guard" in system_prompt
