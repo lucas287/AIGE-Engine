@@ -60,7 +60,11 @@ int main() {
     playerTransform->value.rotationEuler = {0.1f, 0.2f, 0.3f};
     playerTransform->value.scale = {1.5f, 2.0f, 0.75f};
     check(scene.setMesh(player, "Models/hero.obj"), "assign relative mesh asset path");
-    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "read assigned mesh component");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj" && scene.mesh(player)->visible, "mesh defaults to visible");
+    check(scene.setMeshVisible(player, false) && !scene.mesh(player)->visible,
+          "hide mesh without removing its component");
+    check(scene.setMeshVisible(player, true) && scene.mesh(player)->visible,
+          "show hidden mesh again");
     check(!scene.setMesh(player, "../outside.obj"), "reject mesh path traversal");
     check(!scene.setMesh(player, "C:/outside.obj"), "reject absolute mesh path");
     check(!scene.setMesh(999999, "Models/missing.obj"), "reject mesh assignment to missing entity");
@@ -97,7 +101,10 @@ int main() {
           near(duplicatedTransform->value.position.x, 3.0f) &&
           near(duplicatedTransform->value.scale.y, 2.0f), "duplicate preserves transform");
     check(scene.mesh(duplicatedPlayer) &&
-          scene.mesh(duplicatedPlayer)->assetId == "Models/hero.obj", "duplicate preserves mesh asset");
+          scene.mesh(duplicatedPlayer)->assetId == "Models/hero.obj" &&
+          scene.mesh(duplicatedPlayer)->visible, "duplicate preserves mesh asset and visibility");
+    check(scene.setMeshVisible(duplicatedPlayer, false) && !scene.mesh(duplicatedPlayer)->visible,
+          "duplicate mesh visibility is independent from source");
     check(scene.material(duplicatedPlayer) &&
           near(scene.material(duplicatedPlayer)->baseColor.g, 0.4f) &&
           near(scene.material(duplicatedPlayer)->metallic, 0.7f) &&
@@ -237,7 +244,8 @@ int main() {
     check(!scene.restoreSnapshot(duplicateIdSnapshot), "reject snapshots with duplicate entity IDs");
     check(scene.exists(player) && scene.exists(duplicatedPlayer) &&
           scene.entities().size() == snapshot.entities.size(), "invalid snapshot leaves scene unchanged");
-    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj", "snapshot restores mesh component");
+    check(scene.mesh(player) && scene.mesh(player)->assetId == "Models/hero.obj" &&
+          scene.mesh(player)->visible, "snapshot restores mesh component visibility");
     check(scene.material(player) && near(scene.material(player)->baseColor.b, 0.8f) &&
           near(scene.material(player)->metallic, 0.7f) &&
           scene.material(player)->texturePath == "Textures/hero_diffuse.png", "snapshot restores material component and texture path");
@@ -274,7 +282,8 @@ int main() {
           near(loadedTransform->value.rotationEuler.y, 0.2f) &&
           near(loadedTransform->value.scale.x, 1.5f), "version 3 load preserves rotation and scale");
 
-    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj", "version 4 load preserves mesh asset path");
+    check(loaded.mesh(player) && loaded.mesh(player)->assetId == "Models/hero.obj" &&
+          loaded.mesh(player)->visible, "version 14 load preserves mesh asset and visibility");
     check(loaded.material(player) && near(loaded.material(player)->baseColor.r, 0.2f) &&
           near(loaded.material(player)->roughness, 0.25f) && near(loaded.material(player)->metallic, 0.7f),
           "version 4 load preserves material properties");
