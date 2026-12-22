@@ -100,3 +100,23 @@ def test_identical_inputs_produce_identical_results():
     first = solve_construction_placement([0, 0, 0], [0.5, 0.5], [blocker], search_radius=2)
     second = solve_construction_placement([0, 0, 0], [0.5, 0.5], [blocker], search_radius=2)
     assert first == second
+
+
+
+def test_search_rejects_terrain_edge_and_finds_nearest_valid_footprint():
+    def terrain(candidate, footprint):
+        if abs(candidate[0]) + footprint[0] > 1.0 or abs(candidate[2]) + footprint[1] > 1.0:
+            return "terrain_footprint_out_of_bounds"
+        return True
+
+    result = solve_construction_placement(
+        [0.75, 0.0, 0.0], [0.5, 0.5],
+        search_radius=1.0, grid_step=0.5, candidate_budget=32,
+        terrain_validator=terrain,
+    )
+
+    assert result["status"] == "placed"
+    x, _, z = result["position"]
+    assert abs(x) + 0.5 <= 1.0
+    assert abs(z) + 0.5 <= 1.0
+    assert result["failure_counts"]["terrain_footprint_out_of_bounds"] > 0
