@@ -4704,6 +4704,17 @@ def test_mock_survival_starter_includes_one_time_harvestable_resource():
         if action["type"] == "create_lua_script"
         and action["entity_id"] == "WoodResource"
     )
+    player_script = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Player"
+    )["script_content"]
+    assert "function crafting.craft(recipe)" in player_script
+    assert "WOODEN_AXE_RECIPE" in player_script
+    assert "input.was_key_pressed('c')" in player_script
+    assert "entity.get_item_count" in player_script
+    assert "entity.remove_item" in player_script
+    assert "entity.add_item" in player_script
     resource_actions = [
         action for action in actions
         if action.get("entity_id") == "WoodResource"
@@ -4717,6 +4728,7 @@ def test_mock_survival_starter_includes_one_time_harvestable_resource():
     assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource["script_content"]
     assert "entity.set_interactable_enabled(false)" in resource["script_content"]
     assert "local collected=false" in resource["script_content"]
+    assert "local AMOUNT=3" in resource["script_content"]
 
 
 def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_apis(monkeypatch):
