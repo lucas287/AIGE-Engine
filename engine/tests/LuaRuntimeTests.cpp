@@ -169,9 +169,10 @@ int main() {
     check(healthRuntime.executeString(
         "assert(type(entity.set_mesh_visible) == 'function'); "
         "assert(entity.set_mesh_visible(false)); "
-        "assert(not entity.set_mesh_visible('hidden')); "
-        "assert(entity.set_mesh_visible(true))"),
-        "Lua toggles bound mesh visibility and rejects non-boolean values");
+        "assert(entity.set_mesh_visible(true)); "
+        "assert(entity.set_mesh_visible('Player', false)); "
+        "assert(entity.set_mesh_visible('Player', true))"),
+        "Lua toggles bound and named entity mesh visibility");
     check(healthRuntime.executeString(
         "assert(type(entity.get_health) == 'function' and type(entity.get_max_health) == 'function' and type(entity.damage) == 'function' and type(entity.heal) == 'function'); "
         "assert(entity.get_health() == 40 and entity.get_max_health() == 100); "
