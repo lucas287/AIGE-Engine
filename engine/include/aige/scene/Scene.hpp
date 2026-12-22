@@ -13,6 +13,7 @@ struct SceneSnapshotEntity {
     std::string name;
     Transform transform{};
     std::string meshAsset;
+    bool meshVisible{true};
     MaterialComponent material{};
     bool hasMaterial{false};
     PhysicsComponent physics{};
@@ -51,6 +52,7 @@ public:
     const NameComponent* name(EntityId id) const;
     const MeshComponent* mesh(EntityId id) const;
     bool setMesh(EntityId id, const std::string& assetPath);
+    bool setMeshVisible(EntityId id, bool visible);
     const MaterialComponent* material(EntityId id) const;
     bool setMaterial(EntityId id, const MaterialComponent& material);
     bool removeMaterial(EntityId id);
