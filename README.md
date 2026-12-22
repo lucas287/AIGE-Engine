@@ -20,7 +20,7 @@ AIGE is an independent 3D game engine and editor. It does not use Unity, Unreal,
 - AI Lua script creation and approved updates to existing scripts, with source diffs and snapshot checks. Updates are staged separately; the editor validates Lua syntax and confirms the original has not changed since approval before replacing it, while retaining the previous version as a backup.
 - AI composite blueprints: one reviewed plan action can describe up to 20 named parts with local offsets, rotation, scale, and material; the orchestrator expands it into independent editable entities and generated meshes.
 - Directional light and camera components.
-- Configurable `InteractableComponent` support in the editor and approved AI Creator plans, including enabled state, interaction prompt, and maximum distance; settings persist through scene save/load and are discoverable by Lua gameplay scripts.
+- Configurable `InteractableComponent` support in the editor and approved AI Creator plans, including enabled state, a non-empty prompt (up to 127 characters), and a maximum interaction distance greater than zero and up to 1000 world units; settings persist through scene save/load and are discoverable by Lua gameplay scripts.
 - Basic rigid-body physics, character movement, jumping, and static ramp support.
 - Sandboxed Lua gameplay scripts with input actions.
 - Play mode with mouse capture, relative mouse movement, and Esc to return to the editor.
