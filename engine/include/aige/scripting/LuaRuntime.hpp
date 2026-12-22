@@ -54,6 +54,7 @@ private:
     static int luaHeal(lua_State* state);
     static int luaSetPosition(lua_State* state);
     static int luaSetMeshVisible(lua_State* state);
+    static int luaSetRotationByName(lua_State* state);
     static int luaGetRotation(lua_State* state);
     static int luaSetRotation(lua_State* state);
     static int luaGetScale(lua_State* state);
