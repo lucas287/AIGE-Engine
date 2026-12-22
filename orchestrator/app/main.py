@@ -3026,7 +3026,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Interactable target must be an entity name")
             if (not isinstance(enabled, bool) or not isinstance(prompt, str) or
                     not prompt.strip() or len(prompt) > 127 or
-                    any(ch in prompt for ch in "\\r\\n\\t") or
+                    any(ch in prompt for ch in "\r\n\t") or
                     not isinstance(distance, (int, float)) or isinstance(distance, bool) or
                     not math.isfinite(distance) or not 0.0 < distance <= 1000.0):
                 raise HTTPException(status_code=422, detail="Interactable values are outside supported ranges")
