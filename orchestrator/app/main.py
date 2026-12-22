@@ -2015,8 +2015,23 @@ def validate_applied_task(task_id: str):
                 result.get("stderr", "") + "\n[generated project execution]\n"
                 + project_validation.get("stderr", "")
             )[-20000:]
+    if (post_apply_references["status"] == "inconclusive"
+            and result.get("status") == "passed"):
+        result["status"] = "inconclusive"
+        result["stderr"] = (
+            result.get("stderr", "") +
+            "\\n[post-execution references] Project inspection was incomplete; "
+            "reference verification is inconclusive."
+        )[-20000:]
+
     diagnosis = None
-    if result.get("status") != "passed":
+    if result.get("status") == "inconclusive":
+        diagnosis = {
+            "status": "inconclusive",
+            "summary": "Runtime checks completed, but post-apply reference inspection was incomplete.",
+            "needs_human_review": True,
+        }
+    elif result.get("status") != "passed":
         try:
             diagnosis = diagnose_test_result(
                 result.get("suite", "gameplay"),
