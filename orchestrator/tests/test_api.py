@@ -4699,6 +4699,43 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
                for item in report["entity_references"])
 
 
+
+def test_post_execution_reference_report_requires_entities_and_scripts_to_exist():
+    actions = [
+        {"type": "create_scene", "name": "Main"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "function OnStart() end"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+    ]
+    files = [
+        {"path": "Scenes/Main.aige", "category": "scene",
+         "scene_summary": {"valid": True, "entities": [
+             {"name": "Main Camera"}, {"name": "Directional Light"}, {"name": "Player"}
+         ]}},
+        {"path": "Scripts/player.lua", "category": "script"},
+    ]
+    report = main.build_post_execution_reference_report(files, actions)
+    assert report["status"] == "verified"
+    assert report["verified_count"] == 4
+    assert report["missing_after_apply_count"] == 0
+    assert all(item["status"] == "verified"
+               for item in report["entity_references"] + report["script_references"])
+
+    missing_entity = [dict(files[0])]
+    missing_entity[0]["scene_summary"] = {"valid": True, "entities": [
+        {"name": "Main Camera"}, {"name": "Directional Light"}
+    ]}
+    report = main.build_post_execution_reference_report(missing_entity, actions)
+    assert report["status"] == "failed"
+    assert report["missing_after_apply_count"] == 3
+    assert all(item["status"] == "missing_after_apply"
+               for item in report["entity_references"] if item["entity_id"] == "Player")
+    assert all(item["status"] == "missing_after_apply"
+               for item in report["script_references"])
+
 def test_interactable_plan_action_model_accepts_supported_configuration():
     action = main.PlannedAction.model_validate({
         "type": "set_interactable", "entity_id": "Chest",
