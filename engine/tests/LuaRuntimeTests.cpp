@@ -267,6 +267,20 @@ int main() {
     chestInteraction.maxDistance = 2.0f;
     check(lookupScene.setInteractable(nearbyItem, chestInteraction),
           "mark nearby object as interactable");
+    aige::LuaRuntime resourceRuntime;
+    check(resourceRuntime.initialize() &&
+          resourceRuntime.bindEntity(lookupScene, nearbyItem),
+          "bind Lua runtime to a harvestable resource entity");
+    check(resourceRuntime.executeString(
+        "assert(type(entity.set_interactable_enabled) == 'function'); "
+        "assert(entity.set_interactable_enabled(false))"),
+        "Lua resource scripts can disable their own interaction component");
+    check(lookupScene.interactable(nearbyItem) &&
+          !lookupScene.interactable(nearbyItem)->enabled,
+        "Lua interaction toggle updates the native component");
+    check(resourceRuntime.executeString("assert(entity.set_interactable_enabled(true))") &&
+          lookupScene.interactable(nearbyItem)->enabled,
+        "Lua resource scripts can re-enable their own interaction component");
     if (auto* transform = lookupScene.transform(nearbyItem))
         transform->value.position = {6.0f, 4.0f, 5.0f};
     check(lookupRuntime.executeString(
