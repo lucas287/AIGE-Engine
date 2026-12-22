@@ -7,7 +7,8 @@
 local PLAYER_NAME = "Player"
 local FOLLOW_DISTANCE = 6.0
 local MOUSE_SENSITIVITY = 0.004
-local MIN_PITCH = -1.25
+local MIN_THIRD_PERSON_PITCH = 0.12
+local MIN_FIRST_PERSON_PITCH = -1.25
 local MAX_PITCH = 1.15
 local LOOK_HEIGHT = 1.0
 local FIRST_PERSON_HEIGHT = 1.65
@@ -36,7 +37,8 @@ function OnUpdate(dt)
 
     local mouseX, mouseY = input.get_mouse_delta()
     yaw = yaw + mouseX * MOUSE_SENSITIVITY
-    pitch = math.max(MIN_PITCH, math.min(MAX_PITCH,
+    local minimumPitch = firstPerson and MIN_FIRST_PERSON_PITCH or MIN_THIRD_PERSON_PITCH
+    pitch = math.max(minimumPitch, math.min(MAX_PITCH,
         pitch - mouseY * MOUSE_SENSITIVITY))
 
     local playerX, playerY, playerZ = entity.get_position_by_name(PLAYER_NAME)
