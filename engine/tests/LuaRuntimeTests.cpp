@@ -167,6 +167,11 @@ int main() {
     check(healthRuntime.initialize() && healthRuntime.bindEntity(lookupScene, lookupPlayer),
           "bind Lua health API to the player entity");
     check(healthRuntime.executeString(
+        "assert(type(entity.set_rotation_by_name) == 'function'); "
+        "assert(entity.set_rotation_by_name('Player', 0.1, 0.5, 0.0)); "
+        "assert(not entity.set_rotation_by_name('Missing', 0.0, 0.0, 0.0))"),
+        "Lua can safely set a uniquely named entity rotation");
+    check(healthRuntime.executeString(
         "assert(type(entity.set_mesh_visible) == 'function'); "
         "assert(entity.set_mesh_visible(false)); "
         "assert(entity.set_mesh_visible(true)); "
