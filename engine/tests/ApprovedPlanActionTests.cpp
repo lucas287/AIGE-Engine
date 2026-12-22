@@ -70,6 +70,15 @@ int main() {
           a.lightIntensity==2.0f, "parse directional light settings");
     check(!parse({"SET_DIRECTIONAL_LIGHT","Sun","1","2","0.8","2"},a,error),
           "reject invalid directional light color");
+    check(parse({"SET_INTERACTABLE","Chest","1","2.5","Open chest"},a,error) &&
+          a.interactableEnabled && a.interactablePrompt=="Open chest" &&
+          a.interactableMaxDistance==2.5f, "parse interactable component settings");
+    check(!parse({"SET_INTERACTABLE","Chest","1","0","Open chest"},a,error),
+          "reject zero interaction distance");
+    check(!parse({"SET_INTERACTABLE","Chest","yes","2.5","Open chest"},a,error),
+          "reject malformed interactable enabled flag");
+    check(!parse({"SET_INTERACTABLE","Chest","1","2.5","   "},a,error),
+          "reject blank interaction prompt");
     check(parse({"SET_MESH","Player","Models/player.obj"},a,error) &&
           a.scriptPath=="Models/player.obj", "parse relative OBJ asset path");
     check(!parse({"SET_MESH","Player","../player.obj"},a,error),
