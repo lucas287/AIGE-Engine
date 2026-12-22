@@ -142,7 +142,7 @@ int main() {
         "starts = 0\nupdates = 0\n"
         "function OnStart() starts = starts + 1; entity.set_position(1, 2, 3); entity.set_rotation(0, 0.5, 0); entity.set_scale(2, 2, 2) end\n"
         "function OnUpdate(dt) updates = updates + 1; last_dt = dt; entity.translate(dt, 0, 0) end\n"
-        "function OnInteract(interactorId) entity.set_position(interactorId, 2, 3) end\n");
+        "function OnInteract(interactorId) entity.set_position(interactorId, 2, 3); assert(entity.add_item_to(interactorId, 'wood', 2)) end\n");
     check(scene.setScript(entity, aige::ScriptComponent{"lifecycle.lua", true}),
           "attach valid Lua script");
     check(scene.setInteractable(entity, aige::InteractableComponent{}),
@@ -186,6 +186,10 @@ int main() {
     check(moved && moved->value.position.x == static_cast<float>(interactor) &&
           moved->value.position.y == 2.0f && moved->value.position.z == 3.0f,
           "OnInteract receives the interactor EntityId in the target entity context");
+    check(scene.inventory(interactor) && scene.inventory(interactor)->stacks.size() == 1 &&
+          scene.inventory(interactor)->stacks[0].itemId == "wood" &&
+          scene.inventory(interactor)->stacks[0].quantity == 2,
+          "interactable Lua callback transfers collected items into the interacting player inventory");
     check(!system.interact(scene, entity, aige::InvalidEntity),
           "reject interaction attempts without a valid interactor");
     check(!system.interact(scene, secondEntity, interactor),
