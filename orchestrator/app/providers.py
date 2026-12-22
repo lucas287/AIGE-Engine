@@ -149,7 +149,7 @@ def generate_actions(instruction: str, project_context: list[dict], provider: st
             {"type": "set_material", "entity_id": "WoodResource", "base_color": [0.32, 0.17, 0.08], "roughness": 0.92, "metallic": 0.0},
             {"type": "set_interactable", "entity_id": "WoodResource", "interactable_enabled": True, "interaction_prompt": "Coletar madeira", "interaction_max_distance": 3.0},
             {"type": "create_lua_script", "entity_id": "WoodResource", "script_path": "Scripts/resource_pickup.lua",
-             "script_content": "local ITEM_ID='wood'\nlocal AMOUNT=1\nlocal collected=false\nfunction OnInteract(interactorId)\n if collected then return end\n if entity.add_item_to(interactorId,ITEM_ID,AMOUNT) then\n  collected=true\n  entity.set_interactable_enabled(false)\n  print('Collected '..ITEM_ID..' x'..AMOUNT)\n end\nend"},
+             "script_content": "local ITEM_ID='wood'\nlocal AMOUNT=3\nlocal collected=false\nfunction OnInteract(interactorId)\n if collected then return end\n if entity.add_item_to(interactorId,ITEM_ID,AMOUNT) then\n  collected=true\n  entity.set_interactable_enabled(false)\n  print('Collected '..ITEM_ID..' x'..AMOUNT)\n end\nend"},
             {"type": "set_transform", "entity_id": "Main Camera", "position": [0.0, 4.0, 8.0]},
             {"type": "set_camera", "entity_id": "Main Camera", "fov_degrees": 65.0, "near_plane": 0.1, "far_plane": 1000.0, "primary": True},
             {"type": "create_lua_script", "entity_id": "Main Camera", "script_path": "Scripts/third_person_camera.lua",
