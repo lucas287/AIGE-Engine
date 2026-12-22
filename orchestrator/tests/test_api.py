@@ -4495,7 +4495,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     completed = client.get(f"/api/tasks/{task_id}")
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
-    assert completed.json()["applied_action_count"] == 4
+    assert completed.json()["applied_action_count"] == 5
 
 
 def test_execution_plan_groups_actions_into_ordered_dependent_phases():
