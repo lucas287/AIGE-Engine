@@ -4639,3 +4639,21 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     }
     assert all(item["status"] == "created_in_plan"
                for item in report["entity_references"])
+
+
+def test_mock_starter_camera_supports_first_and_third_person_modes():
+    actions = providers.generate_actions(
+        "Create a playable third-person survival prototype", [], "mock"
+    )
+    camera_script = next(
+        action for action in actions
+        if action["type"] == "create_lua_script"
+        and action["entity_id"] == "Main Camera"
+    )["script_content"]
+
+    assert "input.was_key_pressed('v')" in camera_script
+    assert "entity.set_mesh_visible(PLAYER_NAME,not firstPerson)" in camera_script
+    assert "entity.set_rotation_by_name(PLAYER_NAME,0.0,yaw,0.0)" in camera_script
+    assert "FIRST_PERSON_HEIGHT=1.65" in camera_script
+    assert "MIN_FIRST_PITCH=-1.25" in camera_script
+    assert "MIN_THIRD_PITCH=0.12" in camera_script
