@@ -47,7 +47,7 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -78,6 +78,9 @@ class PlannedAction(BaseModel):
     primary: bool | None = None
     light_color: list[float] | None = None
     intensity: float | None = None
+    interactable_enabled: bool | None = None
+    interaction_prompt: str | None = Field(default=None, max_length=127)
+    interaction_max_distance: float | None = None
     half_extents: list[float] | None = None
     mass: float | None = None
     restitution: float | None = None
@@ -2338,6 +2341,15 @@ def propose_plan(task_id: str, request: PlanRequest):
                     not 0.001 <= action.near_plane <= 999999.0 or
                     not action.near_plane < action.far_plane <= 100000.0):
                 raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
+        if action.type == "set_interactable":
+            prompt = action.interaction_prompt
+            distance = action.interaction_max_distance
+            if (not action.entity_id or action.interactable_enabled is None or
+                    not isinstance(prompt, str) or not prompt.strip() or
+                    any(ch in prompt for ch in "\\r\\n\\t") or distance is None):
+                raise HTTPException(status_code=422, detail="set_interactable requires entity_id, interactable_enabled, interaction_prompt, and interaction_max_distance")
+            if not 0.0 < distance <= 1000.0:
+                raise HTTPException(status_code=422, detail="Interaction distance must be greater than 0 and at most 1000")
         if action.type == "set_directional_light":
             color = action.light_color
             if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
@@ -3004,6 +3016,22 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Camera values are outside supported ranges")
             editor_actions.append(("SET_CAMERA", target, str(fov), str(near_plane),
                                    str(far_plane), "1" if primary else "0"))
+        elif action_type == "set_interactable":
+            target = action.get("entity_id", "")
+            enabled = action.get("interactable_enabled")
+            prompt = action.get("interaction_prompt")
+            distance = action.get("interaction_max_distance")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Interactable target must be an entity name")
+            if (not isinstance(enabled, bool) or not isinstance(prompt, str) or
+                    not prompt.strip() or len(prompt) > 127 or
+                    any(ch in prompt for ch in "\\r\\n\\t") or
+                    not isinstance(distance, (int, float)) or isinstance(distance, bool) or
+                    not math.isfinite(distance) or not 0.0 < distance <= 1000.0):
+                raise HTTPException(status_code=422, detail="Interactable values are outside supported ranges")
+            editor_actions.append(("SET_INTERACTABLE", target,
+                                   "1" if enabled else "0", str(distance), prompt))
         elif action_type == "set_directional_light":
             target = action.get("entity_id", "")
             color = action.get("light_color")
