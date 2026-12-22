@@ -276,6 +276,12 @@ int main() {
     scripts.setKeyDown("V", false);
     scripts.update(runtimeScene, 1.0f / 60.0f);
 
+    // Cardinal movement checks use a neutral facing. The preceding first-person
+    // mouse-look assertion deliberately turns the player, so reset its yaw before
+    // asserting world-axis deltas; gameplay movement itself remains facing-relative.
+    playerTransform = runtimeScene.transform(player);
+    if (playerTransform) playerTransform->value.rotationEuler.y = 0.0f;
+
     const float afterForwardZ = playerTransform ? playerTransform->value.position.z : 0.0f;
     scripts.setKeyDown("S", true);
     scripts.update(runtimeScene, 0.1f);
