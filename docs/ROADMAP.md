@@ -95,3 +95,48 @@ Este roadmap separa o que já existe no repositório do que ainda precisa ser im
 - [ ] Installer and first-run project setup
 - [ ] Performance profiling and stability pass
 - [ ] Document supported hardware and current limitations
+
+## AI Creator — auditoria de ponta a ponta (baseline 2026-12-22)
+
+Esta seção evita retrabalho: os itens abaixo distinguem suporte existente na engine, ações disponíveis ao AI Creator e evidência de validação. Marcar um recurso como existente não significa que o AI Creator consiga criá-lo automaticamente nem que o resultado esteja validado visualmente.
+
+### Capacidades já existentes — não reimplementar
+
+- [x] C++20 engine e Lua 5.4 runtime.
+- [x] Cena/projeto: criação, serialização, abertura e salvamento.
+- [x] Plano aprovado, validação de referências pré-execução, executor e recibo de aplicação do editor.
+- [x] Inventário de arquivos/contexto limitado e relatório de cobertura de intenção/domínios.
+- [x] Validação headless do projeto gerado via `aige_project_validation_runner`.
+- [x] Relatório de referências pós-aplicação (PR #164; checks aprovados no SHA registrado no PR).
+- [x] Separação entre suporte de runtime da engine e disponibilidade de ações dedicadas no AI Creator (PR #163; checks aprovados no SHA registrado no PR).
+- [x] Visibilidade persistente de malha, alternância de câmera em primeira/terceira pessoa, interação, inventário Lua e exemplos de coleta/crafting/combate/perseguição (PR #162 integrado).
+
+### Gaps confirmados para o fluxo AI Creator
+
+- [ ] Criar um teste automatizado que execute o binário `aige_project_validation_runner` sobre um projeto gerado pelo fluxo de plano aprovado; o teste de integração nativo atual valida executor/runtime, mas não invoca diretamente esse runner.
+- [ ] Cobrir resultados negativos do runner com projetos controladamente incompletos (sem Player, sem corpo dinâmico, sem câmera primária, sem luz e sem suporte de chão), verificando código de saída e JSON.
+- [ ] Garantir que o relatório pós-aplicação não trate inspeção truncada como verificada; manter resultado `inconclusive` quando a inspeção não cobre o projeto inteiro.
+- [ ] Verificar relações reais entre entidades, componentes e scripts, além da existência por nome/caminho.
+- [ ] Testar o ciclo completo: pedido → plano → aprovação → handoff → recibo do editor → execução → salvamento → reabertura → runner → relatório final.
+- [ ] Adicionar um caso de regressão que garanta que nenhum domínio não suportado seja reportado como concluído.
+- [ ] Validar manualmente no editor Windows a renderização de malhas, câmera, iluminação e materiais; runner headless não cria contexto GPU e não comprova resultado visual.
+
+### Limites conhecidos da validação atual
+
+- O runner headless carrega o projeto, cena, assets de malha, scripts Lua, corpos físicos e executa simulação limitada; verifica Player dinâmico, câmera primária, luz direcional, aterrissagem e WASD.
+- A existência de uma câmera primária não prova que seu enquadramento acompanha corretamente o jogador; a contagem de script na câmera é informativa, não uma prova de comportamento.
+- A existência de uma luz direcional não prova que a iluminação esteja visualmente correta.
+- O teste nativo de integração existente exercita o executor de plano, salvamento/reabertura, carregamento de OBJ, física, Lua e alternância de câmera; ele não é um teste do transporte real entre orquestrador e editor.
+- Não marcar criação completa de jogo como concluída até existir evidência do ciclo ponta a ponta e validação gráfica manual.
+
+### PRs de auditoria conhecidos
+
+- PR #161: documentação do limite entre build-check e execução de testes, e regressão de posicionamento; aberto, não integrado.
+- PR #163: separa suporte de runtime e ações do AI Creator; checks aprovados, aberto, não integrado.
+- PR #164: verifica referências após aplicação e preserva estado inconclusivo para inspeção incompleta; checks aprovados, aberto, não integrado.
+- PR #165: fortalece o runner para exigir Player dinâmico, câmera primária, luz direcional e aterrissagem; build Windows e 23 testes CTest aprovados, aberto, não integrado.
+
+### Regra contra retrabalho
+
+Antes de implementar qualquer capacidade, conferir esta seção, os testes existentes e o código atual. Preferir completar integração, evidência e cobertura de regressão em vez de criar uma segunda implementação de cena, física, câmera, inventário, executor ou runtime Lua.
+
