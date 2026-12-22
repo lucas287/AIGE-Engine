@@ -2707,7 +2707,7 @@ def build_post_execution_reference_report(files: list[dict], actions: list[dict]
                   for item in entity_checks + script_checks)
     incomplete = scan_truncated or entity_scan_truncated
     return {
-        "status": "verified" if missing == 0 else "inconclusive" if incomplete else "failed",
+        "status": "inconclusive" if incomplete else "verified" if missing == 0 else "failed",
         "entity_reference_count": len(entity_checks),
         "script_reference_count": len(script_checks),
         "verified_count": len(entity_checks) + len(script_checks) - missing,
