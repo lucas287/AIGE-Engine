@@ -624,11 +624,11 @@ def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path,
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
     (project / "Scenes").mkdir(parents=True)
-    (project / "Scripts").mkdir()
+    (project / "Assets" / "Scripts").mkdir(parents=True)
     (project / "Scenes" / "Main.aige").write_text(
         _valid_scene_with_invalid_dynamic_mass(), encoding="utf-8"
     )
-    (project / "Scripts" / "player.lua").write_text(
+    (project / "Assets" / "Scripts" / "player.lua").write_text(
         "function OnUpdate(dt) end\n", encoding="utf-8"
     )
     monkeypatch.setattr(main, "WORKSPACE", workspace)
