@@ -256,6 +256,7 @@ if(BUILD_TESTING)
 
     add_executable(aige_playable_project_integration_tests
         tests/PlayableProjectIntegrationTests.cpp
+        src/project/Project.cpp
         src/ai/ApprovedPlanDocument.cpp
         src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
@@ -427,7 +428,11 @@ if(BUILD_TESTING)
     add_test(NAME aige_melee_combat_script_tests COMMAND aige_melee_combat_script_tests)
     add_test(NAME aige_enemy_chase_script_tests COMMAND aige_enemy_chase_script_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
-    add_test(NAME aige_playable_project_integration_tests COMMAND aige_playable_project_integration_tests)
+    add_dependencies(aige_playable_project_integration_tests aige_project_validation_runner)
+    add_test(NAME aige_playable_project_integration_tests
+        COMMAND aige_playable_project_integration_tests
+            $<TARGET_FILE:aige_project_validation_runner>
+    )
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
     add_test(NAME aige_approved_plan_receipt_tests COMMAND aige_approved_plan_receipt_tests)
