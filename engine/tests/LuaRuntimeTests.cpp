@@ -154,6 +154,8 @@ int main() {
     const auto lookupCamera = lookupScene.createEntity("Camera");
     if (auto* transform = lookupScene.transform(lookupPlayer))
         transform->value.position = {3.0f, 4.0f, 5.0f};
+    check(lookupScene.setMesh(lookupPlayer, "Models/player.obj"),
+          "assign mesh for Lua visibility test");
     aige::LuaRuntime lookupRuntime;
     check(lookupRuntime.initialize() && lookupRuntime.bindEntity(lookupScene, lookupCamera),
           "bind a Lua camera script to its own entity");
@@ -164,6 +166,12 @@ int main() {
     aige::LuaRuntime healthRuntime;
     check(healthRuntime.initialize() && healthRuntime.bindEntity(lookupScene, lookupPlayer),
           "bind Lua health API to the player entity");
+    check(healthRuntime.executeString(
+        "assert(type(entity.set_mesh_visible) == 'function'); "
+        "assert(entity.set_mesh_visible(false)); "
+        "assert(not entity.set_mesh_visible('hidden')); "
+        "assert(entity.set_mesh_visible(true))"),
+        "Lua toggles bound mesh visibility and rejects non-boolean values");
     check(healthRuntime.executeString(
         "assert(type(entity.get_health) == 'function' and type(entity.get_max_health) == 'function' and type(entity.damage) == 'function' and type(entity.heal) == 'function'); "
         "assert(entity.get_health() == 40 and entity.get_max_health() == 100); "
