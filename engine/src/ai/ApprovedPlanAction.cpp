@@ -180,7 +180,7 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
             fields[4].empty() || fields[4].size() > 127 ||
             std::all_of(fields[4].begin(), fields[4].end(),
                 [](unsigned char ch) { return std::isspace(ch) != 0; }) ||
-            fields[4].find_first_of("\\r\\n\\t") != std::string::npos)
+            fields[4].find_first_of("\r\n\t") != std::string::npos)
             return bad("configuracao de interacao invalida.");
         action.interactableEnabled = fields[2] == "1";
         action.interactablePrompt = fields[4];
