@@ -28,7 +28,13 @@ The AI creator turns natural-language game requests into reviewable project chan
 
 ## Current implementation boundary
 
-The orchestrator persists queued tasks, exposes a bounded project file inventory and returns task status. It can generate validated plans when a provider is configured and the editor bridge applies approved scene actions. The allowlisted test-runner endpoint is available at `POST /api/tests/run`; it runs CTest from the configured build directory and returns captured output. The `POST /api/tests/diagnose` endpoint can send bounded captured output to the configured model for a structured explanation and safe next steps. The repair endpoints can propose bounded C/C++ source edits after a failed test. They do not apply model output automatically: a human must review the diff and explicitly approve it. The approved patch is backed up and can be retested through the same allowlisted CTest suite. The orchestrator still does not build the engine, install dependencies, or execute model-provided shell commands.
+The orchestrator persists queued tasks, exposes a bounded project file inventory and returns task status. It can generate validated plans when a provider is configured and the editor bridge applies approved scene actions. The orchestrator exposes two distinct validation paths:
+
+- `POST /api/tests/run` runs the selected allowlisted CTest suite from the configured build directory. It does not configure or compile the engine.
+- `POST /api/tests/build-check` runs the fixed CMake configure/build pipeline and then the selected CTest suite. The build directory, generator/toolchain configuration, timeout and permitted test suites are controlled by orchestrator configuration; the endpoint does not accept arbitrary model-provided shell commands.
+- `POST /api/repairs/build-check` uses that configure/build/test pipeline and, when compilation or tests fail, requests a bounded diagnosis and safe C/C++ patch proposal from the configured provider. The proposal is review-only: no source file changes until a person inspects the diff and explicitly approves it. Approved changes are backed up, checked against the expected source snapshot and can be retested through the guarded pipeline.
+
+The separate `POST /api/tests/diagnose` endpoint can send bounded captured test output to the configured model for a structured explanation and safe next steps. The orchestrator can therefore build AIGE through its fixed, configured pipeline; it still does not install dependencies or execute model-provided shell commands. Passing CTest is not proof of correct gameplay or rendering, which still require integration and manual validation.
 
 
 ## AIGE source repair endpoints
