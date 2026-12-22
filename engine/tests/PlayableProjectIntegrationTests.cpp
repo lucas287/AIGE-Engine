@@ -474,10 +474,11 @@ int main(int argc, char** argv) {
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
                 const auto* name = scene.name(id);
-                auto* physics = scene.physics(id);
+                const auto* physics = scene.physics(id);
                 if (name && name->value == "Player" && physics) {
-                    physics->body.mass = 0.0f;
-                    return true;
+                    PhysicsComponent invalid = *physics;
+                    invalid.body.mass = 0.0f;
+                    return scene.setPhysics(id, invalid);
                 }
             }
             return false;
@@ -488,10 +489,11 @@ int main(int argc, char** argv) {
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
                 const auto* name = scene.name(id);
-                auto* physics = scene.physics(id);
+                const auto* physics = scene.physics(id);
                 if (name && name->value == "Player" && physics) {
-                    physics->collider.halfExtents.x = 0.0f;
-                    return true;
+                    PhysicsComponent invalid = *physics;
+                    invalid.collider.halfExtents.x = 0.0f;
+                    return scene.setPhysics(id, invalid);
                 }
             }
             return false;
