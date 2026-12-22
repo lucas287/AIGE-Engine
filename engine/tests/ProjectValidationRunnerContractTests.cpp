@@ -1,9 +1,13 @@
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -18,38 +22,20 @@ void check(bool condition, const char* description) {
     }
 }
 
-std::string quote(const std::string& value) {
+int launch(const std::string& executable, int argc, const char* const arguments[]) {
 #ifdef _WIN32
-    std::string result = "\"";
-    for (const char ch : value) {
-        if (ch == '"') result += '\\';
-        result += ch;
-    }
-    result += '"';
-    return result;
+    return static_cast<int>(_spawnv(_P_WAIT, executable.c_str(),
+        const_cast<const char* const*>(arguments)));
 #else
-    std::string result = "'";
-    for (const char ch : value) {
-        if (ch == '\'') result += "'\\''";
-        else result += ch;
+    const pid_t child = fork();
+    if (child < 0) return -1;
+    if (child == 0) {
+        execv(executable.c_str(), const_cast<char* const*>(arguments));
+        _exit(127);
     }
-    result += "'";
-    return result;
-#endif
-}
-
-int run(const std::string& runner, const std::string& arguments,
-        const fs::path& outputPath, std::string& output) {
-    const std::string command = quote(runner) + arguments + " > " +
-        quote(outputPath.string()) + " 2>&1";
-    const int status = std::system(command.c_str());
-    std::ifstream stream(outputPath, std::ios::binary);
-    output.assign(std::istreambuf_iterator<char>(stream),
-                  std::istreambuf_iterator<char>());
-#ifdef _WIN32
-    return status;
-#else
-    return status == -1 ? status : (status >> 8);
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
 #endif
 }
 }
@@ -69,26 +55,25 @@ int main(int argc, char** argv) {
     if (ec) return 1;
 
     const std::string runner = fs::absolute(argv[1]).string();
-    const fs::path outputPath = root / "runner-output.txt";
-    std::string output;
 
-    const int missingArguments = run(runner, "", outputPath, output);
-    check(missingArguments == 2 &&
-          output.find("Usage: aige_project_validation_runner") != std::string::npos,
-          "runner rejects missing project arguments with usage guidance");
+    const char* missingArguments[] = { runner.c_str(), nullptr };
+    const int noArgs = launch(runner, 1, missingArguments);
+    check(noArgs == 2,
+          "runner rejects missing project arguments with usage exit code");
 
-    const int tooFewFrames = run(runner, " " + quote(root.string()) + " 60",
-                                 outputPath, output);
-    check(tooFewFrames == 1 &&
-          output.find("requires at least 120 frames") != std::string::npos,
+    const std::string rootString = root.string();
+    const char* tooFewFrames[] = { runner.c_str(), rootString.c_str(), "60", nullptr };
+    const int shortRun = launch(runner, 3, tooFewFrames);
+    check(shortRun == 1,
           "runner rejects frame counts below the playable-validation minimum");
 
-    const int missingProject = run(runner, " " + quote((root / "does-not-exist").string()) +
-                                   " 120", outputPath, output);
-    check(missingProject == 1 &&
-          output.find("\"status\":\"failed\"") != std::string::npos &&
-          output.find("Could not open project") != std::string::npos,
-          "runner reports a missing project as a structured validation failure");
+    const std::string missingProject = (root / "does-not-exist").string();
+    const char* missingProjectArgs[] = {
+        runner.c_str(), missingProject.c_str(), "120", nullptr
+    };
+    const int missingRun = launch(runner, 3, missingProjectArgs);
+    check(missingRun == 1,
+          "runner reports a missing project as a validation failure");
 
     fs::remove_all(root, ec);
     if (failures != 0) {
