@@ -2616,7 +2616,7 @@ def build_execution_plan(actions: list[dict]) -> dict:
         "create_terrain": "world_construction", "create_composite": "world_construction",
         "create_entity": "world_construction", "create_primitive": "world_construction",
         "set_transform": "entity_configuration", "set_material": "entity_configuration",
-        "set_mesh": "entity_configuration", "set_physics": "entity_configuration",
+        "set_mesh": "entity_configuration", "set_physics": "entity_configuration", "set_interactable": "entity_configuration",
         "create_lua_script": "gameplay_scripts", "update_lua_script": "gameplay_scripts",
         "attach_lua_script": "gameplay_scripts",
         "set_camera": "presentation", "set_directional_light": "presentation",
