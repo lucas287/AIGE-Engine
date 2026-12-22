@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
+#include "aige/project/Project.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
@@ -10,6 +11,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <iterator>
 #include <sstream>
 #include <string>
@@ -24,6 +31,23 @@ void check(bool condition, const char* message) {
         std::cerr << "[FAIL] " << message << '\n';
         ++failures;
     }
+}
+
+int launchRunner(const std::string& executable, const std::string& projectRoot) {
+    const char* arguments[] = { executable.c_str(), projectRoot.c_str(), "120", nullptr };
+#ifdef _WIN32
+    return static_cast<int>(_spawnv(_P_WAIT, executable.c_str(), arguments));
+#else
+    const pid_t child = fork();
+    if (child < 0) return -1;
+    if (child == 0) {
+        execv(executable.c_str(), const_cast<char* const*>(arguments));
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+#endif
 }
 
 bool writeFile(const std::filesystem::path& path, const std::string& contents) {
@@ -63,8 +87,12 @@ std::string playablePlan() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     namespace fs = std::filesystem;
+    if (argc != 2) {
+        std::cerr << "Expected path to aige_project_validation_runner.\n";
+        return 2;
+    }
     using namespace aige;
 
     const fs::path projectRoot = fs::temp_directory_path() / "AIGE_PlayableProjectIntegration";
@@ -78,6 +106,14 @@ int main() {
     fs::create_directories(models, filesystemError);
     fs::create_directories(scenes, filesystemError);
     check(!filesystemError, "create isolated generated-project folders");
+
+    Project project;
+    std::string projectError;
+    const bool projectCreated = Project::create(projectRoot, "PlayableIntegration", project, &projectError);
+    check(projectCreated, "create a real AIGE project configuration for runner validation");
+    const bool defaultSceneConfigured = projectCreated &&
+        project.setDefaultScene("Scenes/PlayableDemo.aige") && project.save(&projectError);
+    check(defaultSceneConfigured, "configure the generated playable scene as the project default");
 
     const std::string cubeObj =
         "v -0.5 -0.5 -0.5\n"
@@ -361,6 +397,11 @@ int main() {
     scripts.stop();
     check(!scripts.isRunning() && scripts.activeScriptCount() == 0,
           "stop the generated gameplay session cleanly");
+
+    const std::string runnerPath = fs::absolute(argv[1]).string();
+    const int runnerExitCode = launchRunner(runnerPath, fs::absolute(projectRoot).string());
+    check(runnerExitCode == 0,
+          "actual project validation runner accepts the generated playable project");
 
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
