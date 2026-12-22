@@ -2530,7 +2530,7 @@ def test_scene_repair_approval_rejects_stale_snapshot(tmp_path, monkeypatch):
     })
     assert proposed.status_code == 200, proposed.text
     proposal_id = proposed.json()["proposal_id"]
-    scene.write_text(scene.read_text(encoding="utf-8") + "\\n", encoding="utf-8")
+    scene.write_text(scene.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     changed = scene.read_bytes()
 
     response = client.post(
@@ -2734,7 +2734,7 @@ def test_scene_repair_restore_requires_confirmation_and_preserves_newer_edits(tm
     assert denied.status_code == 400
     assert scene.read_bytes() == repaired
 
-    scene.write_bytes(repaired + b"\\n# user edit")
+    scene.write_bytes(repaired + b"\n# user edit")
     newer = scene.read_bytes()
     conflict = client.post(
         f"/api/projects/demo/scene-repairs/{proposal_id}/restore",
@@ -3635,7 +3635,7 @@ def test_explicit_project_root_is_workspace_bounded_and_used_by_tasks(tmp_path, 
     project = workspace / "meu jogo"
     scripts = project / "Assets" / "Scripts"
     scripts.mkdir(parents=True)
-    (scripts / "player.lua").write_text("return 1\\n", encoding="utf-8")
+    (scripts / "player.lua").write_text("return 1\n", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
     monkeypatch.setattr(main, "WORKSPACE", workspace)
@@ -3699,7 +3699,7 @@ def test_approval_rolls_back_generated_obj_and_lua_when_handoff_publish_fails(tm
         {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
         {"type": "create_lua_script", "entity_id": "Player",
          "script_path": "Scripts/player.lua",
-         "script_content": "function OnUpdate(dt)\\n  physics.move_character(0, 0, 0)\\nend"},
+         "script_content": "function OnUpdate(dt)\n  physics.move_character(0, 0, 0)\nend"},
     ]})
     assert planned.status_code == 200, planned.text
 
@@ -4325,10 +4325,10 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
             "type": "create_lua_script", "entity_id": "Player",
             "script_path": "Scripts/player_controller.lua",
             "script_content": (
-                "function OnUpdate(dt)\\n"
+                "function OnUpdate(dt)\n"
                 " if input.is_action_down('moveforward') then "
-                "physics.move_character(0.0, -5.0 * dt) end\\n"
-                " if input.was_action_pressed('jump') then physics.jump(7.0) end\\n"
+                "physics.move_character(0.0, -5.0 * dt) end\n"
+                " if input.was_action_pressed('jump') then physics.jump(7.0) end\n"
                 "end"
             ),
         },
@@ -4341,9 +4341,9 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
             "type": "create_lua_script", "entity_id": "Main Camera",
             "script_path": "Scripts/third_person_camera.lua",
             "script_content": (
-                "function OnUpdate(dt)\\n"
-                " local px,py,pz=entity.get_position_by_name('Player')\\n"
-                " entity.set_position(px, py + 4.0, pz + 8.0)\\n"
+                "function OnUpdate(dt)\n"
+                " local px,py,pz=entity.get_position_by_name('Player')\n"
+                " entity.set_position(px, py + 4.0, pz + 8.0)\n"
                 "end"
             ),
         },
@@ -4444,7 +4444,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
          "interaction_max_distance": 2.5},
         {"type": "create_lua_script", "entity_id": "Chest",
          "script_path": "Scripts/chest.lua",
-         "script_content": "function OnInteract(interactorId)\\n  entity.add_item_to(interactorId, 'wood', 1)\\nend"},
+         "script_content": "function OnInteract(interactorId)\n  entity.add_item_to(interactorId, 'wood', 1)\nend"},
     ])
 
     created = client.post("/api/tasks", json={
@@ -4481,8 +4481,8 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     ]
     generated_script = project / "Assets" / "Scripts" / "chest.lua"
     assert generated_script.read_text(encoding="utf-8") == (
-        "function OnInteract(interactorId)\\n"
-        "  entity.add_item_to(interactorId, 'wood', 1)\\n"
+        "function OnInteract(interactorId)\n"
+        "  entity.add_item_to(interactorId, 'wood', 1)\n"
         "end"
     )
 
