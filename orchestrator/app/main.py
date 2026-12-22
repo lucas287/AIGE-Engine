@@ -1986,6 +1986,19 @@ def validate_applied_task(task_id: str):
     root = task_project_root(task)
     request = TestRunRequest(suite="gameplay", project_root=str(root))
     result = run_engine_build_and_tests(request)
+    inspected_after_apply = inspect_project_files(root)
+    add_structured_scene_summaries(inspected_after_apply["files"])
+    post_apply_references = build_post_execution_reference_report(
+        inspected_after_apply["files"], task.get("plan", [])
+    )
+    result["post_execution_references"] = post_apply_references
+    if post_apply_references["status"] != "verified":
+        result["status"] = "failed"
+        result["exit_code"] = 1
+        result["stderr"] = (
+            result.get("stderr", "") + "\n[post-execution references] "
+            + f'{post_apply_references["missing_after_apply_count"]} reference(s) missing after editor apply.'
+        )[-20000:]
     project_validation = None
     if result.get("status") == "passed":
         project_validation = run_generated_project_validation(root)
@@ -2633,6 +2646,54 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         "script_references": script_references,
         "analysis_mode": "deterministic_project_manifest_and_plan_matching",
         "note": "This report checks names and paths visible in the bounded project scan; unresolved references may still exist in files or scenes outside the inspected context.",
+    }
+
+
+def build_post_execution_reference_report(files: list[dict], actions: list[dict]) -> dict:
+    """Verify planned entity and Lua-script references against the inspected project after editor apply."""
+    planned = build_plan_reference_report(files, actions)
+    actual_entities = set()
+    actual_scripts = set()
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        if item.get("category") == "script" and isinstance(item.get("path"), str):
+            actual_scripts.add(item["path"].replace(chr(92), "/").strip("/").casefold())
+        summary = item.get("scene_summary")
+        if isinstance(summary, dict) and summary.get("valid"):
+            for entity in summary.get("entities", []):
+                if isinstance(entity, dict) and isinstance(entity.get("name"), str):
+                    actual_entities.add(entity["name"].casefold())
+    entity_checks = [
+        {**reference, "status": (
+            "verified" if isinstance(reference.get("entity_id"), str)
+            and reference["entity_id"].casefold() in actual_entities else "missing_after_apply"
+        )}
+        for reference in planned["entity_references"]
+    ]
+    script_checks = [
+        {**reference, "status": (
+            "verified" if isinstance(reference.get("script_path"), str)
+            and reference["script_path"].replace(chr(92), "/").strip("/").casefold() in actual_scripts
+            else "missing_after_apply"
+        )}
+        for reference in planned["script_references"]
+    ]
+    missing = sum(item["status"] == "missing_after_apply"
+                  for item in entity_checks + script_checks)
+    return {
+        "status": "verified" if missing == 0 else "failed",
+        "entity_reference_count": len(entity_checks),
+        "script_reference_count": len(script_checks),
+        "verified_count": len(entity_checks) + len(script_checks) - missing,
+        "missing_after_apply_count": missing,
+        "entity_references": entity_checks,
+        "script_references": script_checks,
+        "verification_mode": "post_apply_project_manifest",
+        "note": (
+            "References were checked against scene entities and Lua files found in the bounded project scan. "
+            "This does not prove runtime attachment behavior or references outside the inspected manifest."
+        ),
     }
 
 
