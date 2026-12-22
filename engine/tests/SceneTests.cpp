@@ -197,6 +197,10 @@ int main() {
     invalidInteractable = interactable;
     invalidInteractable.prompt = "   ";
     check(!scene.setInteractable(player, invalidInteractable), "reject blank interaction prompt");
+    const auto harvestedResource = scene.createEntity("Harvested Resource");
+    aige::InteractableComponent harvestedInteraction{false, "Gather wood", 3.0f};
+    check(scene.setInteractable(harvestedResource, harvestedInteraction),
+          "store a disabled harvested resource interaction state");
 
     aige::HealthComponent playerHealth;
     playerHealth.current = 65.0f;
@@ -232,6 +236,9 @@ int main() {
     check(scene.interactable(player) && scene.interactable(player)->prompt == "Open chest" &&
           near(scene.interactable(player)->maxDistance, 2.5f),
           "snapshot preserves interaction prompt and range");
+    check(scene.interactable(harvestedResource) &&
+          !scene.interactable(harvestedResource)->enabled,
+          "snapshot preserves a harvested resource's disabled interaction state");
     check(scene.inventory(player) && scene.inventory(player)->stacks.size() == 2 &&
           scene.inventory(player)->stacks[0].itemId == "wood" && scene.inventory(player)->stacks[0].quantity == 12,
           "snapshot preserves inventory item stacks");
@@ -312,6 +319,9 @@ int main() {
           loaded.interactable(player)->prompt == "Open chest" &&
           near(loaded.interactable(player)->maxDistance, 2.5f),
           "scene file roundtrip preserves interaction settings");
+    check(loaded.interactable(harvestedResource) &&
+          !loaded.interactable(harvestedResource)->enabled,
+          "scene file roundtrip preserves the harvested resource disabled state");
     check(loaded.terrain(player) && loaded.terrain(player)->width == 3 &&
           loaded.terrain(player)->depth == 2 && near(loaded.terrain(player)->cellSize, 2.0f) &&
           near(loaded.terrain(player)->origin.x, -4.0f) &&
