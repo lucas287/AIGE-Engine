@@ -514,6 +514,19 @@ int main(int argc, char** argv) {
         },
         "actual runner rejects a referenced material texture that is missing");
 
+    expectRunnerRejection("TextureOutsideAssets",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (!name || name->value != "Player") continue;
+                MaterialComponent material;
+                material.texturePath = "../outside.png";
+                return scene.setMaterial(id, material);
+            }
+            return false;
+        },
+        "actual runner rejects a material texture path that escapes Assets");
+
     expectRunnerRejection("MissingPrimaryCamera",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
