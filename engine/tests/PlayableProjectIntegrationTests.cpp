@@ -492,7 +492,7 @@ int main(int argc, char** argv) {
         while (std::getline(input, line)) lines.push_back(line);
         bool mutated = false;
         for (std::string& sceneLine : lines) {
-            if (sceneLine.find("\\"Player\\"") == std::string::npos) continue;
+            if (sceneLine.find("\"Player\"") == std::string::npos) continue;
             const std::size_t field = sceneLine.find(validFields);
             if (field == std::string::npos) break;
             sceneLine.replace(field, validFields.size(), invalidFields);
