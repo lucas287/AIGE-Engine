@@ -280,7 +280,11 @@ int main(int argc, char** argv) {
             }
             scripts.setKeyDown(key, false);
             const auto* after = scene.transform(playerId);
-            if (!after) return false;
+            const auto* cameraAfter = scene.transform(primaryCameraId);
+            if (!after || !cameraAfter) return false;
+            cameraPositionChange = std::max(
+                cameraPositionChange,
+                glm::length(cameraAfter->value.position - initialCameraPosition));
             const glm::vec2 displacement(
                 after->value.position.x - origin.x,
                 after->value.position.z - origin.z);
@@ -342,7 +346,9 @@ int main(int argc, char** argv) {
         }
         const glm::vec3 finalPlayerPosition = finalPlayerTransform->value.position;
         const glm::vec3 finalCameraPosition = finalCameraTransform->value.position;
-        cameraPositionChange = glm::length(finalCameraPosition - initialCameraPosition);
+        cameraPositionChange = std::max(
+            cameraPositionChange,
+            glm::length(finalCameraPosition - initialCameraPosition));
         const glm::vec3 cameraToPlayer = finalPlayerPosition - finalCameraPosition;
         cameraFollowDistance = glm::length(cameraToPlayer);
         const float expectedYaw = std::atan2(cameraToPlayer.x, -cameraToPlayer.z);
