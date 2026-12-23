@@ -2666,7 +2666,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     slash = chr(92)
     def normalize_script_path(value: str) -> str:
         normalized = value.replace(slash, "/").strip("/").casefold()
-        return normalized[6:] if normalized.startswith("assets/") else normalized
+        return normalized[7:] if normalized.startswith("assets/") else normalized
 
     for item in files:
         if not isinstance(item, dict):
