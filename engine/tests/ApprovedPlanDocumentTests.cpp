@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
+#include "aige/ai/ApprovedPlanExecutor.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -96,16 +97,48 @@ int main() {
         std::vector<ApprovedPlanAction> actions;
         check(fixture.good() || fixture.eof(),
               "load the shared Python/C++ approved-plan contract fixture");
-        check(readApprovedPlanDocument(input, taskId, actions, error) &&
+        const bool parsed = readApprovedPlanDocument(input, taskId, actions, error);
+        check(parsed &&
               taskId == "task-0123456789abcdef0123456789abcdef" &&
-              actions.size() == 7 && actions.front().type == "CREATE_SCENE" &&
+              actions.size() == 8 && actions.front().type == "CREATE_SCENE" &&
               actions[1].type == "CREATE_ENTITY" &&
-              actions[2].type == "SET_TRANSFORM" &&
-              actions[3].type == "SET_PHYSICS" &&
-              actions[4].type == "SET_CAMERA" &&
-              actions[5].type == "SET_DIRECTIONAL_LIGHT" &&
-              actions[6].type == "ATTACH_LUA_SCRIPT",
+              actions[2].type == "CREATE_ENTITY" &&
+              actions[3].type == "SET_TRANSFORM" &&
+              actions[4].type == "SET_PHYSICS" &&
+              actions[5].type == "SET_CAMERA" &&
+              actions[6].type == "SET_DIRECTIONAL_LIGHT" &&
+              actions[7].type == "ATTACH_LUA_SCRIPT",
               "native C++ parser accepts the shared orchestrator handoff fixture");
+
+        Scene generated;
+        SceneSnapshot before;
+        EntityId lastCreated = InvalidEntity;
+        check(parsed && validateApprovedPlanTargets(generated, actions, error) &&
+              applyApprovedPlanActions(generated, actions, before, lastCreated, error),
+              "native editor executor applies the exact shared orchestrator fixture");
+        EntityId player = InvalidEntity;
+        EntityId camera = InvalidEntity;
+        EntityId sun = InvalidEntity;
+        for (const EntityId id : generated.entities()) {
+            const auto* name = generated.name(id);
+            if (!name) continue;
+            if (name->value == "Player") player = id;
+            else if (name->value == "Main Camera") camera = id;
+            else if (name->value == "Sun") sun = id;
+        }
+        const auto* playerTransform = player != InvalidEntity ? generated.transform(player) : nullptr;
+        const auto* playerPhysics = player != InvalidEntity ? generated.physics(player) : nullptr;
+        const auto* playerScript = player != InvalidEntity ? generated.script(player) : nullptr;
+        const auto* cameraComponent = camera != InvalidEntity ? generated.camera(camera) : nullptr;
+        const auto* light = sun != InvalidEntity ? generated.directionalLight(sun) : nullptr;
+        check(generated.entities().size() == 3 &&
+              playerTransform && playerTransform->value.position.x == 1.0f &&
+              playerTransform->value.position.y == 2.0f &&
+              playerTransform->value.position.z == 3.0f &&
+              playerPhysics && playerScript &&
+              playerScript->path == "Scripts/player.lua" &&
+              cameraComponent && cameraComponent->primary && light,
+              "native execution persists Player transform, physics, Lua, primary camera and light");
     }
     if (failures) return 1;
     std::cout << "All approved-plan document tests passed.\n";
