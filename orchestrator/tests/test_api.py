@@ -4848,6 +4848,26 @@ def test_plan_reference_report_resolves_project_and_planned_targets():
     assert report["script_references"][3]["status"] == "path_conflict"
 
 
+def test_plan_reference_report_rejects_duplicate_lua_script_creation_paths():
+    actions = [
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Assets/Scripts/Player.lua"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts/PLAYER.lua"},
+    ]
+
+    report = main.build_plan_reference_report([], actions)
+
+    assert report["status"] == "review_required"
+    assert report["unresolved_count"] == 0
+    assert report["path_conflict_count"] == 1
+    assert [item["status"] for item in report["script_references"]] == [
+        "created_in_plan", "created_in_plan", "path_conflict"
+    ]
+
+
 def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     actions = [
         {"type": "create_scene", "name": "NewScene"},
