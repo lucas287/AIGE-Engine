@@ -1220,6 +1220,15 @@ def test_project_validation_runner_requires_real_wasd_and_grounding_evidence(tmp
     assert "player_grounded_after_settle_not_confirmed" in result["contract_errors"]
 
 
+def test_project_validation_runner_rejects_multiple_primary_cameras_in_report():
+    report = _valid_generated_project_report()
+    report["primary_camera_count"] = 2
+
+    errors = main._generated_project_report_errors(report)
+
+    assert "expected_exactly_one_primary_camera" in errors
+
+
 def test_project_validation_runner_requires_camera_follow_evidence(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     release_dir = build_dir / "Release"
