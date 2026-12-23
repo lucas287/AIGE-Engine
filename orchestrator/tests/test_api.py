@@ -1130,6 +1130,34 @@ def test_structured_test_output_includes_generated_project_contract_errors():
     assert "Structured CTest outcomes" in output
 
 
+def test_structured_test_output_bounds_ctest_summary_without_hiding_validation_errors():
+    result = {
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+        "test_summary": {
+            "test_count": 10000,
+            "counts": {"passed": 9999, "failed": 1},
+            "complete": True,
+            "test_cases": [
+                {"index": i, "test_number": i, "name": "x" * 1000, "status": "passed"}
+                for i in range(10000)
+            ] + [
+                {"index": 10001, "test_number": 10001, "name": "important failure",
+                 "status": "failed"}
+            ],
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "important failure" in output
+    assert len(output) <= 20000
+
+
 def test_structured_test_output_preserves_contract_errors_when_runner_output_is_large():
     result = {
         "stdout": "runner noise " * 5000,
