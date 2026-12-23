@@ -62,6 +62,42 @@ int main(int argc, char** argv) {
           "runner rejects missing project arguments with usage exit code");
 
     const std::string rootString = root.string();
+    const char* extraArguments[] = {
+        runner.c_str(), rootString.c_str(), "120", "unexpected", nullptr
+    };
+    const int extraArgs = launch(runner, 4, extraArguments);
+    check(extraArgs == 2,
+          "runner rejects unexpected extra arguments with usage exit code");
+
+    const char* nonNumericFrames[] = {
+        runner.c_str(), rootString.c_str(), "abc", nullptr
+    };
+    check(launch(runner, 3, nonNumericFrames) == 1,
+          "runner rejects non-numeric frame counts as validation failures");
+
+    const char* trailingFrameCharacters[] = {
+        runner.c_str(), rootString.c_str(), "120frames", nullptr
+    };
+    check(launch(runner, 3, trailingFrameCharacters) == 1,
+          "runner rejects frame counts with trailing non-numeric characters");
+
+    const char* zeroFrames[] = {
+        runner.c_str(), rootString.c_str(), "0", nullptr
+    };
+    check(launch(runner, 3, zeroFrames) == 1,
+          "runner rejects a zero frame count");
+
+    const char* negativeFrames[] = {
+        runner.c_str(), rootString.c_str(), "-1", nullptr
+    };
+    check(launch(runner, 3, negativeFrames) == 1,
+          "runner rejects a negative frame count");
+
+    const char* excessiveFrames[] = {
+        runner.c_str(), rootString.c_str(), "3601", nullptr
+    };
+    check(launch(runner, 3, excessiveFrames) == 1,
+          "runner rejects frame counts above the supported maximum");
     const char* tooFewFrames[] = { runner.c_str(), rootString.c_str(), "60", nullptr };
     const int shortRun = launch(runner, 3, tooFewFrames);
     check(shortRun == 1,
