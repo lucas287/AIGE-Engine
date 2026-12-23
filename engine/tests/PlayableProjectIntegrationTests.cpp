@@ -135,6 +135,17 @@ int main(int argc, char** argv) {
         project.setDefaultScene("Scenes/PlayableDemo.aige") && project.save(&projectError);
     check(defaultSceneConfigured, "configure the generated playable scene as the project default");
 
+    Project reopenedProject;
+    check(Project::open(projectRoot, reopenedProject, &projectError),
+          "reopen the generated project from its persisted project.aige configuration");
+    check(reopenedProject.name() == "PlayableIntegration" &&
+          reopenedProject.defaultScene() == "Scenes/PlayableDemo.aige" &&
+          reopenedProject.rootPath() == fs::absolute(projectRoot).lexically_normal() &&
+          fs::is_directory(reopenedProject.assetsPath()) &&
+          fs::is_directory(reopenedProject.scenesPath()) &&
+          fs::is_directory(reopenedProject.scriptsPath()),
+          "reopened project preserves its identity, default scene, and standard directories");
+
     const std::string cubeObj =
         "v -0.5 -0.5 -0.5\n"
         "v 0.5 -0.5 -0.5\n"
