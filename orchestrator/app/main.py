@@ -1558,7 +1558,7 @@ def structured_test_output(result: dict) -> str:
             "status", "project_under_test", "script_count", "mesh_assets_verified",
             "physics_body_count", "primary_camera_count", "camera_script_count", "camera_follow_tested", "directional_light_count",
             "frames_executed", "player_physics_verified", "player_grounded_after_settle",
-            "player_movement_tested", "wasd_tested", "camera_follow_tested",
+            "player_movement_tested", "wasd_tested",
         )
         compact_report = (
             {field: report.get(field) for field in report_fields if field in report}
