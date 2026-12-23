@@ -577,6 +577,26 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     }
 
+    // A generated project's mesh references must remain resolvable when the
+    // saved project is reopened by the standalone validation runner.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_MissingPlayerMesh";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path missingMesh = variantRoot / "Assets" / "Models" / "player.obj";
+        std::error_code removeError;
+        const bool removed = !copyError && fs::remove(missingMesh, removeError) && !removeError;
+        const int exitCode = removed
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(removed && exitCode != 0,
+              "actual runner rejects a project whose referenced Player mesh is missing");
+        fs::remove_all(variantRoot, copyError);
+    }
+
     // Scene::setPhysics intentionally rejects invalid components. To test the
     // runner's persisted-project boundary, corrupt only the serialized Player
     // physics fields after copying a valid, saved project.
