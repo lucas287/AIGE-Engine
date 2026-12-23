@@ -555,6 +555,28 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     };
 
+    // A saved project must not pass validation when a referenced Lua asset
+    // disappears after generation. This exercises script resolution at the
+    // runner boundary, not only the editor's pre-apply asset checks.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_MissingPlayerScript";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path missingScript = variantRoot / "Assets" / "character_controller.lua";
+        const bool copied = !copyError;
+        std::error_code removeError;
+        const bool removed = copied && fs::remove(missingScript, removeError) && !removeError;
+        const int exitCode = removed
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(removed && exitCode != 0,
+              "actual runner rejects a project whose referenced Player Lua script is missing");
+        fs::remove_all(variantRoot, copyError);
+    }
+
     // Scene::setPhysics intentionally rejects invalid components. To test the
     // runner's persisted-project boundary, corrupt only the serialized Player
     // physics fields after copying a valid, saved project.
