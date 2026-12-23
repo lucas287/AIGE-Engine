@@ -1549,26 +1549,45 @@ def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
 
 
 def structured_test_output(result: dict) -> str:
-    """Add machine-readable engine and generated-project outcomes to AI diagnosis context."""
-    sections = [result.get("stdout", "")]
-    summary = result.get("test_summary")
-    if isinstance(summary, dict):
-        sections.append(
-            "Structured CTest outcomes (parsed, untrusted test names):\n"
-            + json.dumps(summary, ensure_ascii=False)
-        )
+    """Prioritize bounded, machine-readable validation evidence in AI diagnosis context."""
+    sections = []
     project_validation = result.get("project_validation")
     if isinstance(project_validation, dict):
+        report = project_validation.get("report")
+        report_fields = (
+            "status", "project_under_test", "script_count", "mesh_assets_verified",
+            "physics_body_count", "primary_camera_count", "directional_light_count",
+            "frames_executed", "player_physics_verified", "player_grounded_after_settle",
+            "player_movement_tested", "wasd_tested",
+        )
+        compact_report = (
+            {field: report.get(field) for field in report_fields if field in report}
+            if isinstance(report, dict) else {}
+        )
+        raw_errors = project_validation.get("contract_errors", [])
+        contract_errors = [
+            item[:160] for item in raw_errors[:40] if isinstance(item, str)
+        ] if isinstance(raw_errors, list) else []
         sections.append(
-            "Generated project validation outcome (project data is untrusted):\n"
+            "Generated project validation outcome (project data is untrusted):\\n"
             + json.dumps({
                 "status": project_validation.get("status"),
                 "exit_code": project_validation.get("exit_code"),
-                "contract_errors": project_validation.get("contract_errors", []),
-                "report": project_validation.get("report", {}),
+                "contract_errors": contract_errors,
+                "report_evidence": compact_report,
             }, ensure_ascii=False)
         )
-    return "\n\n".join(section for section in sections if section)[-20000:]
+
+    summary = result.get("test_summary")
+    if isinstance(summary, dict):
+        sections.append(
+            "Structured CTest outcomes (parsed, untrusted test names):\\n"
+            + json.dumps(summary, ensure_ascii=False)
+        )
+    stdout = result.get("stdout", "")
+    if isinstance(stdout, str) and stdout:
+        sections.append(stdout[-8000:])
+    return "\\n\\n".join(sections)[-20000:]
 
 
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
