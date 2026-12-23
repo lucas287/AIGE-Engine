@@ -470,35 +470,61 @@ int main(int argc, char** argv) {
         },
         "actual runner rejects a project where the Player cannot become grounded");
 
-    expectRunnerRejection("InvalidPlayerMass",
-        [](Scene& scene) {
-            for (const EntityId id : scene.entities()) {
-                const auto* name = scene.name(id);
-                const auto* physics = scene.physics(id);
-                if (name && name->value == "Player" && physics) {
-                    PhysicsComponent invalid = *physics;
-                    invalid.body.mass = 0.0f;
-                    return scene.setPhysics(id, invalid);
-                }
-            }
-            return false;
-        },
-        "actual runner rejects a Player with non-positive dynamic mass");
+    const auto expectPersistedPhysicsRejection = [&](const std::string& variantName,
+                                                       const std::string& validFields,
+                                                       const std::string& invalidFields,
+                                                       const char* assertion) {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            ("AIGE_PlayableProject_" + variantName);
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        if (copyError) {
+            check(false, assertion);
+            return;
+        }
 
-    expectRunnerRejection("InvalidPlayerCollider",
-        [](Scene& scene) {
-            for (const EntityId id : scene.entities()) {
-                const auto* name = scene.name(id);
-                const auto* physics = scene.physics(id);
-                if (name && name->value == "Player" && physics) {
-                    PhysicsComponent invalid = *physics;
-                    invalid.collider.halfExtents.x = 0.0f;
-                    return scene.setPhysics(id, invalid);
-                }
-            }
-            return false;
-        },
-        "actual runner rejects a Player with a zero-width collider");
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        std::ifstream input(variantScenePath, std::ios::binary);
+        std::vector<std::string> lines;
+        std::string line;
+        while (std::getline(input, line)) lines.push_back(line);
+        bool mutated = false;
+        for (std::string& sceneLine : lines) {
+            if (sceneLine.find("\\"Player\\"") == std::string::npos) continue;
+            const std::size_t field = sceneLine.find(validFields);
+            if (field == std::string::npos) break;
+            sceneLine.replace(field, validFields.size(), invalidFields);
+            mutated = true;
+            break;
+        }
+        input.close();
+
+        bool saved = mutated;
+        if (saved) {
+            std::ofstream output(variantScenePath, std::ios::binary | std::ios::trunc);
+            saved = static_cast<bool>(output);
+            for (const std::string& sceneLine : lines) output << sceneLine << '\\n';
+            saved = saved && output.good();
+        }
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(saved && exitCode != 0, assertion);
+        fs::remove_all(variantRoot, copyError);
+    };
+
+    // Scene::setPhysics intentionally rejects invalid components. To test the
+    // runner's persisted-project boundary, corrupt only the serialized Player
+    // physics fields after copying a valid, saved project.
+    expectPersistedPhysicsRejection("InvalidPlayerMass",
+        "0.5 0.5 0.5 1 ", "0.5 0.5 0.5 0 ",
+        "actual runner rejects a persisted Player with non-positive dynamic mass");
+
+    expectPersistedPhysicsRejection("InvalidPlayerCollider",
+        "0.5 0.5 0.5 1 ", "0 0.5 0.5 1 ",
+        "actual runner rejects a persisted Player with a zero-width collider");
 
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
