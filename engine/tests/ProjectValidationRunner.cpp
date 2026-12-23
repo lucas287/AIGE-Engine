@@ -375,8 +375,16 @@ int main(int argc, char** argv) {
         // Exercise the production jump action and prove the player returns to
         // a grounded state instead of accepting movement-only projects.
         const auto* beforeJumpTransform = scene.transform(playerId);
-        const float jumpStartY = beforeJumpTransform
-            ? beforeJumpTransform->value.position.y : 0.0f;
+        auto* jumpBody = physics.rigidBody(playerId);
+        if (!beforeJumpTransform || !jumpBody || !physics.isGrounded(scene, playerId)) {
+            scripts.stop();
+            return fail("Player must be grounded with a physics body before jump validation.");
+        }
+        const float jumpStartY = beforeJumpTransform->value.position.y;
+        // Remove any residual vertical contact velocity from the settling and
+        // camera/movement checks so gravity or terrain response cannot masquerade
+        // as a successful jump when the Lua controller ignores the jump action.
+        jumpBody->velocity.y = 0.0f;
         scripts.setKeyDown("Space", true);
         if (!stepFrame()) {
             const std::string runtimeError = scripts.lastError();
@@ -385,8 +393,7 @@ int main(int argc, char** argv) {
             return fail("Lua runtime failed while triggering the Player jump: " + runtimeError);
         }
         scripts.setKeyDown("Space", false);
-        const aige::RigidBody* jumpBody = physics.rigidBody(playerId);
-        if (!jumpBody || !std::isfinite(jumpBody->velocity.y) || jumpBody->velocity.y <= 0.0f) {
+        if (!std::isfinite(jumpBody->velocity.y) || jumpBody->velocity.y < 1.0f) {
             scripts.stop();
             return fail("Player did not trigger a physics-backed jump from the jump input.");
         }
