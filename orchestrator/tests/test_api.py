@@ -921,6 +921,37 @@ def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
     assert lines[5] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
+def test_approval_rejects_duplicate_generated_lua_paths_before_writing(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create two scripts"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "return 'player'"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts/PLAYER.lua", "script_content": "return 'enemy'"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 422
+    assert "same asset path more than once" in approved.json()["detail"]
+    scripts = project / "Assets" / "Scripts"
+    assert not scripts.exists() or list(scripts.iterdir()) == []
+    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
