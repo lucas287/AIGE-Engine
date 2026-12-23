@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import pytest
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
@@ -334,6 +335,8 @@ def test_playable_scene_report_passes_complete_player_setup():
 def test_player_spawn_clearance_passes_when_player_stands_above_floor():
     actions = [
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "create_entity", "name": "Sun"},
         {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
         {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4],
          "is_static": False, "use_gravity": True},
@@ -4855,6 +4858,63 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
 
 
 
+def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_path, monkeypatch):
+    """The orchestrator must serialize byte-for-byte the protocol fixture parsed by C++."""
+    workspace = tmp_path / "workspace"
+    (workspace / "contract_demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "contract_demo",
+        "instruction": "Create a protocol contract scene",
+    })
+    assert created.status_code in (200, 202), created.text
+    task_id = created.json()["task_id"]
+
+    actions = [
+        {"type": "create_scene", "name": "Contract_Scene"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "create_entity", "name": "Sun"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [1, 2, 3], "scale": [1, 1, 1]},
+        {"type": "set_physics", "entity_id": "Player", "mass": 1,
+         "restitution": 0, "use_gravity": True, "is_static": False,
+         "half_extents": [0.5, 0.5, 0.5]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65, "near_plane": 0.1, "far_plane": 800,
+         "primary": True},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1, 0.95, 0.8], "intensity": 2},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt)\\nend\\n"},
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+
+    fixture_path = (
+        Path(__file__).resolve().parents[2]
+        / "tests" / "fixtures" / "approved_plan_v1_contract.txt"
+    )
+    expected = fixture_path.read_text(encoding="utf-8").replace(
+        "{{TASK_ID}}", task_id
+    )
+    actual = (
+        workspace / "contract_demo" / ".aige" / "ai" / "approved.plan"
+    ).read_text(encoding="utf-8")
+    assert actual == expected
+    assert (
+        workspace / "contract_demo" / "Assets" / "Scripts" / "player.lua"
+    ).read_text(encoding="utf-8") == "function OnUpdate(dt)\\nend\\n"
+
+
 def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypatch):
     """Exercise the full orchestrator lifecycle from generated plan to editor receipt."""
     workspace = tmp_path / "workspace"
@@ -5219,3 +5279,144 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+
+
+def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
+    """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
+    import os
+
+    if os.getenv("AIGE_RUN_LIVE_PROVIDER_TESTS") != "1":
+        pytest.skip("Set AIGE_RUN_LIVE_PROVIDER_TESTS=1 to call the configured live provider")
+    if not os.getenv("OPENAI_API_KEY", "").strip():
+        pytest.fail("AIGE_RUN_LIVE_PROVIDER_TESTS=1 requires OPENAI_API_KEY")
+
+    actions = providers.generate_actions(
+        (
+            "Create a tiny but complete playable third-person 3D survival prototype "
+            "in the current scene. Include a visible walkable ground with static "
+            "collision, a visible Player with dynamic gravity-enabled physics, a "
+            "Lua controller that supports directional movement and jumping using "
+            "documented AIGE APIs, one primary third-person follow camera, and a "
+            "directional light. Reuse the default camera and light when present. "
+            "Keep the scene small and the plan below 40 actions."
+        ),
+        [
+            {
+                "path": "Scenes/Main.aige",
+                "category": "scene",
+                "content": (
+                    "Current scene is a new empty starter scene. It contains the "
+                    "default entities Main Camera and Directional Light."
+                ),
+            }
+        ],
+        "openai",
+    )
+
+    assert isinstance(actions, list) and actions, "Live provider returned no actions"
+    assert len(actions) <= 40, f"Live plan exceeded its requested budget: {len(actions)} actions"
+    assert all(isinstance(action, dict) and isinstance(action.get("type"), str) for action in actions)
+
+    # Validate every live response against the exact action model used by the API.
+    # This catches hallucinated action types, unknown fields, and malformed values
+    # before a human can approve the plan for editor execution.
+    validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
+    assert len(validated_actions) == len(actions)
+
+    created_entities = {
+        action.get("name")
+        for action in actions
+        if action.get("type") == "create_entity"
+    }
+    assert "Player" in created_entities, "Live plan did not create a Player entity"
+
+    physics_actions = {
+        action.get("entity_id"): action
+        for action in actions
+        if action.get("type") == "set_physics"
+    }
+    player_physics = physics_actions.get("Player")
+    assert player_physics is not None, "Live plan did not configure Player physics"
+    assert player_physics.get("is_static") is False, "Player must have dynamic physics"
+    assert player_physics.get("use_gravity") is True, "Player physics must use gravity"
+    assert any(
+        action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+        for action in actions
+    ), "Live plan did not provide any static ground/world collision"
+
+    assert any(
+        action.get("type") == "set_camera" and action.get("primary") is True
+        for action in actions
+    ), "Live plan did not configure a primary camera"
+    assert any(
+        action.get("type") == "set_directional_light"
+        for action in actions
+    ), "Live plan did not configure directional lighting"
+
+    player_scripts = [
+        action for action in actions
+        if action.get("type") == "create_lua_script"
+        and action.get("entity_id") == "Player"
+    ]
+    assert player_scripts, "Live plan did not create a Lua controller for Player"
+    script_content = player_scripts[0].get("script_content") or ""
+    assert "OnUpdate" in script_content, "Player Lua controller has no OnUpdate"
+    assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
+    assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
+    assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
+
+    # Exercise the real API validation + explicit-approval handoff using the
+    # exact actions returned by the live provider. This still does not pretend
+    # that the native editor has consumed the handoff or that runtime passed.
+    workspace = tmp_path / "workspace"
+    project = workspace / "live_vertical_slice"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "live_vertical_slice",
+        "instruction": "Live OpenAI playable vertical-slice integration smoke test",
+    })
+    assert created.status_code == 200, created.text
+    task_id = created.json()["task_id"]
+
+    planned = client.post(
+        f"/api/tasks/{task_id}/plan",
+        json={"provider": "openai", "actions": actions},
+    )
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["status"] == "planned"
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    handoff = project / ".aige" / "ai" / "approved.plan"
+    assert handoff.is_file(), "Approval did not publish the native editor handoff"
+    handoff_lines = handoff.read_text(encoding="utf-8").splitlines()
+    assert handoff_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert handoff_lines[1] == task_id
+    assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
+    assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
+
+    generated_player_script = next(
+        action for action in player_scripts
+        if action.get("type") == "create_lua_script"
+    )
+    generated_script_path = (
+        project / "Assets" / generated_player_script["script_path"]
+    )
+    assert generated_script_path.is_file(), "Approval did not persist the generated Player Lua script"
+    assert generated_script_path.read_text(encoding="utf-8") == script_content
+
+    status = client.get(f"/api/tasks/{task_id}")
+    assert status.status_code == 200
+    assert status.json()["status"] == "approved"
+    assert status.json()["handoff_state"] == "waiting_for_editor"

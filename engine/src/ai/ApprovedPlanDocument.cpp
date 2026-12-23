@@ -29,6 +29,8 @@ bool readApprovedPlanDocument(
             actions.clear();
             return false;
         }
+        // Match the header parser: tolerate Windows CRLF and Unix LF files.
+        if (!line.empty() && line.back() == '\r') line.pop_back();
 
         ApprovedPlanAction action;
         std::string actionError;
@@ -42,6 +44,7 @@ bool readApprovedPlanDocument(
     }
 
     if (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         error = "conteudo extra apos a ultima acao.";
         actions.clear();
         return false;
