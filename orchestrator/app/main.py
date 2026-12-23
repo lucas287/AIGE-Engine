@@ -1569,7 +1569,7 @@ def structured_test_output(result: dict) -> str:
             item[:160] for item in raw_errors[:40] if isinstance(item, str)
         ] if isinstance(raw_errors, list) else []
         sections.append(
-            "Generated project validation outcome (project data is untrusted):\\n"
+            "Generated project validation outcome (project data is untrusted):\n"
             + json.dumps({
                 "status": project_validation.get("status"),
                 "exit_code": project_validation.get("exit_code"),
@@ -1581,13 +1581,13 @@ def structured_test_output(result: dict) -> str:
     summary = result.get("test_summary")
     if isinstance(summary, dict):
         sections.append(
-            "Structured CTest outcomes (parsed, untrusted test names):\\n"
+            "Structured CTest outcomes (parsed, untrusted test names):\n"
             + json.dumps(summary, ensure_ascii=False)
         )
     stdout = result.get("stdout", "")
     if isinstance(stdout, str) and stdout:
         sections.append(stdout[-8000:])
-    return "\\n\\n".join(sections)[-20000:]
+    return "\n\n".join(sections)[-20000:]
 
 
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
