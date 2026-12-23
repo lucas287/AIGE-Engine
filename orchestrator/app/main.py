@@ -2665,7 +2665,8 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     existing_scripts = set()
     slash = chr(92)
     def normalize_script_path(value: str) -> str:
-        normalized = value.replace(slash, "/").strip("/").casefold()
+        parts = [part for part in value.replace(slash, "/").split("/") if part not in {"", "."}]
+        normalized = "/".join(parts).casefold()
         return normalized[7:] if normalized.startswith("assets/") else normalized
 
     for item in files:
