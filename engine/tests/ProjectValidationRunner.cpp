@@ -185,6 +185,7 @@ int main(int argc, char** argv) {
     std::size_t primaryCameraCount = 0;
     std::size_t directionalLightCount = 0;
     std::size_t cameraScriptCount = 0;
+    aige::EntityId primaryCameraId = aige::InvalidEntity;
     for (const aige::EntityId id : scene.entities()) {
         const auto* name = scene.name(id);
         const auto* script = scene.script(id);
@@ -196,6 +197,7 @@ int main(int argc, char** argv) {
         }
         if (const auto* camera = scene.camera(id); camera && camera->primary) {
             ++primaryCameraCount;
+            primaryCameraId = id;
             if (script && script->enabled) ++cameraScriptCount;
         }
         if (scene.directionalLight(id)) ++directionalLightCount;
@@ -218,11 +220,17 @@ int main(int argc, char** argv) {
         return fail("Playable project validation requires Player to have finite positive collider half-extents.");
     if (primaryCameraCount == 0)
         return fail("Playable project validation requires a primary camera.");
+    if (cameraScriptCount == 0 || primaryCameraId == aige::InvalidEntity)
+        return fail("Playable project validation requires an enabled Lua controller on the primary camera.");
     if (directionalLightCount == 0)
         return fail("Playable project validation requires at least one directional light.");
 
     bool movementTested = false;
     bool wasdTested = false;
+    bool cameraFollowTested = false;
+    float cameraFollowDistance = 0.0f;
+    float cameraPositionChange = 0.0f;
+    float cameraAimError = 0.0f;
     float playerMovement = 0.0f;
     float movementW = 0.0f;
     float movementS = 0.0f;
@@ -241,6 +249,12 @@ int main(int argc, char** argv) {
             scripts.stop();
             return fail("Player did not become grounded during the bounded settling period.");
         }
+        const auto* initialCameraTransform = scene.transform(primaryCameraId);
+        if (!initialCameraTransform) {
+            scripts.stop();
+            return fail("Primary camera has no transform component.");
+        }
+        const glm::vec3 initialCameraPosition = initialCameraTransform->value.position;
 
         const auto measureDirection = [&](const std::string& key, float& distance,
                                           float& forwardProjection) {
@@ -318,6 +332,37 @@ int main(int argc, char** argv) {
         movementTested = true;
         wasdTested = true;
         playerMovement = movementW;
+
+        // Verify the production camera controller follows the player and aims at it.
+        const auto* finalPlayerTransform = scene.transform(playerId);
+        const auto* finalCameraTransform = scene.transform(primaryCameraId);
+        if (!finalPlayerTransform || !finalCameraTransform) {
+            scripts.stop();
+            return fail("Could not read final player/camera transforms for follow validation.");
+        }
+        const glm::vec3 finalPlayerPosition = finalPlayerTransform->value.position;
+        const glm::vec3 finalCameraPosition = finalCameraTransform->value.position;
+        cameraPositionChange = glm::length(finalCameraPosition - initialCameraPosition);
+        const glm::vec3 cameraToPlayer = finalPlayerPosition - finalCameraPosition;
+        cameraFollowDistance = glm::length(cameraToPlayer);
+        const float expectedYaw = std::atan2(cameraToPlayer.x, -cameraToPlayer.z);
+        const float expectedPitch = std::atan2(
+            cameraToPlayer.y,
+            std::sqrt(cameraToPlayer.x * cameraToPlayer.x +
+                      cameraToPlayer.z * cameraToPlayer.z));
+        const float actualPitch = finalCameraTransform->value.rotationEuler.x;
+        const float actualYaw = finalCameraTransform->value.rotationEuler.y;
+        const float yawError = std::remainder(actualYaw - expectedYaw, 6.28318530718f);
+        const float pitchError = actualPitch - expectedPitch;
+        cameraAimError = std::sqrt(yawError * yawError + pitchError * pitchError);
+        if (!std::isfinite(cameraPositionChange) || cameraPositionChange < 0.02f ||
+            !std::isfinite(cameraFollowDistance) || cameraFollowDistance < 1.0f ||
+            cameraFollowDistance > 10.0f ||
+            !std::isfinite(cameraAimError) || cameraAimError > 0.20f) {
+            scripts.stop();
+            return fail("Primary camera did not demonstrably follow the moving Player and aim toward it.");
+        }
+        cameraFollowTested = true;
     }
 
     while (framesExecuted < frames) {
@@ -339,6 +384,10 @@ int main(int argc, char** argv) {
               << ",\"physics_body_count\":" << physicsBodies
               << ",\"primary_camera_count\":" << primaryCameraCount
               << ",\"camera_script_count\":" << cameraScriptCount
+              << ",\"camera_follow_tested\":" << (cameraFollowTested ? "true" : "false")
+              << ",\"camera_follow_distance\":" << cameraFollowDistance
+              << ",\"camera_position_change\":" << cameraPositionChange
+              << ",\"camera_aim_error\":" << cameraAimError
               << ",\"directional_light_count\":" << directionalLightCount
               << ",\"player_physics_verified\":true"
               << ",\"player_grounded_after_settle\":true"
