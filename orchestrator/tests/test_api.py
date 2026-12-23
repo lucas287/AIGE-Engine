@@ -335,6 +335,7 @@ def test_playable_scene_report_passes_complete_player_setup():
 def test_player_spawn_clearance_passes_when_player_stands_above_floor():
     actions = [
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
         {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
         {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4],
          "is_static": False, "use_gravity": True},
