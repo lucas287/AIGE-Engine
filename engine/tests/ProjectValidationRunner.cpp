@@ -2,6 +2,7 @@
 #include "aige/scene/Scene.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
+#include "aige/assets/ObjLoader.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -103,6 +104,12 @@ int main(int argc, char** argv) {
                 !fs::is_regular_file(meshPath))
                 return fail("Mesh asset is missing or outside Assets for entity " +
                             std::to_string(id) + ": " + mesh->assetId);
+            aige::ObjMeshData meshData;
+            std::string meshError;
+            if (!aige::ObjLoader::load(meshPath, meshData, &meshError) ||
+                meshData.positions.empty() || meshData.indices.empty())
+                return fail("Mesh asset is invalid for entity " + std::to_string(id) +
+                            ": " + mesh->assetId + " (" + meshError + ")");
         }
 
         if (const auto* script = scene.script(id); script && script->enabled)
