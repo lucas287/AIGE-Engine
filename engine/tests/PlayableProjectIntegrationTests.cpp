@@ -505,7 +505,7 @@ int main(int argc, char** argv) {
         if (saved) {
             std::ofstream output(variantScenePath, std::ios::binary | std::ios::trunc);
             saved = static_cast<bool>(output);
-            for (const std::string& sceneLine : lines) output << sceneLine << '\\n';
+            for (const std::string& sceneLine : lines) output << sceneLine << '\n';
             saved = saved && output.good();
         }
         const int exitCode = saved
