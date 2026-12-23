@@ -218,8 +218,9 @@ int main(int argc, char** argv) {
         !std::isfinite(playerHalfExtents.z) || playerHalfExtents.x <= 0.0f ||
         playerHalfExtents.y <= 0.0f || playerHalfExtents.z <= 0.0f)
         return fail("Playable project validation requires Player to have finite positive collider half-extents.");
-    if (primaryCameraCount == 0)
-        return fail("Playable project validation requires a primary camera.");
+    if (primaryCameraCount != 1)
+        return fail("Playable project validation requires exactly one primary camera; found " +
+                    std::to_string(primaryCameraCount) + ".");
     if (cameraScriptCount == 0 || primaryCameraId == aige::InvalidEntity)
         return fail("Playable project validation requires an enabled Lua controller on the primary camera.");
     if (directionalLightCount == 0)
