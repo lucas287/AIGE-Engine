@@ -798,6 +798,10 @@ int main(int argc, char** argv) {
         std::ifstream input(controllerPath, std::ios::binary);
         std::string source{std::istreambuf_iterator<char>(input),
                            std::istreambuf_iterator<char>()};
+        // Windows checkouts may use CRLF even though the fixture is authored
+        // with LF. Normalize before matching so the regression really edits
+        // the controller instead of silently skipping the negative test.
+        source.erase(std::remove(source.begin(), source.end(), '\\r'), source.end());
         const std::string jumpBlock =
             "    if input.was_action_pressed(\"jump\") then\n"
             "        physics.jump(7.0)\n"
