@@ -230,6 +230,20 @@ int main(int argc, char** argv) {
     check(generatedScene.saveToFile(scenePath.string()),
           "save the generated playable scene to disk");
 
+    Project projectAfterSceneSave;
+    const bool reopenedAfterSceneSave =
+        Project::open(projectRoot / Project::ConfigFileName, projectAfterSceneSave, &projectError);
+    check(reopenedAfterSceneSave,
+          "reopen the project configuration after the generated scene has been saved");
+    Scene defaultSceneAfterReopen;
+    const bool loadedConfiguredDefaultScene = reopenedAfterSceneSave &&
+        defaultSceneAfterReopen.loadFromFile(
+            (projectAfterSceneSave.rootPath() /
+             projectAfterSceneSave.defaultScene()).string());
+    check(loadedConfiguredDefaultScene &&
+          defaultSceneAfterReopen.entities().size() == 6,
+          "load the configured default scene through the reopened project and preserve all entities");
+
     Scene runtimeScene;
     check(runtimeScene.loadFromFile(scenePath.string()),
           "reopen the generated scene from disk");
