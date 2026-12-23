@@ -567,6 +567,15 @@ int main(int argc, char** argv) {
         },
         "actual runner rejects a project without a primary camera");
 
+    expectRunnerRejection("DuplicatePrimaryCameras",
+        [](Scene& scene) {
+            const EntityId duplicate = scene.createEntity("Duplicate Primary Camera");
+            CameraComponent camera;
+            camera.primary = true;
+            return duplicate != InvalidEntity && scene.setCamera(duplicate, camera);
+        },
+        "actual runner rejects a project with more than one primary camera");
+
     expectRunnerRejection("MissingDirectionalLight",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {

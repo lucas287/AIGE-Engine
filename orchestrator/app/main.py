@@ -1994,6 +1994,10 @@ def _generated_project_report_errors(report: dict) -> list[str]:
         if type(value) is not int or value < minimum:
             errors.append(f"invalid_or_missing_{field}")
 
+    primary_camera_count = report.get("primary_camera_count")
+    if type(primary_camera_count) is int and primary_camera_count != 1:
+        errors.append("expected_exactly_one_primary_camera")
+
     required_flags = (
         "player_physics_verified",
         "player_grounded_after_settle",
