@@ -785,6 +785,36 @@ int main(int argc, char** argv) {
         "0.5 0.5 0.5 1 0 ", "0.5 0.5 0.5 1 1.5 ",
         "actual runner rejects a persisted Player with restitution above the supported range");
 
+    // A movement controller that never handles jump must not pass the
+    // playable-project runner merely because cardinal movement works.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_MissingJumpBehavior";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path controllerPath = variantRoot / "Assets" / "character_controller.lua";
+        std::ifstream input(controllerPath, std::ios::binary);
+        std::string source{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+        const std::string jumpBlock =
+            "    if input.was_action_pressed(\\"jump\\") then\\n"
+            "        physics.jump(7.0)\\n"
+            "    end\\n";
+        const auto jumpPosition = source.find(jumpBlock);
+        const bool edited = !copyError && input.eof() &&
+            jumpPosition != std::string::npos;
+        if (edited) source.erase(jumpPosition, jumpBlock.size());
+        const bool written = edited && writeFile(controllerPath, source);
+        const int exitCode = written
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(written && exitCode == 1,
+              "actual runner rejects a Player controller without jump behavior");
+        fs::remove_all(variantRoot, copyError);
+    }
+
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
         std::cerr << failures << " playable-project integration test(s) failed.\n";
