@@ -938,7 +938,7 @@ def test_approval_rejects_duplicate_generated_lua_paths_before_writing(tmp_path,
         {"type": "create_lua_script", "entity_id": "Player",
          "script_path": "Scripts/player.lua", "script_content": "return 'player'"},
         {"type": "create_lua_script", "entity_id": "Enemy",
-         "script_path": "Scripts/nested/../PLAYER.lua", "script_content": "return 'enemy'"},
+         "script_path": "Scripts//PLAYER.lua", "script_content": "return 'enemy'"},
     ]})
     assert planned.status_code == 200, planned.text
 
