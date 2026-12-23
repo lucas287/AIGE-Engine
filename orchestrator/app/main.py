@@ -3373,10 +3373,12 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     or resolved_ai_dir not in staged_path.parent.resolve().parents):
                 raise HTTPException(status_code=400, detail="Lua backup or staging path escapes the AI data directory")
             with backup_path.open("xb") as backup_handle:
+                # Track the path immediately after exclusive creation so rollback also
+                # removes a partially written backup if a later write/flush/fsync fails.
+                applied_updates.append((backup_path, staged_path))
                 backup_handle.write(old_bytes)
                 backup_handle.flush()
                 os.fsync(backup_handle.fileno())
-            applied_updates.append((backup_path, staged_path))
             with staged_path.open("xb") as staged_handle:
                 staged_handle.write(content_bytes)
                 staged_handle.flush()
