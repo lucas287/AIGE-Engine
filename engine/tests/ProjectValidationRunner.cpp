@@ -203,6 +203,8 @@ int main(int argc, char** argv) {
 
     if (playerId == aige::InvalidEntity)
         return fail("Playable project validation requires an entity named Player with an enabled Lua script.");
+    if (!scene.mesh(playerId))
+        return fail("Playable project validation requires Player to have a mesh asset.");
     const auto* playerPhysics = scene.physics(playerId);
     if (!playerPhysics || playerPhysics->body.isStatic)
         return fail("Playable project validation requires Player to have a dynamic physics body.");
