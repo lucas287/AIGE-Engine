@@ -7,6 +7,8 @@
 #include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -48,6 +50,24 @@ int launchRunner(const std::string& executable, const std::string& projectRoot) 
     if (waitpid(child, &status, 0) < 0) return -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
 #endif
+}
+
+bool writeBmp(const std::filesystem::path& path) {
+    const std::array<std::uint8_t, 58> bytes = {
+        0x42,0x4D, 0x3A,0x00,0x00,0x00, 0x00,0x00,0x00,0x00, 0x36,0x00,0x00,0x00,
+        0x28,0x00,0x00,0x00, 0x01,0x00,0x00,0x00, 0x01,0x00,0x00,0x00,
+        0x01,0x00, 0x18,0x00, 0x00,0x00,0x00,0x00, 0x04,0x00,0x00,0x00,
+        0x13,0x0B,0x00,0x00, 0x13,0x0B,0x00,0x00, 0x00,0x00,0x00,0x00,
+        0x00,0x00,0x00,0x00, 0x33,0x22,0x11,0x00
+    };
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return false;
+    std::ofstream output(path, std::ios::binary);
+    if (!output) return false;
+    output.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    return output.good();
 }
 
 bool writeFile(const std::filesystem::path& path, const std::string& contents) {
@@ -114,6 +134,17 @@ int main(int argc, char** argv) {
     const bool defaultSceneConfigured = projectCreated &&
         project.setDefaultScene("Scenes/PlayableDemo.aige") && project.save(&projectError);
     check(defaultSceneConfigured, "configure the generated playable scene as the project default");
+
+    Project reopenedProject;
+    check(Project::open(projectRoot, reopenedProject, &projectError),
+          "reopen the generated project from its persisted project.aige configuration");
+    check(reopenedProject.name() == "PlayableIntegration" &&
+          reopenedProject.defaultScene() == "Scenes/PlayableDemo.aige" &&
+          reopenedProject.rootPath() == fs::absolute(projectRoot).lexically_normal() &&
+          fs::is_directory(reopenedProject.assetsPath()) &&
+          fs::is_directory(reopenedProject.scenesPath()) &&
+          fs::is_directory(reopenedProject.scriptsPath()),
+          "reopened project preserves its identity, default scene, and standard directories");
 
     const std::string cubeObj =
         "v -0.5 -0.5 -0.5\n"
@@ -198,6 +229,20 @@ int main(int argc, char** argv) {
     const fs::path scenePath = scenes / "PlayableDemo.aige";
     check(generatedScene.saveToFile(scenePath.string()),
           "save the generated playable scene to disk");
+
+    Project projectAfterSceneSave;
+    const bool reopenedAfterSceneSave =
+        Project::open(projectRoot / Project::ConfigFileName, projectAfterSceneSave, &projectError);
+    check(reopenedAfterSceneSave,
+          "reopen the project configuration after the generated scene has been saved");
+    Scene defaultSceneAfterReopen;
+    const bool loadedConfiguredDefaultScene = reopenedAfterSceneSave &&
+        defaultSceneAfterReopen.loadFromFile(
+            (projectAfterSceneSave.rootPath() /
+             projectAfterSceneSave.defaultScene()).string());
+    check(loadedConfiguredDefaultScene &&
+          defaultSceneAfterReopen.entities().size() == 6,
+          "load the configured default scene through the reopened project and preserve all entities");
 
     Scene runtimeScene;
     check(runtimeScene.loadFromFile(scenePath.string()),
@@ -431,6 +476,56 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     };
 
+    const auto expectRunnerAcceptance = [&](const std::string& variantName,
+                                            const auto& mutateScene,
+                                            const char* assertion) {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            ("AIGE_PlayableProject_" + variantName);
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        if (copyError) {
+            check(false, assertion);
+            return;
+        }
+        Scene variantScene;
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        const bool loaded = variantScene.loadFromFile(variantScenePath.string());
+        const bool mutated = loaded && mutateScene(variantScene);
+        const bool saved = mutated && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : -1;
+        check(saved && exitCode == 0, assertion);
+        fs::remove_all(variantRoot, copyError);
+    };
+
+    expectRunnerAcceptance("StaticZeroMass",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                const auto* component = scene.physics(id);
+                if (!name || name->value != "Wall" || !component || !component->body.isStatic)
+                    continue;
+                PhysicsComponent updated = *component;
+                updated.body.mass = 0.0f;
+                return scene.setPhysics(id, updated);
+            }
+            return false;
+        },
+        "actual runner accepts a static physics body with zero mass");
+
+    expectRunnerRejection("MissingPlayerMeshComponent",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (name && name->value == "Player") return scene.setMesh(id, "");
+            }
+            return false;
+        },
+        "actual runner rejects a Player without a mesh component");
+
     expectRunnerRejection("MissingPlayerPhysics",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
@@ -440,6 +535,27 @@ int main(int argc, char** argv) {
             return false;
         },
         "actual runner rejects a Player without dynamic physics");
+
+    expectRunnerRejection("MissingMaterialTexture",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (!name || name->value != "Player") continue;
+                MaterialComponent material;
+                material.texturePath = "Textures/player.png";
+                return scene.setMaterial(id, material);
+            }
+            return false;
+        },
+        "actual runner rejects a referenced material texture that is missing");
+
+    Scene texturePathGuard;
+    const EntityId textureGuardEntity = texturePathGuard.createEntity("TexturePathGuard");
+    MaterialComponent escapingTexture;
+    escapingTexture.texturePath = "../outside.png";
+    check(textureGuardEntity != InvalidEntity &&
+          !texturePathGuard.setMaterial(textureGuardEntity, escapingTexture),
+          "scene rejects material texture paths that escape Assets");
 
     expectRunnerRejection("MissingPrimaryCamera",
         [](Scene& scene) {
@@ -469,6 +585,192 @@ int main(int argc, char** argv) {
             return false;
         },
         "actual runner rejects a project where the Player cannot become grounded");
+
+    const auto expectPersistedPhysicsRejection = [&](const std::string& variantName,
+                                                       const std::string& validFields,
+                                                       const std::string& invalidFields,
+                                                       const char* assertion) {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            ("AIGE_PlayableProject_" + variantName);
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        if (copyError) {
+            check(false, assertion);
+            return;
+        }
+
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        std::ifstream input(variantScenePath, std::ios::binary);
+        std::vector<std::string> lines;
+        std::string line;
+        while (std::getline(input, line)) lines.push_back(line);
+        bool mutated = false;
+        for (std::string& sceneLine : lines) {
+            if (sceneLine.find("\"Player\"") == std::string::npos) continue;
+            const std::size_t field = sceneLine.find(validFields);
+            if (field == std::string::npos) break;
+            sceneLine.replace(field, validFields.size(), invalidFields);
+            mutated = true;
+            break;
+        }
+        input.close();
+
+        bool saved = mutated;
+        if (saved) {
+            std::ofstream output(variantScenePath, std::ios::binary | std::ios::trunc);
+            saved = static_cast<bool>(output);
+            for (const std::string& sceneLine : lines) output << sceneLine << '\n';
+            saved = saved && output.good();
+        }
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(saved && exitCode != 0, assertion);
+        fs::remove_all(variantRoot, copyError);
+    };
+
+    // A saved project must not pass validation when a referenced Lua asset
+    // disappears after generation. This exercises script resolution at the
+    // runner boundary, not only the editor's pre-apply asset checks.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_MissingPlayerScript";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path missingScript = variantRoot / "Assets" / "character_controller.lua";
+        const bool copied = !copyError;
+        std::error_code removeError;
+        const bool removed = copied && fs::remove(missingScript, removeError) && !removeError;
+        const int exitCode = removed
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(removed && exitCode != 0,
+              "actual runner rejects a project whose referenced Player Lua script is missing");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // A generated project's mesh references must remain resolvable when the
+    // saved project is reopened by the standalone validation runner.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_MissingPlayerMesh";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path missingMesh = variantRoot / "Assets" / "Models" / "player.obj";
+        std::error_code removeError;
+        const bool removed = !copyError && fs::remove(missingMesh, removeError) && !removeError;
+        const int exitCode = removed
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(removed && exitCode != 0,
+              "actual runner rejects a project whose referenced Player mesh is missing");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // Existing files are not sufficient: every referenced OBJ must parse
+    // into a usable triangle mesh through the production importer.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_InvalidPlayerMesh";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path invalidMesh = variantRoot / "Assets" / "Models" / "player.obj";
+        const bool written = !copyError &&
+            writeFile(invalidMesh, "v 0 0 0\nf 1 2 3\n");
+        const int exitCode = written
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(written && exitCode != 0,
+              "actual runner rejects a referenced OBJ file that cannot produce a valid mesh");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // A present texture file must also decode successfully through the
+    // production ImageLoader; filesystem existence alone is insufficient.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_InvalidMaterialTexture";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        Scene variantScene;
+        const bool loaded = !copyError && variantScene.loadFromFile(variantScenePath.string());
+        EntityId playerId = InvalidEntity;
+        if (loaded) {
+            for (const EntityId id : variantScene.entities()) {
+                const auto* name = variantScene.name(id);
+                if (name && name->value == "Player") { playerId = id; break; }
+            }
+        }
+        MaterialComponent material;
+        material.texturePath = "Textures/player.png";
+        const bool configured = playerId != InvalidEntity &&
+            variantScene.setMaterial(playerId, material);
+        const fs::path texturePath = variantRoot / "Assets" / "Textures" / "player.png";
+        const bool written = configured && writeFile(texturePath, "not a valid image");
+        const bool saved = written && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(saved && exitCode != 0,
+              "actual runner rejects a present but undecodable material texture");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // A valid image in Assets must be accepted, proving texture validation
+    // does not reject supported image formats.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_ValidMaterialTexture";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        Scene variantScene;
+        const bool loaded = !copyError && variantScene.loadFromFile(variantScenePath.string());
+        EntityId playerId = InvalidEntity;
+        if (loaded) {
+            for (const EntityId id : variantScene.entities()) {
+                const auto* name = variantScene.name(id);
+                if (name && name->value == "Player") { playerId = id; break; }
+            }
+        }
+        MaterialComponent material;
+        material.texturePath = "Textures/player.bmp";
+        const bool configured = playerId != InvalidEntity &&
+            variantScene.setMaterial(playerId, material);
+        const bool written = configured &&
+            writeBmp(variantRoot / "Assets" / "Textures" / "player.bmp");
+        const bool saved = written && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : -1;
+        check(saved && exitCode == 0,
+              "actual runner accepts a valid supported material texture inside Assets");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // Scene::setPhysics intentionally rejects invalid components. To test the
+    // runner's persisted-project boundary, corrupt only the serialized Player
+    // physics fields after copying a valid, saved project.
+    expectPersistedPhysicsRejection("InvalidPlayerMass",
+        "0.5 0.5 0.5 1 ", "0.5 0.5 0.5 0 ",
+        "actual runner rejects a persisted Player with non-positive dynamic mass");
+
+    expectPersistedPhysicsRejection("InvalidPlayerCollider",
+        "0.5 0.5 0.5 1 ", "0 0.5 0.5 1 ",
+        "actual runner rejects a persisted Player with a zero-width collider");
 
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {

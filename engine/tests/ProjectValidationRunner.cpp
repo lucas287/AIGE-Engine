@@ -2,6 +2,8 @@
 #include "aige/scene/Scene.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
+#include "aige/assets/ObjLoader.hpp"
+#include "aige/assets/ImageLoader.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -96,6 +98,8 @@ int main(int argc, char** argv) {
     aige::PhysicsWorld physics;
     std::size_t physicsBodies = 0;
     std::size_t scriptsFound = 0;
+    std::size_t meshAssetsVerified = 0;
+    std::size_t textureAssetsVerified = 0;
     for (const aige::EntityId id : scene.entities()) {
         if (const auto* mesh = scene.mesh(id)) {
             fs::path meshPath;
@@ -103,6 +107,29 @@ int main(int argc, char** argv) {
                 !fs::is_regular_file(meshPath))
                 return fail("Mesh asset is missing or outside Assets for entity " +
                             std::to_string(id) + ": " + mesh->assetId);
+            aige::ObjMeshData meshData;
+            std::string meshError;
+            if (!aige::ObjLoader::load(meshPath, meshData, &meshError) ||
+                meshData.positions.empty() || meshData.indices.empty())
+                return fail("Mesh asset is invalid for entity " + std::to_string(id) +
+                            ": " + mesh->assetId + " (" + meshError + ")");
+            ++meshAssetsVerified;
+        }
+
+        if (const auto* material = scene.material(id);
+            material && !material->texturePath.empty()) {
+            fs::path texturePath;
+            if (!resolveInside(project.assetsPath(), fs::path(material->texturePath), texturePath) ||
+                !fs::is_regular_file(texturePath))
+                return fail("Material texture is missing or outside Assets for entity " +
+                            std::to_string(id) + ": " + material->texturePath);
+            aige::ImageData imageData;
+            std::string imageError;
+            if (!aige::ImageLoader::load(texturePath, imageData, &imageError))
+                return fail("Material texture is invalid for entity " +
+                            std::to_string(id) + ": " + material->texturePath +
+                            " (" + imageError + ")");
+            ++textureAssetsVerified;
         }
 
         if (const auto* script = scene.script(id); script && script->enabled)
@@ -110,6 +137,16 @@ int main(int argc, char** argv) {
 
         const auto* component = scene.physics(id);
         if (!component) continue;
+        const float mass = component->body.mass;
+        const glm::vec3 halfExtents = component->collider.halfExtents;
+        if (!std::isfinite(mass) || (!component->body.isStatic && mass <= 0.0f))
+            return fail("Physics body for entity " + std::to_string(id) +
+                        " must have a finite mass and dynamic bodies must have positive mass.");
+        if (!std::isfinite(halfExtents.x) || !std::isfinite(halfExtents.y) ||
+            !std::isfinite(halfExtents.z) || halfExtents.x <= 0.0f ||
+            halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
+            return fail("Physics collider for entity " + std::to_string(id) +
+                        " must have finite positive half-extents.");
         aige::RigidBody body;
         body.mass = component->body.mass;
         body.restitution = component->body.restitution;
@@ -166,9 +203,19 @@ int main(int argc, char** argv) {
 
     if (playerId == aige::InvalidEntity)
         return fail("Playable project validation requires an entity named Player with an enabled Lua script.");
+    if (!scene.mesh(playerId))
+        return fail("Playable project validation requires Player to have a mesh asset.");
     const auto* playerPhysics = scene.physics(playerId);
     if (!playerPhysics || playerPhysics->body.isStatic)
         return fail("Playable project validation requires Player to have a dynamic physics body.");
+    const float playerMass = playerPhysics->body.mass;
+    const glm::vec3 playerHalfExtents = playerPhysics->collider.halfExtents;
+    if (!std::isfinite(playerMass) || playerMass <= 0.0f)
+        return fail("Playable project validation requires Player to have a finite positive physics mass.");
+    if (!std::isfinite(playerHalfExtents.x) || !std::isfinite(playerHalfExtents.y) ||
+        !std::isfinite(playerHalfExtents.z) || playerHalfExtents.x <= 0.0f ||
+        playerHalfExtents.y <= 0.0f || playerHalfExtents.z <= 0.0f)
+        return fail("Playable project validation requires Player to have finite positive collider half-extents.");
     if (primaryCameraCount == 0)
         return fail("Playable project validation requires a primary camera.");
     if (directionalLightCount == 0)
@@ -287,6 +334,8 @@ int main(int argc, char** argv) {
               << "\",\"scene\":\"" << jsonEscape(project.defaultScene())
               << "\",\"entity_count\":" << scene.entities().size()
               << ",\"script_count\":" << scriptsFound
+              << ",\"mesh_assets_verified\":" << meshAssetsVerified
+              << ",\"texture_assets_verified\":" << textureAssetsVerified
               << ",\"physics_body_count\":" << physicsBodies
               << ",\"primary_camera_count\":" << primaryCameraCount
               << ",\"camera_script_count\":" << cameraScriptCount
