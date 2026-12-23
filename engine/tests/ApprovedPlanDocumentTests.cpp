@@ -76,6 +76,34 @@ int main() {
               actions.size() == 1,
               "accept a document ending with a single newline");
     }
+    {
+        std::ifstream fixture(std::filesystem::path(AIGE_REPO_ROOT) /
+            "tests" / "fixtures" / "approved_plan_v1_contract.txt", std::ios::binary);
+        std::string fixtureText{
+            std::istreambuf_iterator<char>(fixture),
+            std::istreambuf_iterator<char>()};
+        const std::string placeholder = "{{TASK_ID}}";
+        const auto marker = fixtureText.find(placeholder);
+        if (marker != std::string::npos) {
+            fixtureText.replace(marker, placeholder.size(),
+                "task-0123456789abcdef0123456789abcdef");
+        }
+        std::istringstream input(fixtureText);
+        std::string taskId, error;
+        std::vector<ApprovedPlanAction> actions;
+        check(fixture.good() || fixture.eof(),
+              "load the shared Python/C++ approved-plan contract fixture");
+        check(readApprovedPlanDocument(input, taskId, actions, error) &&
+              taskId == "task-0123456789abcdef0123456789abcdef" &&
+              actions.size() == 7 && actions.front().type == "CREATE_SCENE" &&
+              actions[1].type == "CREATE_ENTITY" &&
+              actions[2].type == "SET_TRANSFORM" &&
+              actions[3].type == "SET_PHYSICS" &&
+              actions[4].type == "SET_CAMERA" &&
+              actions[5].type == "SET_DIRECTIONAL_LIGHT" &&
+              actions[6].type == "ATTACH_LUA_SCRIPT",
+              "native C++ parser accepts the shared orchestrator handoff fixture");
+    }
     if (failures) return 1;
     std::cout << "All approved-plan document tests passed.\n";
     return 0;
