@@ -3289,9 +3289,6 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=400, detail="Assets directory escapes the project")
     for asset_path, content, expected_hash in script_updates:
         relative = Path(asset_path)
-        if asset_path in seen_update_paths:
-            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
-        seen_update_paths.add(asset_path)
         candidate = assets_root_for_updates.joinpath(*relative.parts)
         cursor = assets_root_for_updates
         for part in relative.parts:
@@ -3303,6 +3300,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         final_path = candidate.resolve(strict=True)
         if assets_root_for_updates not in final_path.parents:
             raise HTTPException(status_code=422, detail="Updated Lua script resolves outside Assets")
+        normalized_update_path = final_path.as_posix().casefold()
+        if normalized_update_path in seen_update_paths:
+            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
+        seen_update_paths.add(normalized_update_path)
         old_bytes = final_path.read_bytes()
         if hashlib.sha256(old_bytes).hexdigest() != expected_hash:
             raise HTTPException(status_code=409, detail=f"Lua script changed after the proposal was created: {asset_path}")
