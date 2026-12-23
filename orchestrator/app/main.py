@@ -1556,9 +1556,9 @@ def structured_test_output(result: dict) -> str:
         report = project_validation.get("report")
         report_fields = (
             "status", "project_under_test", "script_count", "mesh_assets_verified",
-            "physics_body_count", "primary_camera_count", "camera_script_count", "directional_light_count",
+            "physics_body_count", "primary_camera_count", "camera_script_count", "camera_follow_tested", "directional_light_count",
             "frames_executed", "player_physics_verified", "player_grounded_after_settle",
-            "player_movement_tested", "wasd_tested",
+            "player_movement_tested", "wasd_tested", "camera_follow_tested",
         )
         compact_report = (
             {field: report.get(field) for field in report_fields if field in report}
@@ -1999,6 +1999,7 @@ def _generated_project_report_errors(report: dict) -> list[str]:
         "player_grounded_after_settle",
         "player_movement_tested",
         "wasd_tested",
+        "camera_follow_tested",
     )
     for field in required_flags:
         if report.get(field) is not True:
