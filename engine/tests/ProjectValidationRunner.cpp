@@ -110,6 +110,16 @@ int main(int argc, char** argv) {
 
         const auto* component = scene.physics(id);
         if (!component) continue;
+        const float mass = component->body.mass;
+        const glm::vec3 halfExtents = component->collider.halfExtents;
+        if (!std::isfinite(mass) || mass <= 0.0f)
+            return fail("Physics body for entity " + std::to_string(id) +
+                        " must have a finite positive mass.");
+        if (!std::isfinite(halfExtents.x) || !std::isfinite(halfExtents.y) ||
+            !std::isfinite(halfExtents.z) || halfExtents.x <= 0.0f ||
+            halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
+            return fail("Physics collider for entity " + std::to_string(id) +
+                        " must have finite positive half-extents.");
         aige::RigidBody body;
         body.mass = component->body.mass;
         body.restitution = component->body.restitution;
