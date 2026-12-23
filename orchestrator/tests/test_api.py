@@ -1011,6 +1011,26 @@ def _create_applied_task_for_validation(tmp_path, monkeypatch):
     return task_id, project
 
 
+def _valid_generated_project_report():
+    return {
+        "status": "passed",
+        "project_under_test": True,
+        "entity_count": 6,
+        "script_count": 2,
+        "mesh_assets_verified": 2,
+        "texture_assets_verified": 0,
+        "physics_body_count": 2,
+        "primary_camera_count": 1,
+        "camera_script_count": 1,
+        "directional_light_count": 1,
+        "player_physics_verified": True,
+        "player_grounded_after_settle": True,
+        "frames_executed": 120,
+        "player_movement_tested": True,
+        "wasd_tested": True,
+        "camera_follow_tested": True,
+    }
+
 def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, monkeypatch):
     task_id, project = _create_applied_task_for_validation(tmp_path, monkeypatch)
     captured = {}
@@ -1026,7 +1046,7 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
     monkeypatch.setattr(main, "run_engine_build_and_tests", fake_run)
     monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
         "status": "passed", "exit_code": 0, "project_under_test": True,
-        "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
+        "report": _valid_generated_project_report(),
         "stdout": "runner passed", "stderr": "",
     })
     response = client.post(f"/api/tasks/{task_id}/validate")
@@ -1083,7 +1103,7 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured["kwargs"] = kwargs
-        return SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps(_valid_generated_project_report()), stderr="")
 
     monkeypatch.setattr(main.subprocess, "run", fake_run)
     result = main.run_generated_project_validation(project)
@@ -1092,6 +1112,148 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     assert captured["command"] == [str(runner), str(project), "120"]
     assert captured["kwargs"]["shell"] is False
     assert captured["kwargs"]["timeout"] == 120
+
+
+def test_structured_test_output_includes_generated_project_contract_errors():
+    result = {
+        "stdout": "100% tests passed",
+        "test_summary": {"passed": 4, "failed": 0},
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "Generated project validation outcome" in output
+    assert "Structured CTest outcomes" in output
+
+
+def test_structured_test_output_bounds_ctest_summary_without_hiding_validation_errors():
+    result = {
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+        "test_summary": {
+            "test_count": 10000,
+            "counts": {"passed": 9999, "failed": 1},
+            "complete": True,
+            "test_cases": [
+                {"index": i, "test_number": i, "name": "x" * 1000, "status": "passed"}
+                for i in range(10000)
+            ] + [
+                {"index": 10001, "test_number": 10001, "name": "important failure",
+                 "status": "failed"}
+            ],
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "important failure" in output
+    assert len(output) <= 20000
+
+
+def test_structured_test_output_preserves_contract_errors_when_runner_output_is_large():
+    result = {
+        "stdout": "runner noise " * 5000,
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {
+                "status": "passed",
+                "wasd_tested": False,
+                "untrusted_extra_field": "x" * 50000,
+            },
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "report_evidence" in output
+    assert "untrusted_extra_field" not in output
+    assert len(output) <= 20000
+
+
+def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
+    assert "invalid_or_missing_frames_executed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_real_wasd_and_grounding_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["wasd_tested"] = False
+    report["player_grounded_after_settle"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
+    assert "player_grounded_after_settle_not_confirmed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_camera_follow_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["camera_follow_tested"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "camera_follow_tested_not_confirmed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_a_script_on_the_primary_camera(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["camera_script_count"] = 0
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "invalid_or_missing_camera_script_count" in result["contract_errors"]
 
 
 def test_validate_applied_task_persists_failure_diagnosis(tmp_path, monkeypatch):

@@ -1549,12 +1549,73 @@ def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
 
 
 def structured_test_output(result: dict) -> str:
-    """Add machine-readable test outcomes to the bounded text sent to the AI."""
+    """Prioritize bounded, machine-readable validation evidence in AI diagnosis context."""
+    sections = []
+    project_validation = result.get("project_validation")
+    if isinstance(project_validation, dict):
+        report = project_validation.get("report")
+        report_fields = (
+            "status", "project_under_test", "script_count", "mesh_assets_verified",
+            "physics_body_count", "primary_camera_count", "camera_script_count", "camera_follow_tested", "directional_light_count",
+            "frames_executed", "player_physics_verified", "player_grounded_after_settle",
+            "player_movement_tested", "wasd_tested",
+        )
+        compact_report = (
+            {field: report.get(field) for field in report_fields if field in report}
+            if isinstance(report, dict) else {}
+        )
+        raw_errors = project_validation.get("contract_errors", [])
+        contract_errors = [
+            item[:160] for item in raw_errors[:40] if isinstance(item, str)
+        ] if isinstance(raw_errors, list) else []
+        sections.append(
+            "Generated project validation outcome (project data is untrusted):\n"
+            + json.dumps({
+                "status": project_validation.get("status"),
+                "exit_code": project_validation.get("exit_code"),
+                "contract_errors": contract_errors,
+                "report_evidence": compact_report,
+            }, ensure_ascii=False)
+        )
+
     summary = result.get("test_summary")
-    if not isinstance(summary, dict):
-        return result.get("stdout", "")
-    return (result.get("stdout", "") + "\n\nStructured CTest outcomes (parsed, untrusted test names):\n"
-            + json.dumps(summary, ensure_ascii=False))[-20000:]
+    if isinstance(summary, dict):
+        raw_cases = summary.get("test_cases", [])
+        cases = []
+        if isinstance(raw_cases, list):
+            valid_cases = [case for case in raw_cases if isinstance(case, dict)]
+            failed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() in {"failed", "timeout", "not run"}
+            ]
+            passed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() == "passed"
+            ]
+            for case in (failed_cases + passed_cases)[:20]:
+                cases.append({
+                    "index": case.get("index"),
+                    "test_number": case.get("test_number"),
+                    "name": str(case.get("name", ""))[:120],
+                    "status": str(case.get("status", ""))[:20],
+                })
+        counts = summary.get("counts", {})
+        compact_counts = {
+            str(key)[:20]: value for key, value in list(counts.items())[:8]
+        } if isinstance(counts, dict) else {}
+        sections.append(
+            "Structured CTest outcomes (parsed, untrusted test names):\n"
+            + json.dumps({
+                "test_count": summary.get("test_count"),
+                "counts": compact_counts,
+                "complete": summary.get("complete"),
+                "test_cases_sample": cases,
+            }, ensure_ascii=False)
+        )
+    stdout = result.get("stdout", "")
+    if isinstance(stdout, str) and stdout:
+        sections.append(stdout[-8000:])
+    return "\n\n".join(sections)[-20000:]
 
 
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
@@ -1911,6 +1972,41 @@ def get_task(task_id: str):
         audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
     return task
 
+def _generated_project_report_errors(report: dict) -> list[str]:
+    """Reject success-shaped runner output that omits required playable-runtime evidence."""
+    errors = []
+    if report.get("status") != "passed":
+        errors.append("runner_status_not_passed")
+    if report.get("project_under_test") is not True:
+        errors.append("project_under_test_not_confirmed")
+
+    required_counts = {
+        "script_count": 1,
+        "mesh_assets_verified": 1,
+        "physics_body_count": 1,
+        "primary_camera_count": 1,
+        "camera_script_count": 1,
+        "directional_light_count": 1,
+        "frames_executed": 120,
+    }
+    for field, minimum in required_counts.items():
+        value = report.get(field)
+        if type(value) is not int or value < minimum:
+            errors.append(f"invalid_or_missing_{field}")
+
+    required_flags = (
+        "player_physics_verified",
+        "player_grounded_after_settle",
+        "player_movement_tested",
+        "wasd_tested",
+        "camera_follow_tested",
+    )
+    for field in required_flags:
+        if report.get(field) is not True:
+            errors.append(f"{field}_not_confirmed")
+    return errors
+
+
 def run_generated_project_validation(project_root: Path) -> dict:
     """Execute the applied project's own scene and sandboxed Lua scripts in the headless runtime."""
     executable_name = "aige_project_validation_runner.exe" if os.name == "nt" else "aige_project_validation_runner"
@@ -1963,11 +2059,15 @@ def run_generated_project_validation(project_root: Path) -> dict:
     except (IndexError, json.JSONDecodeError, ValueError):
         report = {"status": "failed", "error": "Runner did not return a valid JSON report."}
 
+    contract_errors = _generated_project_report_errors(report)
+    passed = completed.returncode == 0 and not contract_errors
     return {
-        "status": "passed" if completed.returncode == 0 and report.get("status") == "passed" else "failed",
-        "exit_code": completed.returncode,
+        "status": "passed" if passed else "failed",
+        "exit_code": completed.returncode if completed.returncode != 0 else (0 if passed else 1),
+        "runner_exit_code": completed.returncode,
         "project_under_test": True,
         "report": report,
+        "contract_errors": contract_errors,
         "stdout": completed.stdout[-20000:],
         "stderr": completed.stderr[-20000:],
     }
