@@ -608,7 +608,7 @@ int main(int argc, char** argv) {
         fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
         const fs::path invalidMesh = variantRoot / "Assets" / "Models" / "player.obj";
         const bool written = !copyError &&
-            writeFile(invalidMesh, "v 0 0 0\\nf 1 2 3\\n");
+            writeFile(invalidMesh, "v 0 0 0\nf 1 2 3\n");
         const int exitCode = written
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
