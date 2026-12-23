@@ -2665,8 +2665,9 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     existing_scripts = set()
     slash = chr(92)
     def normalize_script_path(value: str) -> str:
-        normalized = value.replace(slash, "/").strip("/").casefold()
-        return normalized[6:] if normalized.startswith("assets/") else normalized
+        parts = [part for part in value.replace(slash, "/").split("/") if part not in {"", "."}]
+        normalized = "/".join(parts).casefold()
+        return normalized[7:] if normalized.startswith("assets/") else normalized
 
     for item in files:
         if not isinstance(item, dict):
@@ -2709,6 +2710,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         })
 
     script_references = []
+    created_script_paths = set()
     for index, action in enumerate(actions):
         kind = action.get("type")
         path = action.get("script_path")
@@ -2716,7 +2718,12 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
             continue
         key = normalize_script_path(path)
         if kind == "create_lua_script":
-            status = "path_conflict" if key in existing_scripts else "created_in_plan"
+            status = (
+                "path_conflict"
+                if key in existing_scripts or key in created_script_paths
+                else "created_in_plan"
+            )
+            created_script_paths.add(key)
         else:
             status = ("confirmed_in_project" if key in existing_scripts else
                       "created_in_plan" if key in planned_scripts else "unresolved")
@@ -3283,9 +3290,6 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=400, detail="Assets directory escapes the project")
     for asset_path, content, expected_hash in script_updates:
         relative = Path(asset_path)
-        if asset_path in seen_update_paths:
-            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
-        seen_update_paths.add(asset_path)
         candidate = assets_root_for_updates.joinpath(*relative.parts)
         cursor = assets_root_for_updates
         for part in relative.parts:
@@ -3297,6 +3301,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         final_path = candidate.resolve(strict=True)
         if assets_root_for_updates not in final_path.parents:
             raise HTTPException(status_code=422, detail="Updated Lua script resolves outside Assets")
+        normalized_update_path = final_path.as_posix().casefold()
+        if normalized_update_path in seen_update_paths:
+            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
+        seen_update_paths.add(normalized_update_path)
         old_bytes = final_path.read_bytes()
         if hashlib.sha256(old_bytes).hexdigest() != expected_hash:
             raise HTTPException(status_code=409, detail=f"Lua script changed after the proposal was created: {asset_path}")
@@ -3309,6 +3317,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         pending_updates.append((final_path, content.encode("utf-8"), old_bytes, backup_path, staged_path))
 
     generated_files = []
+    seen_generated_asset_paths = set()
     for action in editor_actions:
         if action[0] == "CREATE_LUA_SCRIPT":
             _, _target, asset_path, content = action
@@ -3325,6 +3334,13 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
             raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
+        normalized_asset_path = final_path.resolve(strict=False).as_posix().casefold()
+        if normalized_asset_path in seen_generated_asset_paths:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Approved plan generates the same asset path more than once: {asset_path}",
+            )
+        seen_generated_asset_paths.add(normalized_asset_path)
         if final_path.exists():
             raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
@@ -3357,10 +3373,12 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     or resolved_ai_dir not in staged_path.parent.resolve().parents):
                 raise HTTPException(status_code=400, detail="Lua backup or staging path escapes the AI data directory")
             with backup_path.open("xb") as backup_handle:
+                # Track the path immediately after exclusive creation so rollback also
+                # removes a partially written backup if a later write/flush/fsync fails.
+                applied_updates.append((backup_path, staged_path))
                 backup_handle.write(old_bytes)
                 backup_handle.flush()
                 os.fsync(backup_handle.fileno())
-            applied_updates.append((backup_path, staged_path))
             with staged_path.open("xb") as staged_handle:
                 staged_handle.write(content_bytes)
                 staged_handle.flush()
@@ -3375,6 +3393,14 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         for backup_path, staged_path in reversed(applied_updates):
             backup_path.unlink(missing_ok=True)
             staged_path.unlink(missing_ok=True)
+            # Remove empty per-task and category directories created by this attempt.
+            for candidate in (backup_path.parent, staged_path.parent):
+                while candidate != resolved_ai_dir and resolved_ai_dir in candidate.parents:
+                    try:
+                        candidate.rmdir()
+                    except OSError:
+                        break
+                    candidate = candidate.parent
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail="Could not publish approved plan and generated scripts") from exc

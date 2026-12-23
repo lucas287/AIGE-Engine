@@ -921,6 +921,37 @@ def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
     assert lines[5] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
+def test_approval_rejects_duplicate_generated_lua_paths_before_writing(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create two scripts"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "return 'player'"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts//PLAYER.lua", "script_content": "return 'enemy'"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 422
+    assert "same asset path more than once" in approved.json()["detail"]
+    scripts = project / "Assets" / "Scripts"
+    assert not scripts.exists() or list(scripts.iterdir()) == []
+    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -3063,6 +3094,75 @@ def test_approval_updates_lua_script_only_after_confirmation_and_keeps_backup(tm
     assert lines[3] == "UPDATE_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
+def test_approval_rejects_duplicate_lua_update_paths_before_staging(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    original = "return 'original'\\n"
+    script.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player script twice"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "update_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "return 'first'"},
+        {"type": "update_lua_script", "entity_id": "Player",
+         "script_path": "Scripts//player.lua", "script_content": "return 'second'"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 422
+    assert "same Lua script more than once" in approved.json()["detail"]
+    assert script.read_text(encoding="utf-8") == original
+    ai_dir = project / ".aige" / "ai"
+    assert not (ai_dir / "approved.plan").exists()
+    assert not (ai_dir / "backups" / task_id).exists()
+    assert not (ai_dir / "staged" / task_id).exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
+def test_approval_rolls_back_lua_backup_when_fsync_fails(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    original = "return 'original'\\n"
+    script.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player script"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return 'updated'",
+    }]})
+    assert planned.status_code == 200, planned.text
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated backup durability failure")
+
+    monkeypatch.setattr(main.os, "fsync", fail_fsync)
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 500
+    assert script.read_text(encoding="utf-8") == original
+    ai_dir = project / ".aige" / "ai"
+    assert not (ai_dir / "approved.plan").exists()
+    assert not (ai_dir / "backups" / task_id).exists()
+    assert not (ai_dir / "staged" / task_id).exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_update_lua_script_rejects_stale_snapshot_without_overwriting(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
@@ -4846,6 +4946,28 @@ def test_plan_reference_report_resolves_project_and_planned_targets():
     assert report["script_references"][1]["status"] == "created_in_plan"
     assert report["script_references"][2]["status"] == "created_in_plan"
     assert report["script_references"][3]["status"] == "path_conflict"
+
+
+def test_plan_reference_report_rejects_duplicate_lua_script_creation_paths():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Assets//Scripts/Player.lua"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts/PLAYER.lua"},
+    ]
+
+    report = main.build_plan_reference_report([], actions)
+
+    assert report["status"] == "review_required"
+    assert report["unresolved_count"] == 0
+    assert report["path_conflict_count"] == 1
+    assert [item["status"] for item in report["script_references"]] == [
+        "created_in_plan", "created_in_plan", "path_conflict"
+    ]
 
 
 def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
