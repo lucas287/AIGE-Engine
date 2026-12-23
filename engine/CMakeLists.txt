@@ -226,6 +226,7 @@ if(BUILD_TESTING)
         src/scripting/LuaRuntime.cpp
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
+        src/assets/ObjLoader.cpp
         src/core/Log.cpp
         src/terrain/Heightfield.cpp
     )
