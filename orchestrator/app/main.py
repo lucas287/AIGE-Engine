@@ -3393,6 +3393,14 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         for backup_path, staged_path in reversed(applied_updates):
             backup_path.unlink(missing_ok=True)
             staged_path.unlink(missing_ok=True)
+            # Remove empty per-task and category directories created by this attempt.
+            for candidate in (backup_path.parent, staged_path.parent):
+                while candidate != resolved_ai_dir and resolved_ai_dir in candidate.parents:
+                    try:
+                        candidate.rmdir()
+                    except OSError:
+                        break
+                    candidate = candidate.parent
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail="Could not publish approved plan and generated scripts") from exc
