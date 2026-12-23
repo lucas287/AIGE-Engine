@@ -227,6 +227,7 @@ if(BUILD_TESTING)
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
         src/assets/ObjLoader.cpp
+        src/assets/ImageLoader.cpp
         src/core/Log.cpp
         src/terrain/Heightfield.cpp
     )
@@ -234,6 +235,7 @@ if(BUILD_TESTING)
         include
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
+        external/stb
     )
     target_link_libraries(aige_project_validation_runner PRIVATE "${LUA_LIBRARY}")
     target_compile_definitions(aige_project_validation_runner PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
