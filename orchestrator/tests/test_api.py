@@ -1126,7 +1126,7 @@ def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, m
     result = main.run_generated_project_validation(project)
     assert result["status"] == "failed"
     assert result["exit_code"] == 1
-    assert "invalid_or_missing_wasd_tested" in result["contract_errors"]
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
     assert "invalid_or_missing_frames_executed" in result["contract_errors"]
 
 
