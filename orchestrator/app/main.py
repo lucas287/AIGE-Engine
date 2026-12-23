@@ -3315,6 +3315,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         pending_updates.append((final_path, content.encode("utf-8"), old_bytes, backup_path, staged_path))
 
     generated_files = []
+    seen_generated_asset_paths = set()
     for action in editor_actions:
         if action[0] == "CREATE_LUA_SCRIPT":
             _, _target, asset_path, content = action
@@ -3331,6 +3332,13 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
             raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
+        normalized_asset_path = Path(asset_path).as_posix().casefold()
+        if normalized_asset_path in seen_generated_asset_paths:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Approved plan generates the same asset path more than once: {asset_path}",
+            )
+        seen_generated_asset_paths.add(normalized_asset_path)
         if final_path.exists():
             raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
