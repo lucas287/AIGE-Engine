@@ -112,9 +112,9 @@ int main(int argc, char** argv) {
         if (!component) continue;
         const float mass = component->body.mass;
         const glm::vec3 halfExtents = component->collider.halfExtents;
-        if (!std::isfinite(mass) || mass <= 0.0f)
+        if (!std::isfinite(mass) || (!component->body.isStatic && mass <= 0.0f))
             return fail("Physics body for entity " + std::to_string(id) +
-                        " must have a finite positive mass.");
+                        " must have a finite mass and dynamic bodies must have positive mass.");
         if (!std::isfinite(halfExtents.x) || !std::isfinite(halfExtents.y) ||
             !std::isfinite(halfExtents.z) || halfExtents.x <= 0.0f ||
             halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
