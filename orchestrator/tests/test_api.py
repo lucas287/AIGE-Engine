@@ -1045,6 +1045,8 @@ def _create_applied_task_for_validation(tmp_path, monkeypatch):
 def _valid_generated_project_report():
     return {
         "status": "passed",
+        "project": "Generated Survival Prototype",
+        "scene": "Scenes/Main.aige",
         "project_under_test": True,
         "entity_count": 6,
         "script_count": 2,
@@ -1258,6 +1260,31 @@ def test_project_validation_runner_requires_real_wasd_and_grounding_evidence(tmp
     assert result["status"] == "failed"
     assert "wasd_tested_not_confirmed" in result["contract_errors"]
     assert "player_grounded_after_settle_not_confirmed" in result["contract_errors"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("project", None),
+        ("project", ""),
+        ("project", "   "),
+        ("project", 42),
+        ("scene", None),
+        ("scene", ""),
+        ("scene", "   "),
+        ("scene", 42),
+    ],
+)
+def test_project_validation_runner_requires_project_and_scene_identity(field, value):
+    report = _valid_generated_project_report()
+    if value is None:
+        report.pop(field)
+    else:
+        report[field] = value
+
+    errors = main._generated_project_report_errors(report)
+
+    assert f"invalid_or_missing_{field}" in errors
 
 
 def test_project_validation_runner_rejects_multiple_primary_cameras_in_report():
