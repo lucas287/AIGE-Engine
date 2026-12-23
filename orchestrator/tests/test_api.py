@@ -5219,3 +5219,84 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+
+
+def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in():
+    """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
+    import os
+
+    if os.getenv("AIGE_RUN_LIVE_PROVIDER_TESTS") != "1":
+        pytest.skip("Set AIGE_RUN_LIVE_PROVIDER_TESTS=1 to call the configured live provider")
+    if not os.getenv("OPENAI_API_KEY", "").strip():
+        pytest.fail("AIGE_RUN_LIVE_PROVIDER_TESTS=1 requires OPENAI_API_KEY")
+
+    actions = providers.generate_actions(
+        (
+            "Create a tiny but complete playable third-person 3D survival prototype "
+            "in the current scene. Include a visible walkable ground with static "
+            "collision, a visible Player with dynamic gravity-enabled physics, a "
+            "Lua controller that supports directional movement and jumping using "
+            "documented AIGE APIs, one primary third-person follow camera, and a "
+            "directional light. Reuse the default camera and light when present. "
+            "Keep the scene small and the plan below 40 actions."
+        ),
+        [
+            {
+                "path": "Scenes/Main.aige",
+                "category": "scene",
+                "content": (
+                    "Current scene is a new empty starter scene. It contains the "
+                    "default entities Main Camera and Directional Light."
+                ),
+            }
+        ],
+        "openai",
+    )
+
+    assert isinstance(actions, list) and actions, "Live provider returned no actions"
+    assert len(actions) <= 40, f"Live plan exceeded its requested budget: {len(actions)} actions"
+    assert all(isinstance(action, dict) and isinstance(action.get("type"), str) for action in actions)
+
+    created_entities = {
+        action.get("name")
+        for action in actions
+        if action.get("type") == "create_entity"
+    }
+    assert "Player" in created_entities, "Live plan did not create a Player entity"
+
+    physics_actions = {
+        action.get("entity_id"): action
+        for action in actions
+        if action.get("type") == "set_physics"
+    }
+    player_physics = physics_actions.get("Player")
+    assert player_physics is not None, "Live plan did not configure Player physics"
+    assert player_physics.get("is_static") is False, "Player must have dynamic physics"
+    assert player_physics.get("use_gravity") is True, "Player physics must use gravity"
+    assert any(
+        action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+        for action in actions
+    ), "Live plan did not provide any static ground/world collision"
+
+    assert any(
+        action.get("type") == "set_camera" and action.get("primary") is True
+        for action in actions
+    ), "Live plan did not configure a primary camera"
+    assert any(
+        action.get("type") == "set_directional_light"
+        for action in actions
+    ), "Live plan did not configure directional lighting"
+
+    player_scripts = [
+        action for action in actions
+        if action.get("type") == "create_lua_script"
+        and action.get("entity_id") == "Player"
+    ]
+    assert player_scripts, "Live plan did not create a Lua controller for Player"
+    script_content = player_scripts[0].get("script_content") or ""
+    assert "OnUpdate" in script_content, "Player Lua controller has no OnUpdate"
+    assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
+    assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
+    assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
