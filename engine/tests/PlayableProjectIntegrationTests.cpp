@@ -481,6 +481,19 @@ int main(int argc, char** argv) {
         },
         "actual runner rejects a Player without dynamic physics");
 
+    expectRunnerRejection("MissingMaterialTexture",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (!name || name->value != "Player") continue;
+                MaterialComponent material;
+                material.texturePath = "Textures/player.png";
+                return scene.setMaterial(id, material);
+            }
+            return false;
+        },
+        "actual runner rejects a referenced material texture that is missing");
+
     expectRunnerRejection("MissingPrimaryCamera",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
@@ -614,6 +627,40 @@ int main(int argc, char** argv) {
             : 0;
         check(written && exitCode != 0,
               "actual runner rejects a referenced OBJ file that cannot produce a valid mesh");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // A present texture file must also decode successfully through the
+    // production ImageLoader; filesystem existence alone is insufficient.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_InvalidMaterialTexture";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        Scene variantScene;
+        const bool loaded = !copyError && variantScene.loadFromFile(variantScenePath.string());
+        EntityId playerId = InvalidEntity;
+        if (loaded) {
+            for (const EntityId id : variantScene.entities()) {
+                const auto* name = variantScene.name(id);
+                if (name && name->value == "Player") { playerId = id; break; }
+            }
+        }
+        MaterialComponent material;
+        material.texturePath = "Textures/player.png";
+        const bool configured = playerId != InvalidEntity &&
+            variantScene.setMaterial(playerId, material);
+        const fs::path texturePath = variantRoot / "Assets" / "Textures" / "player.png";
+        const bool written = configured && writeFile(texturePath, "not a valid image");
+        const bool saved = written && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(saved && exitCode != 0,
+              "actual runner rejects a present but undecodable material texture");
         fs::remove_all(variantRoot, copyError);
     }
 
