@@ -431,6 +431,46 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     };
 
+    const auto expectRunnerAcceptance = [&](const std::string& variantName,
+                                            const auto& mutateScene,
+                                            const char* assertion) {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            ("AIGE_PlayableProject_" + variantName);
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        if (copyError) {
+            check(false, assertion);
+            return;
+        }
+        Scene variantScene;
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        const bool loaded = variantScene.loadFromFile(variantScenePath.string());
+        const bool mutated = loaded && mutateScene(variantScene);
+        const bool saved = mutated && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : -1;
+        check(saved && exitCode == 0, assertion);
+        fs::remove_all(variantRoot, copyError);
+    };
+
+    expectRunnerAcceptance("StaticZeroMass",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                const auto* component = scene.physics(id);
+                if (!name || name->value != "Wall" || !component || !component->body.isStatic)
+                    continue;
+                PhysicsComponent updated = *component;
+                updated.body.mass = 0.0f;
+                return scene.setPhysics(id, updated);
+            }
+            return false;
+        },
+        "actual runner accepts a static physics body with zero mass");
+
     expectRunnerRejection("MissingPlayerPhysics",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
