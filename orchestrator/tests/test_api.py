@@ -4881,6 +4881,8 @@ def test_plan_reference_report_resolves_project_and_planned_targets():
 
 def test_plan_reference_report_rejects_duplicate_lua_script_creation_paths():
     actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
         {"type": "create_lua_script", "entity_id": "Player",
          "script_path": "Assets/Scripts/Player.lua"},
         {"type": "attach_lua_script", "entity_id": "Player",
