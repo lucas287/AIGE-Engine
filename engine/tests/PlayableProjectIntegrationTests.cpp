@@ -491,6 +491,16 @@ int main(int argc, char** argv) {
         },
         "actual runner accepts a static physics body with zero mass");
 
+    expectRunnerRejection("MissingPlayerMeshComponent",
+        [](Scene& scene) {
+            for (const EntityId id : scene.entities()) {
+                const auto* name = scene.name(id);
+                if (name && name->value == "Player") return scene.setMesh(id, "");
+            }
+            return false;
+        },
+        "actual runner rejects a Player without a mesh component");
+
     expectRunnerRejection("MissingPlayerPhysics",
         [](Scene& scene) {
             for (const EntityId id : scene.entities()) {
