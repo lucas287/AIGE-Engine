@@ -1112,6 +1112,44 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     assert captured["kwargs"]["timeout"] == 120
 
 
+def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert "invalid_or_missing_wasd_tested" in result["contract_errors"]
+    assert "invalid_or_missing_frames_executed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_real_wasd_and_grounding_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["wasd_tested"] = False
+    report["player_grounded_after_settle"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
+    assert "player_grounded_after_settle_not_confirmed" in result["contract_errors"]
+
+
 def test_validate_applied_task_persists_failure_diagnosis(tmp_path, monkeypatch):
     task_id, _ = _create_applied_task_for_validation(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "run_engine_build_and_tests", lambda request: {
