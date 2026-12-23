@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
     aige::PhysicsWorld physics;
     std::size_t physicsBodies = 0;
     std::size_t scriptsFound = 0;
+    std::size_t meshAssetsVerified = 0;
     for (const aige::EntityId id : scene.entities()) {
         if (const auto* mesh = scene.mesh(id)) {
             fs::path meshPath;
@@ -110,6 +111,7 @@ int main(int argc, char** argv) {
                 meshData.positions.empty() || meshData.indices.empty())
                 return fail("Mesh asset is invalid for entity " + std::to_string(id) +
                             ": " + mesh->assetId + " (" + meshError + ")");
+            ++meshAssetsVerified;
         }
 
         if (const auto* script = scene.script(id); script && script->enabled)
@@ -312,6 +314,7 @@ int main(int argc, char** argv) {
               << "\",\"scene\":\"" << jsonEscape(project.defaultScene())
               << "\",\"entity_count\":" << scene.entities().size()
               << ",\"script_count\":" << scriptsFound
+              << ",\"mesh_assets_verified\":" << meshAssetsVerified
               << ",\"physics_body_count\":" << physicsBodies
               << ",\"primary_camera_count\":" << primaryCameraCount
               << ",\"camera_script_count\":" << cameraScriptCount
