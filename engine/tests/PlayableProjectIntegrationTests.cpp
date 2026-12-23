@@ -597,6 +597,26 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     }
 
+    // Existing files are not sufficient: every referenced OBJ must parse
+    // into a usable triangle mesh through the production importer.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_InvalidPlayerMesh";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path invalidMesh = variantRoot / "Assets" / "Models" / "player.obj";
+        const bool written = !copyError &&
+            writeFile(invalidMesh, "v 0 0 0\\nf 1 2 3\\n");
+        const int exitCode = written
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : 0;
+        check(written && exitCode != 0,
+              "actual runner rejects a referenced OBJ file that cannot produce a valid mesh");
+        fs::remove_all(variantRoot, copyError);
+    }
+
     // Scene::setPhysics intentionally rejects invalid components. To test the
     // runner's persisted-project boundary, corrupt only the serialized Player
     // physics fields after copying a valid, saved project.
