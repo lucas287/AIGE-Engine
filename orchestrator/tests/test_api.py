@@ -1130,6 +1130,28 @@ def test_structured_test_output_includes_generated_project_contract_errors():
     assert "Structured CTest outcomes" in output
 
 
+def test_structured_test_output_preserves_contract_errors_when_runner_output_is_large():
+    result = {
+        "stdout": "runner noise " * 5000,
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {
+                "status": "passed",
+                "wasd_tested": False,
+                "untrusted_extra_field": "x" * 50000,
+            },
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "report_evidence" in output
+    assert "untrusted_extra_field" not in output
+    assert len(output) <= 20000
+
+
 def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     release_dir = build_dir / "Release"
