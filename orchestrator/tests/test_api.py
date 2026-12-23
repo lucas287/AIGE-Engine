@@ -3128,6 +3128,41 @@ def test_approval_rejects_duplicate_lua_update_paths_before_staging(tmp_path, mo
     assert main.read_task(task_id)["status"] == "planned"
 
 
+def test_approval_rolls_back_lua_backup_when_fsync_fails(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    original = "return 'original'\\n"
+    script.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player script"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return 'updated'",
+    }]})
+    assert planned.status_code == 200, planned.text
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated backup durability failure")
+
+    monkeypatch.setattr(main.os, "fsync", fail_fsync)
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 500
+    assert script.read_text(encoding="utf-8") == original
+    ai_dir = project / ".aige" / "ai"
+    assert not (ai_dir / "approved.plan").exists()
+    assert not (ai_dir / "backups" / task_id).exists()
+    assert not (ai_dir / "staged" / task_id).exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_update_lua_script_rejects_stale_snapshot_without_overwriting(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
