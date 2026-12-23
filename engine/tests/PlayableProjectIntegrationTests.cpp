@@ -781,6 +781,10 @@ int main(int argc, char** argv) {
         "0.5 0.5 0.5 1 ", "0 0.5 0.5 1 ",
         "actual runner rejects a persisted Player with a zero-width collider");
 
+    expectPersistedPhysicsRejection("InvalidPlayerRestitution",
+        "0.5 0.5 0.5 1 0 ", "0.5 0.5 0.5 1 1.5 ",
+        "actual runner rejects a persisted Player with restitution above the supported range");
+
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
         std::cerr << failures << " playable-project integration test(s) failed.\n";
