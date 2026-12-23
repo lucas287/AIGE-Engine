@@ -7,6 +7,8 @@
 #include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -48,6 +50,24 @@ int launchRunner(const std::string& executable, const std::string& projectRoot) 
     if (waitpid(child, &status, 0) < 0) return -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
 #endif
+}
+
+bool writeBmp(const std::filesystem::path& path) {
+    const std::array<std::uint8_t, 58> bytes = {
+        0x42,0x4D, 0x3A,0x00,0x00,0x00, 0x00,0x00,0x00,0x00, 0x36,0x00,0x00,0x00,
+        0x28,0x00,0x00,0x00, 0x01,0x00,0x00,0x00, 0x01,0x00,0x00,0x00,
+        0x01,0x00, 0x18,0x00, 0x00,0x00,0x00,0x00, 0x04,0x00,0x00,0x00,
+        0x13,0x0B,0x00,0x00, 0x13,0x0B,0x00,0x00, 0x00,0x00,0x00,0x00,
+        0x00,0x00,0x00,0x00, 0x33,0x22,0x11,0x00
+    };
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return false;
+    std::ofstream output(path, std::ios::binary);
+    if (!output) return false;
+    output.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    return output.good();
 }
 
 bool writeFile(const std::filesystem::path& path, const std::string& contents) {
@@ -661,6 +681,40 @@ int main(int argc, char** argv) {
             : 0;
         check(saved && exitCode != 0,
               "actual runner rejects a present but undecodable material texture");
+        fs::remove_all(variantRoot, copyError);
+    }
+
+    // A valid image in Assets must be accepted, proving texture validation
+    // does not reject supported image formats.
+    {
+        const fs::path variantRoot = projectRoot.parent_path() /
+            "AIGE_PlayableProject_ValidMaterialTexture";
+        std::error_code copyError;
+        fs::remove_all(variantRoot, copyError);
+        copyError.clear();
+        fs::copy(projectRoot, variantRoot, fs::copy_options::recursive, copyError);
+        const fs::path variantScenePath = variantRoot / "Scenes" / "PlayableDemo.aige";
+        Scene variantScene;
+        const bool loaded = !copyError && variantScene.loadFromFile(variantScenePath.string());
+        EntityId playerId = InvalidEntity;
+        if (loaded) {
+            for (const EntityId id : variantScene.entities()) {
+                const auto* name = variantScene.name(id);
+                if (name && name->value == "Player") { playerId = id; break; }
+            }
+        }
+        MaterialComponent material;
+        material.texturePath = "Textures/player.bmp";
+        const bool configured = playerId != InvalidEntity &&
+            variantScene.setMaterial(playerId, material);
+        const bool written = configured &&
+            writeBmp(variantRoot / "Assets" / "Textures" / "player.bmp");
+        const bool saved = written && variantScene.saveToFile(variantScenePath.string());
+        const int exitCode = saved
+            ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
+            : -1;
+        check(saved && exitCode == 0,
+              "actual runner accepts a valid supported material texture inside Assets");
         fs::remove_all(variantRoot, copyError);
     }
 
