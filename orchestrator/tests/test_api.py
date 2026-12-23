@@ -1061,6 +1061,14 @@ def _valid_generated_project_report():
         "player_movement_tested": True,
         "wasd_tested": True,
         "camera_follow_tested": True,
+        "camera_follow_distance": 3.0,
+        "camera_position_change": 1.0,
+        "camera_aim_error": 0.05,
+        "movement_w": 1.0,
+        "movement_s": 1.0,
+        "movement_a": 1.0,
+        "movement_d": 1.0,
+        "player_movement_distance": 1.0,
     }
 
 def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, monkeypatch):
@@ -1281,6 +1289,44 @@ def test_project_validation_runner_requires_real_jump_and_landing_evidence(tmp_p
     assert result["status"] == "failed"
     assert result["exit_code"] == 1
     assert "jump_tested_not_confirmed" in result["contract_errors"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_error"),
+    [
+        ("camera_follow_distance", float("nan"), "invalid_or_missing_camera_follow_distance"),
+        ("camera_follow_distance", 11.0, "camera_follow_distance_above_maximum"),
+        ("camera_position_change", 0.0, "camera_position_change_below_minimum"),
+        ("camera_aim_error", 0.21, "camera_aim_error_above_maximum"),
+        ("movement_w", 0.0, "movement_w_below_minimum"),
+        ("movement_s", float("inf"), "invalid_or_missing_movement_s"),
+        ("movement_a", None, "invalid_or_missing_movement_a"),
+        ("movement_d", 0.0, "movement_d_below_minimum"),
+        ("player_movement_distance", 0.0, "player_movement_distance_below_minimum"),
+    ],
+)
+def test_project_validation_runner_requires_camera_and_movement_metrics(
+    tmp_path, monkeypatch, field, value, expected_error
+):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report[field] = value
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout=json.dumps(report), stderr=""
+    ))
+
+    result = main.run_generated_project_validation(project)
+
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert expected_error in result["contract_errors"]
 
 
 def test_project_validation_runner_requires_camera_follow_evidence(tmp_path, monkeypatch):

@@ -1998,6 +1998,27 @@ def _generated_project_report_errors(report: dict) -> list[str]:
     if type(primary_camera_count) is int and primary_camera_count != 1:
         errors.append("expected_exactly_one_primary_camera")
 
+    required_metrics = {
+        "camera_follow_distance": (1.0, 10.0),
+        "camera_position_change": (0.02, None),
+        "camera_aim_error": (None, 0.20),
+        "movement_w": (0.05, None),
+        "movement_s": (0.05, None),
+        "movement_a": (0.05, None),
+        "movement_d": (0.05, None),
+        "player_movement_distance": (0.05, None),
+    }
+    for field, (minimum, maximum) in required_metrics.items():
+        value = report.get(field)
+        if (type(value) not in (int, float)
+                or (type(value) is float and not math.isfinite(value))):
+            errors.append(f"invalid_or_missing_{field}")
+            continue
+        if minimum is not None and value < minimum:
+            errors.append(f"{field}_below_minimum")
+        if maximum is not None and value > maximum:
+            errors.append(f"{field}_above_maximum")
+
     required_flags = (
         "player_physics_verified",
         "player_grounded_after_settle",
