@@ -1056,6 +1056,7 @@ def _valid_generated_project_report():
         "directional_light_count": 1,
         "player_physics_verified": True,
         "player_grounded_after_settle": True,
+        "jump_tested": True,
         "frames_executed": 120,
         "player_movement_tested": True,
         "wasd_tested": True,
@@ -1258,6 +1259,28 @@ def test_project_validation_runner_rejects_multiple_primary_cameras_in_report():
     errors = main._generated_project_report_errors(report)
 
     assert "expected_exactly_one_primary_camera" in errors
+
+
+def test_project_validation_runner_requires_real_jump_and_landing_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["jump_tested"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout=json.dumps(report), stderr=""
+    ))
+
+    result = main.run_generated_project_validation(project)
+
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert "jump_tested_not_confirmed" in result["contract_errors"]
 
 
 def test_project_validation_runner_requires_camera_follow_evidence(tmp_path, monkeypatch):
