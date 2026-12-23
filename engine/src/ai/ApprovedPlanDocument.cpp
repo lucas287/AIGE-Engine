@@ -45,21 +45,9 @@ bool readApprovedPlanDocument(
 
     if (std::getline(input, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty()) {
-            error = "conteudo extra apos a ultima acao.";
-            actions.clear();
-            return false;
-        }
-        // A single terminal newline (including CRLF) is valid, but any
-        // subsequent non-empty line remains rejected.
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (!line.empty()) {
-                error = "conteudo extra apos a ultima acao.";
-                actions.clear();
-                return false;
-            }
-        }
+        error = "conteudo extra apos a ultima acao.";
+        actions.clear();
+        return false;
     }
     if (input.bad()) {
         error = "falha ao ler o documento do plano.";
