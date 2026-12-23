@@ -1911,6 +1911,39 @@ def get_task(task_id: str):
         audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
     return task
 
+def _generated_project_report_errors(report: dict) -> list[str]:
+    """Reject success-shaped runner output that omits required playable-runtime evidence."""
+    errors = []
+    if report.get("status") != "passed":
+        errors.append("runner_status_not_passed")
+    if report.get("project_under_test") is not True:
+        errors.append("project_under_test_not_confirmed")
+
+    required_counts = {
+        "script_count": 1,
+        "mesh_assets_verified": 1,
+        "physics_body_count": 1,
+        "primary_camera_count": 1,
+        "directional_light_count": 1,
+        "frames_executed": 120,
+    }
+    for field, minimum in required_counts.items():
+        value = report.get(field)
+        if type(value) is not int or value < minimum:
+            errors.append(f"invalid_or_missing_{field}")
+
+    required_flags = (
+        "player_physics_verified",
+        "player_grounded_after_settle",
+        "player_movement_tested",
+        "wasd_tested",
+    )
+    for field in required_flags:
+        if report.get(field) is not True:
+            errors.append(f"{field}_not_confirmed")
+    return errors
+
+
 def run_generated_project_validation(project_root: Path) -> dict:
     """Execute the applied project's own scene and sandboxed Lua scripts in the headless runtime."""
     executable_name = "aige_project_validation_runner.exe" if os.name == "nt" else "aige_project_validation_runner"
@@ -1963,11 +1996,15 @@ def run_generated_project_validation(project_root: Path) -> dict:
     except (IndexError, json.JSONDecodeError, ValueError):
         report = {"status": "failed", "error": "Runner did not return a valid JSON report."}
 
+    contract_errors = _generated_project_report_errors(report)
+    passed = completed.returncode == 0 and not contract_errors
     return {
-        "status": "passed" if completed.returncode == 0 and report.get("status") == "passed" else "failed",
-        "exit_code": completed.returncode,
+        "status": "passed" if passed else "failed",
+        "exit_code": completed.returncode if completed.returncode != 0 else (0 if passed else 1),
+        "runner_exit_code": completed.returncode,
         "project_under_test": True,
         "report": report,
+        "contract_errors": contract_errors,
         "stdout": completed.stdout[-20000:],
         "stderr": completed.stderr[-20000:],
     }
