@@ -1112,6 +1112,24 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     assert captured["kwargs"]["timeout"] == 120
 
 
+def test_structured_test_output_includes_generated_project_contract_errors():
+    result = {
+        "stdout": "100% tests passed",
+        "test_summary": {"passed": 4, "failed": 0},
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "Generated project validation outcome" in output
+    assert "Structured CTest outcomes" in output
+
+
 def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     release_dir = build_dir / "Release"
