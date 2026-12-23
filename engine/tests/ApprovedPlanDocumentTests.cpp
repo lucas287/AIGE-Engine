@@ -100,14 +100,15 @@ int main() {
         const bool parsed = readApprovedPlanDocument(input, taskId, actions, error);
         check(parsed &&
               taskId == "task-0123456789abcdef0123456789abcdef" &&
-              actions.size() == 8 && actions.front().type == "CREATE_SCENE" &&
+              actions.size() == 9 && actions.front().type == "CREATE_SCENE" &&
               actions[1].type == "CREATE_ENTITY" &&
               actions[2].type == "CREATE_ENTITY" &&
-              actions[3].type == "SET_TRANSFORM" &&
-              actions[4].type == "SET_PHYSICS" &&
-              actions[5].type == "SET_CAMERA" &&
-              actions[6].type == "SET_DIRECTIONAL_LIGHT" &&
-              actions[7].type == "ATTACH_LUA_SCRIPT",
+              actions[3].type == "CREATE_ENTITY" &&
+              actions[4].type == "SET_TRANSFORM" &&
+              actions[5].type == "SET_PHYSICS" &&
+              actions[6].type == "SET_CAMERA" &&
+              actions[7].type == "SET_DIRECTIONAL_LIGHT" &&
+              actions[8].type == "ATTACH_LUA_SCRIPT",
               "native C++ parser accepts the shared orchestrator handoff fixture");
 
         Scene generated;
