@@ -1580,9 +1580,37 @@ def structured_test_output(result: dict) -> str:
 
     summary = result.get("test_summary")
     if isinstance(summary, dict):
+        raw_cases = summary.get("test_cases", [])
+        cases = []
+        if isinstance(raw_cases, list):
+            valid_cases = [case for case in raw_cases if isinstance(case, dict)]
+            failed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() in {"failed", "timeout", "not run"}
+            ]
+            passed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() == "passed"
+            ]
+            for case in (failed_cases + passed_cases)[:20]:
+                cases.append({
+                    "index": case.get("index"),
+                    "test_number": case.get("test_number"),
+                    "name": str(case.get("name", ""))[:120],
+                    "status": str(case.get("status", ""))[:20],
+                })
+        counts = summary.get("counts", {})
+        compact_counts = {
+            str(key)[:20]: value for key, value in list(counts.items())[:8]
+        } if isinstance(counts, dict) else {}
         sections.append(
-            "Structured CTest outcomes (parsed, untrusted test names):\n"
-            + json.dumps(summary, ensure_ascii=False)
+            "Structured CTest outcomes (parsed, untrusted test names):\\n"
+            + json.dumps({
+                "test_count": summary.get("test_count"),
+                "counts": compact_counts,
+                "complete": summary.get("complete"),
+                "test_cases_sample": cases,
+            }, ensure_ascii=False)
         )
     stdout = result.get("stdout", "")
     if isinstance(stdout, str) and stdout:
