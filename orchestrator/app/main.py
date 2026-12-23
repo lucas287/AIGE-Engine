@@ -1556,7 +1556,7 @@ def structured_test_output(result: dict) -> str:
         report = project_validation.get("report")
         report_fields = (
             "status", "project_under_test", "script_count", "mesh_assets_verified",
-            "physics_body_count", "primary_camera_count", "directional_light_count",
+            "physics_body_count", "primary_camera_count", "camera_script_count", "directional_light_count",
             "frames_executed", "player_physics_verified", "player_grounded_after_settle",
             "player_movement_tested", "wasd_tested",
         )
@@ -1985,6 +1985,7 @@ def _generated_project_report_errors(report: dict) -> list[str]:
         "mesh_assets_verified": 1,
         "physics_body_count": 1,
         "primary_camera_count": 1,
+        "camera_script_count": 1,
         "directional_light_count": 1,
         "frames_executed": 120,
     }
