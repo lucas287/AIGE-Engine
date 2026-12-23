@@ -5221,7 +5221,7 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "local collected guard" in system_prompt
 
 
-def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in():
+def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
     """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
     import os
 
@@ -5306,3 +5306,57 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
     assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
     assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
+
+    # Exercise the real API validation + explicit-approval handoff using the
+    # exact actions returned by the live provider. This still does not pretend
+    # that the native editor has consumed the handoff or that runtime passed.
+    workspace = tmp_path / "workspace"
+    project = workspace / "live_vertical_slice"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "live_vertical_slice",
+        "instruction": "Live OpenAI playable vertical-slice integration smoke test",
+    })
+    assert created.status_code == 200, created.text
+    task_id = created.json()["task_id"]
+
+    planned = client.post(
+        f"/api/tasks/{task_id}/plan",
+        json={"provider": "openai", "actions": actions},
+    )
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["status"] == "planned"
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    handoff = project / ".aige" / "ai" / "approved.plan"
+    assert handoff.is_file(), "Approval did not publish the native editor handoff"
+    handoff_lines = handoff.read_text(encoding="utf-8").splitlines()
+    assert handoff_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert handoff_lines[1] == task_id
+    assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
+    assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
+
+    generated_player_script = next(
+        action for action in player_scripts
+        if action.get("type") == "create_lua_script"
+    )
+    generated_script_path = (
+        project / "Assets" / generated_player_script["script_path"]
+    )
+    assert generated_script_path.is_file(), "Approval did not persist the generated Player Lua script"
+    assert generated_script_path.read_text(encoding="utf-8") == script_content
+
+    status = client.get(f"/api/tasks/{task_id}")
+    assert status.status_code == 200
+    assert status.json()["status"] == "approved"
+    assert status.json()["handoff_state"] == "waiting_for_editor"
