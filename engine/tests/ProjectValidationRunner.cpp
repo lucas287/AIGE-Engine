@@ -229,6 +229,7 @@ int main(int argc, char** argv) {
     bool movementTested = false;
     bool wasdTested = false;
     bool cameraFollowTested = false;
+    bool jumpTested = false;
     float cameraFollowDistance = 0.0f;
     float cameraPositionChange = 0.0f;
     float cameraAimError = 0.0f;
@@ -370,6 +371,51 @@ int main(int argc, char** argv) {
             return fail("Primary camera did not demonstrably follow the moving Player and aim toward it.");
         }
         cameraFollowTested = true;
+
+        // Exercise the production jump action and prove the player returns to
+        // a grounded state instead of accepting movement-only projects.
+        const auto* beforeJumpTransform = scene.transform(playerId);
+        const float jumpStartY = beforeJumpTransform
+            ? beforeJumpTransform->value.position.y : 0.0f;
+        scripts.setKeyDown("Space", true);
+        if (!stepFrame()) {
+            const std::string runtimeError = scripts.lastError();
+            scripts.setKeyDown("Space", false);
+            scripts.stop();
+            return fail("Lua runtime failed while triggering the Player jump: " + runtimeError);
+        }
+        scripts.setKeyDown("Space", false);
+        const aige::RigidBody* jumpBody = physics.rigidBody(playerId);
+        if (!jumpBody || !std::isfinite(jumpBody->velocity.y) || jumpBody->velocity.y <= 0.0f) {
+            scripts.stop();
+            return fail("Player did not trigger a physics-backed jump from the jump input.");
+        }
+
+        float jumpMaximumY = jumpStartY;
+        bool jumpLanded = false;
+        for (int frame = 0; frame < 180; ++frame) {
+            if (!stepFrame()) {
+                const std::string runtimeError = scripts.lastError();
+                scripts.stop();
+                return fail("Lua runtime failed during Player jump/landing: " + runtimeError);
+            }
+            const auto* current = scene.transform(playerId);
+            if (!current) {
+                scripts.stop();
+                return fail("Player transform disappeared during jump validation.");
+            }
+            jumpMaximumY = std::max(jumpMaximumY, current->value.position.y);
+            if (physics.isGrounded(scene, playerId)) {
+                jumpLanded = true;
+                break;
+            }
+        }
+        const float jumpHeight = jumpMaximumY - jumpStartY;
+        if (!std::isfinite(jumpHeight) || jumpHeight < 0.15f || !jumpLanded) {
+            scripts.stop();
+            return fail("Player did not demonstrate a complete physics-backed jump and landing.");
+        }
+        jumpTested = true;
     }
 
     while (framesExecuted < frames) {
@@ -392,6 +438,7 @@ int main(int argc, char** argv) {
               << ",\"primary_camera_count\":" << primaryCameraCount
               << ",\"camera_script_count\":" << cameraScriptCount
               << ",\"camera_follow_tested\":" << (cameraFollowTested ? "true" : "false")
+              << ",\"jump_tested\":" << (jumpTested ? "true" : "false")
               << ",\"camera_follow_distance\":" << cameraFollowDistance
               << ",\"camera_position_change\":" << cameraPositionChange
               << ",\"camera_aim_error\":" << cameraAimError
