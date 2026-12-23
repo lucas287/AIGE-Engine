@@ -1981,6 +1981,7 @@ def _generated_project_report_errors(report: dict) -> list[str]:
         errors.append("project_under_test_not_confirmed")
 
     required_counts = {
+        "entity_count": 1,
         "script_count": 1,
         "mesh_assets_verified": 1,
         "physics_body_count": 1,
