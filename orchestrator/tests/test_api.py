@@ -5257,6 +5257,12 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert len(actions) <= 40, f"Live plan exceeded its requested budget: {len(actions)} actions"
     assert all(isinstance(action, dict) and isinstance(action.get("type"), str) for action in actions)
 
+    # Validate every live response against the exact action model used by the API.
+    # This catches hallucinated action types, unknown fields, and malformed values
+    # before a human can approve the plan for editor execution.
+    validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
+    assert len(validated_actions) == len(actions)
+
     created_entities = {
         action.get("name")
         for action in actions
