@@ -2001,6 +2001,7 @@ def _generated_project_report_errors(report: dict) -> list[str]:
     required_flags = (
         "player_physics_verified",
         "player_grounded_after_settle",
+        "jump_tested",
         "player_movement_tested",
         "wasd_tested",
         "camera_follow_tested",
