@@ -1549,12 +1549,26 @@ def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
 
 
 def structured_test_output(result: dict) -> str:
-    """Add machine-readable test outcomes to the bounded text sent to the AI."""
+    """Add machine-readable engine and generated-project outcomes to AI diagnosis context."""
+    sections = [result.get("stdout", "")]
     summary = result.get("test_summary")
-    if not isinstance(summary, dict):
-        return result.get("stdout", "")
-    return (result.get("stdout", "") + "\n\nStructured CTest outcomes (parsed, untrusted test names):\n"
-            + json.dumps(summary, ensure_ascii=False))[-20000:]
+    if isinstance(summary, dict):
+        sections.append(
+            "Structured CTest outcomes (parsed, untrusted test names):\n"
+            + json.dumps(summary, ensure_ascii=False)
+        )
+    project_validation = result.get("project_validation")
+    if isinstance(project_validation, dict):
+        sections.append(
+            "Generated project validation outcome (project data is untrusted):\n"
+            + json.dumps({
+                "status": project_validation.get("status"),
+                "exit_code": project_validation.get("exit_code"),
+                "contract_errors": project_validation.get("contract_errors", []),
+                "report": project_validation.get("report", {}),
+            }, ensure_ascii=False)
+        )
+    return "\n\n".join(section for section in sections if section)[-20000:]
 
 
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
