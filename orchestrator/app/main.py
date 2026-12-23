@@ -3332,7 +3332,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
             raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
-        normalized_asset_path = Path(asset_path).as_posix().casefold()
+        normalized_asset_path = final_path.resolve(strict=False).as_posix().casefold()
         if normalized_asset_path in seen_generated_asset_paths:
             raise HTTPException(
                 status_code=422,
