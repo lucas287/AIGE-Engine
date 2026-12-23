@@ -1011,6 +1011,24 @@ def _create_applied_task_for_validation(tmp_path, monkeypatch):
     return task_id, project
 
 
+def _valid_generated_project_report():
+    return {
+        "status": "passed",
+        "project_under_test": True,
+        "entity_count": 6,
+        "script_count": 2,
+        "mesh_assets_verified": 2,
+        "texture_assets_verified": 0,
+        "physics_body_count": 2,
+        "primary_camera_count": 1,
+        "directional_light_count": 1,
+        "player_physics_verified": True,
+        "player_grounded_after_settle": True,
+        "frames_executed": 120,
+        "player_movement_tested": True,
+        "wasd_tested": True,
+    }
+
 def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, monkeypatch):
     task_id, project = _create_applied_task_for_validation(tmp_path, monkeypatch)
     captured = {}
@@ -1026,7 +1044,7 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
     monkeypatch.setattr(main, "run_engine_build_and_tests", fake_run)
     monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
         "status": "passed", "exit_code": 0, "project_under_test": True,
-        "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
+        "report": _valid_generated_project_report(),
         "stdout": "runner passed", "stderr": "",
     })
     response = client.post(f"/api/tasks/{task_id}/validate")
@@ -1083,7 +1101,7 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured["kwargs"] = kwargs
-        return SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps(_valid_generated_project_report()), stderr="")
 
     monkeypatch.setattr(main.subprocess, "run", fake_run)
     result = main.run_generated_project_validation(project)
