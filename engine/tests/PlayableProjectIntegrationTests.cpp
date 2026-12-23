@@ -801,13 +801,13 @@ int main(int argc, char** argv) {
         // Windows checkouts may use CRLF even though the fixture is authored
         // with LF. Normalize before matching so the regression really edits
         // the controller instead of silently skipping the negative test.
-        source.erase(std::remove(source.begin(), source.end(), '\\r'), source.end());
+        source.erase(std::remove(source.begin(), source.end(), '\r'), source.end());
         const std::string jumpBlock =
             "    if input.was_action_pressed(\"jump\") then\n"
             "        physics.jump(7.0)\n"
             "    end\n";
         const auto jumpPosition = source.find(jumpBlock);
-        const bool edited = !copyError && input.eof() &&
+        const bool edited = !copyError && input.is_open() && !input.bad() &&
             jumpPosition != std::string::npos;
         if (edited) source.erase(jumpPosition, jumpBlock.size());
         const bool written = edited && writeFile(controllerPath, source);
