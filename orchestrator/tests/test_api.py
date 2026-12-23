@@ -1269,6 +1269,26 @@ def test_project_validation_runner_rejects_multiple_primary_cameras_in_report():
     assert "expected_exactly_one_primary_camera" in errors
 
 
+@pytest.mark.parametrize(
+    ("value", "expected_error"),
+    [
+        (None, "invalid_or_missing_entity_count"),
+        (0, "invalid_or_missing_entity_count"),
+        (True, "invalid_or_missing_entity_count"),
+    ],
+)
+def test_project_validation_runner_requires_a_real_entity_count(value, expected_error):
+    report = _valid_generated_project_report()
+    if value is None:
+        report.pop("entity_count")
+    else:
+        report["entity_count"] = value
+
+    errors = main._generated_project_report_errors(report)
+
+    assert expected_error in errors
+
+
 def test_project_validation_runner_requires_real_jump_and_landing_evidence(tmp_path, monkeypatch):
     build_dir = tmp_path / "build"
     release_dir = build_dir / "Release"
