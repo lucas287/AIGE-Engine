@@ -1604,7 +1604,7 @@ def structured_test_output(result: dict) -> str:
             str(key)[:20]: value for key, value in list(counts.items())[:8]
         } if isinstance(counts, dict) else {}
         sections.append(
-            "Structured CTest outcomes (parsed, untrusted test names):\\n"
+            "Structured CTest outcomes (parsed, untrusted test names):\n"
             + json.dumps({
                 "test_count": summary.get("test_count"),
                 "counts": compact_counts,
