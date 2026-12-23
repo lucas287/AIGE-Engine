@@ -1980,6 +1980,11 @@ def _generated_project_report_errors(report: dict) -> list[str]:
     if report.get("project_under_test") is not True:
         errors.append("project_under_test_not_confirmed")
 
+    for field in ("project", "scene"):
+        value = report.get(field)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"invalid_or_missing_{field}")
+
     required_counts = {
         "entity_count": 1,
         "script_count": 1,
