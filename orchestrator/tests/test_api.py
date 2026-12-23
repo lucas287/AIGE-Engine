@@ -4876,6 +4876,8 @@ def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_pat
     actions = [
         {"type": "create_scene", "name": "Contract_Scene"},
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "create_entity", "name": "Sun"},
         {"type": "set_transform", "entity_id": "Player",
          "position": [1, 2, 3], "scale": [1, 1, 1]},
         {"type": "set_physics", "entity_id": "Player", "mass": 1,
