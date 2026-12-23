@@ -125,6 +125,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanAction.cpp
     )
     target_include_directories(aige_approved_plan_document_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+    target_compile_definitions(aige_approved_plan_document_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
 
     add_executable(aige_approved_plan_executor_tests
         tests/ApprovedPlanExecutorTests.cpp
