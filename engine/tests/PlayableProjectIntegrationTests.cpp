@@ -472,7 +472,7 @@ int main(int argc, char** argv) {
         const int exitCode = saved
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(saved && exitCode != 0, assertion);
+        check(saved && exitCode == 1, assertion);
         fs::remove_all(variantRoot, copyError);
     };
 
@@ -636,7 +636,7 @@ int main(int argc, char** argv) {
         const int exitCode = saved
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(saved && exitCode != 0, assertion);
+        check(saved && exitCode == 1, assertion);
         fs::remove_all(variantRoot, copyError);
     };
 
@@ -657,7 +657,7 @@ int main(int argc, char** argv) {
         const int exitCode = removed
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(removed && exitCode != 0,
+        check(removed && exitCode == 1,
               "actual runner rejects a project whose referenced Player Lua script is missing");
         fs::remove_all(variantRoot, copyError);
     }
@@ -677,7 +677,7 @@ int main(int argc, char** argv) {
         const int exitCode = removed
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(removed && exitCode != 0,
+        check(removed && exitCode == 1,
               "actual runner rejects a project whose referenced Player mesh is missing");
         fs::remove_all(variantRoot, copyError);
     }
@@ -697,7 +697,7 @@ int main(int argc, char** argv) {
         const int exitCode = written
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(written && exitCode != 0,
+        check(written && exitCode == 1,
               "actual runner rejects a referenced OBJ file that cannot produce a valid mesh");
         fs::remove_all(variantRoot, copyError);
     }
@@ -731,7 +731,7 @@ int main(int argc, char** argv) {
         const int exitCode = saved
             ? launchRunner(runnerPath, fs::absolute(variantRoot).string())
             : 0;
-        check(saved && exitCode != 0,
+        check(saved && exitCode == 1,
               "actual runner rejects a present but undecodable material texture");
         fs::remove_all(variantRoot, copyError);
     }
