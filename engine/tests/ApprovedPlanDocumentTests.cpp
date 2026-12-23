@@ -137,7 +137,7 @@ int main() {
               playerTransform->value.position.y == 2.0f &&
               playerTransform->value.position.z == 3.0f &&
               playerPhysics && playerScript &&
-              playerScript->path == "Scripts/player.lua" &&
+              playerScript->assetPath == "Scripts/player.lua" &&
               cameraComponent && cameraComponent->primary && light,
               "native execution persists Player transform, physics, Lua, primary camera and light");
     }
