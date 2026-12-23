@@ -3,6 +3,7 @@
 #include "aige/scripting/ScriptSystem.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/assets/ObjLoader.hpp"
+#include "aige/assets/ImageLoader.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -98,6 +99,7 @@ int main(int argc, char** argv) {
     std::size_t physicsBodies = 0;
     std::size_t scriptsFound = 0;
     std::size_t meshAssetsVerified = 0;
+    std::size_t textureAssetsVerified = 0;
     for (const aige::EntityId id : scene.entities()) {
         if (const auto* mesh = scene.mesh(id)) {
             fs::path meshPath;
@@ -112,6 +114,22 @@ int main(int argc, char** argv) {
                 return fail("Mesh asset is invalid for entity " + std::to_string(id) +
                             ": " + mesh->assetId + " (" + meshError + ")");
             ++meshAssetsVerified;
+        }
+
+        if (const auto* material = scene.material(id);
+            material && !material->texturePath.empty()) {
+            fs::path texturePath;
+            if (!resolveInside(project.assetsPath(), fs::path(material->texturePath), texturePath) ||
+                !fs::is_regular_file(texturePath))
+                return fail("Material texture is missing or outside Assets for entity " +
+                            std::to_string(id) + ": " + material->texturePath);
+            aige::ImageData imageData;
+            std::string imageError;
+            if (!aige::ImageLoader::load(texturePath, imageData, &imageError))
+                return fail("Material texture is invalid for entity " +
+                            std::to_string(id) + ": " + material->texturePath +
+                            " (" + imageError + ")");
+            ++textureAssetsVerified;
         }
 
         if (const auto* script = scene.script(id); script && script->enabled)
@@ -315,6 +333,7 @@ int main(int argc, char** argv) {
               << "\",\"entity_count\":" << scene.entities().size()
               << ",\"script_count\":" << scriptsFound
               << ",\"mesh_assets_verified\":" << meshAssetsVerified
+              << ",\"texture_assets_verified\":" << textureAssetsVerified
               << ",\"physics_body_count\":" << physicsBodies
               << ",\"primary_camera_count\":" << primaryCameraCount
               << ",\"camera_script_count\":" << cameraScriptCount
