@@ -799,9 +799,9 @@ int main(int argc, char** argv) {
         std::string source{std::istreambuf_iterator<char>(input),
                            std::istreambuf_iterator<char>()};
         const std::string jumpBlock =
-            "    if input.was_action_pressed(\\"jump\\") then\\n"
-            "        physics.jump(7.0)\\n"
-            "    end\\n";
+            "    if input.was_action_pressed(\"jump\") then\n"
+            "        physics.jump(7.0)\n"
+            "    end\n";
         const auto jumpPosition = source.find(jumpBlock);
         const bool edited = !copyError && input.eof() &&
             jumpPosition != std::string::npos;
