@@ -2709,6 +2709,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         })
 
     script_references = []
+    created_script_paths = set()
     for index, action in enumerate(actions):
         kind = action.get("type")
         path = action.get("script_path")
@@ -2716,7 +2717,12 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
             continue
         key = normalize_script_path(path)
         if kind == "create_lua_script":
-            status = "path_conflict" if key in existing_scripts else "created_in_plan"
+            status = (
+                "path_conflict"
+                if key in existing_scripts or key in created_script_paths
+                else "created_in_plan"
+            )
+            created_script_paths.add(key)
         else:
             status = ("confirmed_in_project" if key in existing_scripts else
                       "created_in_plan" if key in planned_scripts else "unresolved")
