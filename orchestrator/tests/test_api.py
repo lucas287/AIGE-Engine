@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import pytest
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
@@ -4853,6 +4854,61 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
     assert body["placement_reports"][0]["entity_id"] == "SurvivalShelter"
 
 
+
+
+def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_path, monkeypatch):
+    """The orchestrator must serialize byte-for-byte the protocol fixture parsed by C++."""
+    workspace = tmp_path / "workspace"
+    (workspace / "contract_demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "contract_demo",
+        "instruction": "Create a protocol contract scene",
+    })
+    assert created.status_code in (200, 202), created.text
+    task_id = created.json()["task_id"]
+
+    actions = [
+        {"type": "create_scene", "name": "Contract_Scene"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [1, 2, 3], "scale": [1, 1, 1]},
+        {"type": "set_physics", "entity_id": "Player", "mass": 1,
+         "restitution": 0, "use_gravity": True, "is_static": False,
+         "half_extents": [0.5, 0.5, 0.5]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65, "near_plane": 0.1, "far_plane": 800,
+         "primary": True},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1, 0.95, 0.8], "intensity": 2},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt)\\nend\\n"},
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+
+    fixture_path = (
+        Path(__file__).resolve().parents[2]
+        / "tests" / "fixtures" / "approved_plan_v1_contract.txt"
+    )
+    expected = fixture_path.read_text(encoding="utf-8").replace(
+        "{{TASK_ID}}", task_id
+    )
+    actual = (
+        workspace / "contract_demo" / ".aige" / "ai" / "approved.plan"
+    ).read_text(encoding="utf-8")
+    assert actual == expected
+    assert (
+        workspace / "contract_demo" / "Assets" / "Scripts" / "player.lua"
+    ).read_text(encoding="utf-8") == "function OnUpdate(dt)\\nend\\n"
 
 
 def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypatch):
