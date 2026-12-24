@@ -5492,6 +5492,26 @@ def test_live_player_controller_contract_rejects_missing_movement_behavior():
              )},
         ])
 
+
+def test_live_player_controller_contract_rejects_unsupported_direction_action_names():
+    with pytest.raises(AssertionError, match="moveforward"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.is_action_down("forward") then '
+                 "physics.move_character(0, 1) end "
+                 'if input.is_action_down("movebackward") then '
+                 "physics.move_character(0, -1) end "
+                 'if input.is_action_down("moveleft") then '
+                 "physics.move_character(-1, 0) end "
+                 'if input.is_action_down("moveright") then '
+                 "physics.move_character(1, 0) end "
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
+             )},
+        ])
+
 def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
     _assert_live_plan_references_are_ordered([
         {"type": "create_entity", "name": "Player"},
@@ -5573,7 +5593,10 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
             "in the current scene. Include a visible walkable ground with static "
             "collision, a visible Player with dynamic gravity-enabled physics, a "
             "Lua controller that supports directional movement and jumping using "
-            "documented AIGE APIs, one primary third-person follow camera, and a "
+            "documented AIGE APIs. Use the exact input action names moveforward, "
+            "movebackward, moveleft, moveright, and jump. Call physics.move_character "
+            "for movement and physics.jump when jump is pressed. One primary "
+            "third-person follow camera and a "
             "directional light. Reuse the default camera and light when present. "
             "Create a new Lua follow-camera script for Main Camera; do not attach "
             "an unverified existing camera script. The script must implement "
