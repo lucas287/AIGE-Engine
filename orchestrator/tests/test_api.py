@@ -5323,6 +5323,38 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
     assert len(validated_actions) == len(actions)
 
+    # Validate the live plan as an ordered editor program, not just a list of
+    # individually well-typed actions. The starter scene contributes its two
+    # documented default entities; every other target must be created first.
+    available_entities = {"Main Camera", "Directional Light"}
+    terrain_entities = set()
+    declared_entities = set(available_entities)
+    for index, action in enumerate(actions):
+        action_type = action["type"]
+        if action_type in {"create_entity", "create_terrain"}:
+            entity_name = action.get("name")
+            assert isinstance(entity_name, str) and entity_name.strip()
+            assert entity_name not in declared_entities, (
+                f"Live plan declares duplicate entity name at action {index}: {entity_name}"
+            )
+            declared_entities.add(entity_name)
+            available_entities.add(entity_name)
+            if action_type == "create_terrain":
+                terrain_entities.add(entity_name)
+            continue
+
+        target = action.get("entity_id")
+        if target is not None:
+            assert target in available_entities, (
+                f"Live plan action {index} ({action_type}) targets '{target}' "
+                "before that entity exists in the scene"
+            )
+        terrain_target = action.get("terrain_entity_id")
+        if terrain_target is not None:
+            assert terrain_target in terrain_entities, (
+                f"Live plan action {index} references missing terrain '{terrain_target}'"
+            )
+
     created_entities = {
         action.get("name")
         for action in actions
@@ -5366,6 +5398,35 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
     assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
     assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
+
+    camera_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Main Camera"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert camera_scripts, "Live plan did not attach a follow-camera script to Main Camera"
+    if camera_scripts[0]["type"] == "create_lua_script":
+        camera_script = camera_scripts[0].get("script_content") or ""
+        assert "OnUpdate" in camera_script, "Camera Lua script has no OnUpdate"
+        assert "entity.get_position_by_name" in camera_script, "Camera script does not follow the Player entity"
+        assert "Player" in camera_script, "Camera script does not reference the Player entity"
+        assert len(camera_script.encode("utf-8")) < 16 * 1024, "Camera Lua script exceeds the engine script limit"
+
+    static_body_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+    }
+    visible_world_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") in {"create_primitive", "set_mesh"}
+    }
+    assert static_body_ids & visible_world_ids, (
+        "Live plan's static collision has no corresponding visible floor/world mesh"
+    )
 
     # Exercise the real API validation + explicit-approval handoff using the
     # exact actions returned by the live provider. This still does not pretend
