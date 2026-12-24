@@ -81,28 +81,20 @@ bool writeFile(const std::filesystem::path& path, const std::string& contents) {
 }
 
 std::string playablePlan() {
-    return
-        "AIGE_APPROVED_PLAN_V1\n"
-        "task-0123456789abcdef0123456789abcdef\n"
-        "18\n"
-        "CREATE_SCENE\tPlayableDemo\n"
-        "CREATE_TERRAIN\tWorldTerrain\t65\t65\t1\t1337\t0\t0.08\t4\t0\t0\t0\n"
-        "CREATE_ENTITY\tFloor\n"
-        "SET_TRANSFORM\tFloor\t0\t-0.5\t0\t\t\t\t1\t1\t1\n"
-        "SET_MESH\tFloor\tModels/floor.obj\n"
-        "CREATE_ENTITY\tPlayer\n"
-        "SET_TRANSFORM\tPlayer\t0\t5\t0\t\t\t\t1\t1\t1\tWorldTerrain\n"
-        "SET_MESH\tPlayer\tModels/player.obj\n"
-        "SET_PHYSICS\tPlayer\t1\t0\t1\t0\t0.5\t0.5\t0.5\n"
-        "ATTACH_LUA_SCRIPT\tPlayer\tcharacter_controller.lua\n"
-        "CREATE_ENTITY\tWall\n"
-        "SET_TRANSFORM\tWall\t0\t1\t-2\t\t\t\t1\t1\t1\n"
-        "SET_PHYSICS\tWall\t1\t0\t0\t1\t2\t2\t0.5\n"
-        "CREATE_ENTITY\tMain Camera\n"
-        "SET_CAMERA\tMain Camera\t60\t0.1\t1000\t1\n"
-        "CREATE_ENTITY\tSun\n"
-        "SET_DIRECTIONAL_LIGHT\tSun\t1\t1\t1\t1\n"
-        "ATTACH_LUA_SCRIPT\tMain Camera\tcamera_controller.lua\n";
+    const fs::path fixturePath = fs::path(AIGE_SOURCE_DIR) /
+        "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt";
+    std::ifstream fixture(fixturePath, std::ios::binary);
+    if (!fixture) return {};
+    std::string contents{
+        std::istreambuf_iterator<char>(fixture),
+        std::istreambuf_iterator<char>()};
+    const std::string placeholder = "{{TASK_ID}}";
+    const auto marker = contents.find(placeholder);
+    if (marker == std::string::npos) return {};
+    contents.replace(marker, placeholder.size(),
+        "task-0123456789abcdef0123456789abcdef");
+    return contents;
+
 }
 
 } // namespace
