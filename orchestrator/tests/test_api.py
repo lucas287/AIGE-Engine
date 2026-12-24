@@ -581,6 +581,26 @@ def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
     assert len(response.json()["plan"]) == 2
     assert "not been executed" in response.json()["note"]
 
+def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar e posicionar o jogador"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
+    ]})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "planned"
+    assert len(response.json()["plan"]) == 2
+
+
 def test_plan_rejects_forward_entity_references(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
