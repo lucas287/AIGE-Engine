@@ -60,6 +60,7 @@ int main() {
           "enforce a single primary camera");
     check(scene.directionalLight(last) && scene.directionalLight(last)->intensity==2.5f,
           "apply directional light");
+    const EntityId generatedPlayer = last;
     auto healthAction = action("SET_HEALTH", "Generated Player");
     healthAction.healthCurrent = 80.0f;
     healthAction.healthMaximum = 125.0f;
@@ -70,7 +71,6 @@ int main() {
     check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
-    const EntityId generatedPlayer = last;
     const auto stable=scene.createSnapshot();
     std::vector<ApprovedPlanAction> missingTarget;
     auto missingCreate=action("CREATE_ENTITY"); missingCreate.name="Should Not Exist";
