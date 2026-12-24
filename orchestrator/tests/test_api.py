@@ -5381,7 +5381,8 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
         "project": "live_vertical_slice",
         "instruction": "Live OpenAI playable vertical-slice integration smoke test",
     })
-    assert created.status_code == 200, created.text
+    assert created.status_code == 202, created.text
+    assert created.json()["status"] == "queued"
     task_id = created.json()["task_id"]
 
     planned = client.post(
