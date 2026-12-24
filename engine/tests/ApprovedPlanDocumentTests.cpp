@@ -140,6 +140,54 @@ int main() {
               playerScript->assetPath == "Scripts/player.lua" &&
               cameraComponent && cameraComponent->primary && light,
               "native execution persists Player transform, physics, Lua, primary camera and light");
+
+        namespace fs = std::filesystem;
+        const fs::path roundTripRoot = fs::temp_directory_path() / "AIGE_ApprovedPlanDocumentTests";
+        std::error_code cleanupError;
+        fs::remove_all(roundTripRoot, cleanupError);
+        cleanupError.clear();
+        fs::create_directories(roundTripRoot, cleanupError);
+        const fs::path sceneFile = roundTripRoot / "Generated.aige";
+        const bool saved = !cleanupError && generated.saveToFile(sceneFile.string());
+        Scene reopened;
+        const bool loaded = saved && reopened.loadFromFile(sceneFile.string());
+        check(saved && loaded,
+              "save and reopen the scene produced by the shared approved-plan fixture");
+
+        if (loaded) {
+            EntityId reopenedPlayer = InvalidEntity;
+            EntityId reopenedCamera = InvalidEntity;
+            EntityId reopenedSun = InvalidEntity;
+            for (const EntityId id : reopened.entities()) {
+                const auto* name = reopened.name(id);
+                if (!name) continue;
+                if (name->value == "Player") reopenedPlayer = id;
+                else if (name->value == "Main Camera") reopenedCamera = id;
+                else if (name->value == "Sun") reopenedSun = id;
+            }
+            const auto* reopenedTransform = reopenedPlayer != InvalidEntity
+                ? reopened.transform(reopenedPlayer) : nullptr;
+            const auto* reopenedPhysics = reopenedPlayer != InvalidEntity
+                ? reopened.physics(reopenedPlayer) : nullptr;
+            const auto* reopenedScript = reopenedPlayer != InvalidEntity
+                ? reopened.script(reopenedPlayer) : nullptr;
+            const auto* reopenedCameraComponent = reopenedCamera != InvalidEntity
+                ? reopened.camera(reopenedCamera) : nullptr;
+            const auto* reopenedLight = reopenedSun != InvalidEntity
+                ? reopened.directionalLight(reopenedSun) : nullptr;
+            check(reopened.entities().size() == 3 &&
+                  reopenedTransform && reopenedTransform->value.position.x == 1.0f &&
+                  reopenedTransform->value.position.y == 2.0f &&
+                  reopenedTransform->value.position.z == 3.0f &&
+                  reopenedPhysics && reopenedScript &&
+                  reopenedScript->assetPath == "Scripts/player.lua" &&
+                  reopenedCameraComponent && reopenedCameraComponent->primary &&
+                  reopenedLight,
+                  "round-trip preserves Player, physics, Lua, primary camera and directional light");
+        } else {
+            check(false, "round-trip preserves generated gameplay components");
+        }
+        fs::remove_all(roundTripRoot, cleanupError);
     }
     if (failures) return 1;
     std::cout << "All approved-plan document tests passed.\n";
