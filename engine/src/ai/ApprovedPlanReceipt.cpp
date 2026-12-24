@@ -98,7 +98,7 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     if (filesystemError) {
         contents.clear();
         error = "nao foi possivel reservar o plano para processamento.";
-        return std::filesystem::ClaimFailed;
+        return ApprovedPlanClaimResult::ClaimFailed;
     }
     return ApprovedPlanClaimResult::Claimed;
 }
