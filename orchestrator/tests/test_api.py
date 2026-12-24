@@ -5383,6 +5383,34 @@ def _assert_live_plan_references_are_ordered(actions):
             )
 
 
+def _assert_live_camera_script(actions):
+    """Require a newly generated, executable follow-camera script in live plans."""
+    camera_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Main Camera"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert camera_scripts, "Live plan did not attach a follow-camera script to Main Camera"
+    assert camera_scripts[0]["type"] == "create_lua_script", (
+        "Live plan must generate the camera Lua script instead of attaching an "
+        "unverified existing asset"
+    )
+    script = camera_scripts[0].get("script_content") or ""
+    required_tokens = (
+        "function OnUpdate",
+        "entity.get_position_by_name",
+        "entity.set_position",
+        "entity.set_rotation",
+        "Player",
+    )
+    for token in required_tokens:
+        assert token in script, f"Camera Lua script is missing required follow behavior: {token}"
+    assert len(script.encode("utf-8")) < 16 * 1024, (
+        "Camera Lua script exceeds the engine script limit"
+    )
+    return script
+
+
 def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
     _assert_live_plan_references_are_ordered([
         {"type": "create_entity", "name": "Player"},
@@ -5406,6 +5434,38 @@ def test_live_plan_reference_integrity_rejects_missing_or_forward_targets():
             {"type": "set_transform", "entity_id": "Player",
              "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
             {"type": "create_terrain", "name": "WorldTerrain"},
+        ])
+
+
+def test_live_camera_script_contract_accepts_generated_follow_script():
+    script = _assert_live_camera_script([
+        {"type": "create_lua_script", "entity_id": "Main Camera",
+         "script_path": "Scripts/camera.lua",
+         "script_content": (
+             "function OnUpdate(dt)\\n"
+             " local x,y,z=entity.get_position_by_name('Player')\\n"
+             " entity.set_position(x,y+4,z)\\n"
+             " entity.set_rotation(0,0,0)\\n"
+             "end"
+         )},
+    ])
+    assert "function OnUpdate" in script
+
+
+def test_live_camera_script_contract_rejects_unverified_attachment():
+    with pytest.raises(AssertionError, match="must generate the camera Lua script"):
+        _assert_live_camera_script([
+            {"type": "attach_lua_script", "entity_id": "Main Camera",
+             "script_path": "Scripts/unknown_camera.lua"},
+        ])
+
+
+def test_live_camera_script_contract_rejects_script_without_follow_behavior():
+    with pytest.raises(AssertionError, match="entity.get_position_by_name"):
+        _assert_live_camera_script([
+            {"type": "create_lua_script", "entity_id": "Main Camera",
+             "script_path": "Scripts/camera.lua",
+             "script_content": "function OnUpdate(dt) entity.set_position(0,0,0) end"},
         ])
 
 
@@ -5434,6 +5494,10 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
             "Lua controller that supports directional movement and jumping using "
             "documented AIGE APIs, one primary third-person follow camera, and a "
             "directional light. Reuse the default camera and light when present. "
+            "Create a new Lua follow-camera script for Main Camera; do not attach "
+            "an unverified existing camera script. The script must implement "
+            "OnUpdate, read the Player position by name, and update camera position "
+            "and rotation. "
             "Keep the scene small and the plan below 40 actions."
         ),
         [
@@ -5505,18 +5569,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
     assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
 
-    camera_scripts = [
-        action for action in actions
-        if action.get("entity_id") == "Main Camera"
-        and action.get("type") in {"create_lua_script", "attach_lua_script"}
-    ]
-    assert camera_scripts, "Live plan did not attach a follow-camera script to Main Camera"
-    if camera_scripts[0]["type"] == "create_lua_script":
-        camera_script = camera_scripts[0].get("script_content") or ""
-        assert "OnUpdate" in camera_script, "Camera Lua script has no OnUpdate"
-        assert "entity.get_position_by_name" in camera_script, "Camera script does not follow the Player entity"
-        assert "Player" in camera_script, "Camera script does not reference the Player entity"
-        assert len(camera_script.encode("utf-8")) < 16 * 1024, "Camera Lua script exceeds the engine script limit"
+    _assert_live_camera_script(actions)
 
     static_body_ids = {
         action.get("entity_id")
