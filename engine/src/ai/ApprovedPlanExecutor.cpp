@@ -242,6 +242,12 @@ bool applyApprovedPlanActions(Scene& scene,
             interactable.maxDistance = action.interactableMaxDistance;
             if (!scene.setInteractable(targets[action.target], interactable))
                 return fail("componente interativo nao aplicado.");
+        } else if (action.type == "SET_HEALTH") {
+            HealthComponent health;
+            health.current = action.healthCurrent;
+            health.maximum = action.healthMaximum;
+            if (!scene.setHealth(targets[action.target], health))
+                return fail("componente de vida nao aplicado.");
         } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
             DirectionalLightComponent light = scene.directionalLight(targets[action.target])
                 ? *scene.directionalLight(targets[action.target]) : DirectionalLightComponent{};
