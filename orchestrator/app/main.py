@@ -95,6 +95,48 @@ class PlannedAction(BaseModel):
     terrain_octaves: int | None = Field(default=None, ge=1, le=8)
     model_config = {"extra": "forbid"}
 
+def validate_plan_reference_order(actions: list[PlannedAction]) -> None:
+    """Reject references to entities/terrain that are created later in the same plan.
+
+    References not declared by this plan are left to the native editor, which
+    validates them against the currently open scene and component types.
+    """
+    creators: dict[str, tuple[int, str]] = {}
+    for index, action in enumerate(actions):
+        if action.type not in {"create_entity", "create_terrain"}:
+            continue
+        name = action.name
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if name in creators:
+            raise ValueError(f"Plan contains duplicate entity name: {name}")
+        creators[name] = (index, action.type)
+
+    for index, action in enumerate(actions):
+        target = action.entity_id
+        if isinstance(target, str) and target in creators:
+            creator_index, _ = creators[target]
+            if creator_index >= index:
+                raise ValueError(
+                    f"Action {index} ({action.type}) references entity '{target}' "
+                    "before it is created"
+                )
+
+        terrain_target = action.terrain_entity_id
+        if isinstance(terrain_target, str) and terrain_target in creators:
+            creator_index, creator_type = creators[terrain_target]
+            if creator_type != "create_terrain":
+                raise ValueError(
+                    f"Action {index} ({action.type}) references '{terrain_target}' "
+                    "as terrain, but the plan creates it as a regular entity"
+                )
+            if creator_index >= index:
+                raise ValueError(
+                    f"Action {index} ({action.type}) references terrain '{terrain_target}' "
+                    "before it is created"
+                )
+
+
 def validate_lua_script_update(root: Path, action: PlannedAction, item: dict) -> None:
     if not action.entity_id or not action.script_path or not action.script_content:
         raise ValueError("update_lua_script requires entity_id, script_path, and script_content")
@@ -2365,6 +2407,11 @@ def propose_plan(task_id: str, request: PlanRequest):
                     "position": world_position,
                     "half_extents": half_extents,
                 })
+    try:
+        validate_plan_reference_order(normalized_actions)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     # Build a deterministic placement obstacle set from static colliders in this plan.
     # Composite colliders are already in world space; standalone physics uses its paired transform.
     planned_colliders = list(request.existing_static_colliders) + list(composite_colliders)
