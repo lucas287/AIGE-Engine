@@ -1,5 +1,6 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -68,6 +69,17 @@ int main() {
           scene.health(generatedPlayer) && scene.health(generatedPlayer)->current == 80.0f &&
           scene.health(generatedPlayer)->maximum == 125.0f,
           "approved plan creates and configures a health component");
+    const auto healthScenePath = std::filesystem::temp_directory_path() /
+        "aige_approved_plan_health_roundtrip.aige";
+    Scene reloadedHealthScene;
+    check(scene.saveToFile(healthScenePath.string()) &&
+          reloadedHealthScene.loadFromFile(healthScenePath.string()) &&
+          reloadedHealthScene.health(generatedPlayer) &&
+          reloadedHealthScene.health(generatedPlayer)->current == 80.0f &&
+          reloadedHealthScene.health(generatedPlayer)->maximum == 125.0f,
+          "persist generated health components through scene save and reload");
+    std::error_code healthCleanupError;
+    std::filesystem::remove(healthScenePath, healthCleanupError);
     check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
