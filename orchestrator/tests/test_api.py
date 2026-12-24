@@ -5475,8 +5475,11 @@ def test_live_player_controller_contract_rejects_missing_jump_behavior():
              "script_path": "Scripts/player.lua",
              "script_content": (
                  "function OnUpdate(dt) "
-                 'if input.is_action_down("moveforward") then '
-                 'physics.move_character(0, 1) end end'
+                 'if input.is_action_down("moveforward") then physics.move_character(0, 1) end '
+                 'if input.is_action_down("movebackward") then physics.move_character(0, -1) end '
+                 'if input.is_action_down("moveleft") then physics.move_character(-1, 0) end '
+                 'if input.is_action_down("moveright") then physics.move_character(1, 0) end '
+                 "end"
              )},
         ])
 
