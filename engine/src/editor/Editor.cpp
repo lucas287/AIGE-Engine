@@ -3201,6 +3201,28 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
             return;
         }
+
+        // A generated scene must also become the project's startup scene; otherwise
+        // reopening the project would silently load the old default scene.
+        Project updatedProject = currentProject_;
+        const auto relativeScenePath =
+            generatedScenePath.lexically_relative(currentProject_.rootPath()).generic_string();
+        std::string projectSaveError;
+        if (relativeScenePath.empty() ||
+            !updatedProject.setDefaultScene(relativeScenePath) ||
+            !updatedProject.save(&projectSaveError)) {
+            std::error_code cleanupError;
+            const bool removedGeneratedScene =
+                std::filesystem::remove(generatedScenePath, cleanupError);
+            rejectPlan("a cena foi gerada, mas nao foi possivel defini-la como cena inicial do projeto: " +
+                       projectSaveError);
+            if (!removedGeneratedScene || cleanupError) {
+                statusMessage_ += " O arquivo gerado foi preservado em Scenes para recuperacao manual.";
+            }
+            return;
+        }
+        currentProject_ = std::move(updatedProject);
+
         // Switching scenes must also tear down any runtime state owned by the old scene.
         if (playModeEnabled_) stopPlayMode(scene);
         scriptSystem_.stop();
