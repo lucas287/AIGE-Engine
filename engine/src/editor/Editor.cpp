@@ -2973,26 +2973,25 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         }
         return;
     }
-    filesystemError.clear();
-    if (!std::filesystem::is_regular_file(planPath, filesystemError) || filesystemError) return;
-
-    const auto fileSize = std::filesystem::file_size(planPath, filesystemError);
-    if (filesystemError || fileSize == 0 || fileSize > 32 * 1024) {
-        statusMessage_ = "Plano da IA recusado: arquivo invalido ou grande demais.";
-        std::filesystem::remove(planPath, filesystemError);
+    std::string contents;
+    std::string claimError;
+    const auto claim = claimApprovedPlanFile(planPath, processingPath, contents, claimError);
+    if (claim == ApprovedPlanClaimResult::NoApprovedPlan ||
+        claim == ApprovedPlanClaimResult::ProcessingAlreadyExists) return;
+    if (claim == ApprovedPlanClaimResult::InvalidApprovedPlan) {
+        statusMessage_ = "Plano da IA recusado: " + claimError;
+        std::filesystem::path rejectedPath = planPath;
+        rejectedPath += ".rejected";
+        std::error_code ignored;
+        std::filesystem::remove(rejectedPath, ignored);
+        ignored.clear();
+        std::filesystem::rename(planPath, rejectedPath, ignored);
         return;
     }
-
-    std::ifstream file(planPath, std::ios::binary);
-    if (!file) return;
-    const std::string contents((std::istreambuf_iterator<char>(file)),
-                               std::istreambuf_iterator<char>());
-    file.close();
-
-    std::filesystem::remove(processingPath, filesystemError);
-    filesystemError.clear();
-    std::filesystem::rename(planPath, processingPath, filesystemError);
-    if (filesystemError) return;
+    if (claim != ApprovedPlanClaimResult::Claimed) {
+        statusMessage_ = "Nao foi possivel reservar o plano aprovado da IA: " + claimError;
+        return;
+    }
 
     const auto rejectPlan = [&](const std::string& reason) {
         std::filesystem::path rejectedPath = planPath;
