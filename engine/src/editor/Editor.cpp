@@ -2983,6 +2983,8 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         std::filesystem::path rejectedPath = planPath;
         rejectedPath += ".rejected";
         std::error_code ignored;
+        std::filesystem::remove(rejectedPath, ignored);
+        ignored.clear();
         std::filesystem::rename(planPath, rejectedPath, ignored);
         return;
     }
