@@ -3218,8 +3218,29 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         selectedEntity_ = lastCreated;
         focusAllRequest_ = true;
     } else {
+        // An AI task is not complete until its scene changes survive an editor restart.
+        // Scene::saveToFile writes through a temporary file and preserves the prior scene
+        // if replacing it fails, so the success receipt must remain strictly after this.
+        if (!activeScene.saveToFile(currentScenePath_)) {
+            activeScene.restoreSnapshot(before);
+            for (auto it = committedScriptUpdates.rbegin();
+                 it != committedScriptUpdates.rend(); ++it) {
+                const auto restoreTemp = it->first.parent_path() /
+                    (it->first.filename().wstring() + L"." +
+                     std::filesystem::path(taskId).wstring() + L".restore.tmp");
+                std::error_code restoreError;
+                std::filesystem::copy_file(it->second, restoreTemp,
+                    std::filesystem::copy_options::none, restoreError);
+                if (!restoreError) {
+                    MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                }
+            }
+            rejectPlan("nao foi possivel persistir a cena modificada; a confirmacao da IA foi cancelada.");
+            return;
+        }
         if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
-        sceneDirty_ = true;
+        sceneDirty_ = false;
     }
     statusMessage_ = createsScene
         ? "IA criou e abriu a cena " + generatedScenePath.filename().string() + " com " +
