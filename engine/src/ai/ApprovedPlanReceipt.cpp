@@ -59,6 +59,35 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     std::string& error) {
     contents.clear();
     error.clear();
+
+    // Serialize claims across threads and editor processes. The filesystem
+    // existence check and rename must be one critical section: MoveFileExW
+    // alone does not provide the no-replace claim guarantee on Windows.
+    const std::wstring mutexPrefix = L"Local\\\\AIGE_ApprovedPlanClaim_";
+    const std::wstring normalizedPath = std::filesystem::absolute(processingPlan).lexically_normal().native();
+    std::uint64_t pathHash = 1469598103934665603ull;
+    for (wchar_t ch : normalizedPath) {
+        pathHash ^= static_cast<std::uint64_t>(ch);
+        pathHash *= 1099511628211ull;
+    }
+    wchar_t hashText[17]{};
+    swprintf_s(hashText, L"%016llx", static_cast<unsigned long long>(pathHash));
+    HANDLE claimMutex = CreateMutexW(nullptr, FALSE, (mutexPrefix + hashText).c_str());
+    if (!claimMutex) {
+        error = "nao foi possivel criar o bloqueio de reivindicacao do plano.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    const DWORD waitResult = WaitForSingleObject(claimMutex, INFINITE);
+    if (waitResult != WAIT_OBJECT_0 && waitResult != WAIT_ABANDONED) {
+        CloseHandle(claimMutex);
+        error = "nao foi possivel adquirir o bloqueio de reivindicacao do plano.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    struct ClaimMutexGuard {
+        HANDLE handle;
+        ~ClaimMutexGuard() { ReleaseMutex(handle); CloseHandle(handle); }
+    } claimMutexGuard{claimMutex};
+
     std::error_code filesystemError;
     if (std::filesystem::exists(processingPlan, filesystemError)) {
         if (filesystemError) {
