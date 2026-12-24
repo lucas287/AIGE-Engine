@@ -96,10 +96,15 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
         error = "falha ao ler o plano aprovado ou tamanho invalido.";
         return ApprovedPlanClaimResult::InvalidApprovedPlan;
     }
-    std::filesystem::rename(approvedPlan, processingPlan, filesystemError);
-    if (filesystemError) {
+    // MoveFileExW without MOVEFILE_REPLACE_EXISTING gives us an atomic,
+    // no-overwrite claim on Windows. A concurrent editor/process can never
+    // replace another worker's processing marker.
+    if (!MoveFileExW(approvedPlan.c_str(), processingPlan.c_str(),
+                     MOVEFILE_WRITE_THROUGH)) {
+        const DWORD winError = GetLastError();
         contents.clear();
-        error = "nao foi possivel reservar o plano para processamento.";
+        error = "nao foi possivel reservar o plano para processamento (Windows error " +
+            std::to_string(static_cast<unsigned long>(winError)) + ").";
         return ApprovedPlanClaimResult::ClaimFailed;
     }
     return ApprovedPlanClaimResult::Claimed;
