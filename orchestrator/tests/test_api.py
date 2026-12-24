@@ -5281,6 +5281,72 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "local collected guard" in system_prompt
 
 
+def _assert_live_plan_references_are_ordered(actions):
+    """Check that every live plan target exists before its first use."""
+    available_entities = {"Main Camera", "Directional Light"}
+    terrain_entities = set()
+    declared_entities = set(available_entities)
+    for index, action in enumerate(actions):
+        action_type = action["type"]
+        if action_type in {"create_entity", "create_terrain"}:
+            entity_name = action.get("name")
+            assert isinstance(entity_name, str) and entity_name.strip()
+            assert entity_name not in declared_entities, (
+                f"Live plan declares duplicate entity name at action {index}: {entity_name}"
+            )
+            declared_entities.add(entity_name)
+            available_entities.add(entity_name)
+            if action_type == "create_terrain":
+                terrain_entities.add(entity_name)
+            continue
+
+        target = action.get("entity_id")
+        if target is not None:
+            assert target in available_entities, (
+                f"Live plan action {index} ({action_type}) targets '{target}' "
+                "before that entity exists in the scene"
+            )
+        terrain_target = action.get("terrain_entity_id")
+        if terrain_target is not None:
+            assert terrain_target in terrain_entities, (
+                f"Live plan action {index} references missing terrain '{terrain_target}'"
+            )
+
+
+def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
+    _assert_live_plan_references_are_ordered([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "set_transform", "entity_id": "Player",
+         "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+        {"type": "set_camera", "entity_id": "Main Camera"},
+    ])
+
+
+def test_live_plan_reference_integrity_rejects_missing_or_forward_targets():
+    with pytest.raises(AssertionError, match="before that entity exists"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "set_physics", "entity_id": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+    with pytest.raises(AssertionError, match="references missing terrain"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "set_transform", "entity_id": "Player",
+             "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+            {"type": "create_terrain", "name": "WorldTerrain"},
+        ])
+
+
+def test_live_plan_reference_integrity_rejects_duplicate_entity_names():
+    with pytest.raises(AssertionError, match="duplicate entity name"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+
 def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
     """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
     import os
@@ -5322,6 +5388,8 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     # before a human can approve the plan for editor execution.
     validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
     assert len(validated_actions) == len(actions)
+
+    _assert_live_plan_references_are_ordered(actions)
 
     created_entities = {
         action.get("name")
@@ -5366,6 +5434,35 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
     assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
     assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
+
+    camera_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Main Camera"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert camera_scripts, "Live plan did not attach a follow-camera script to Main Camera"
+    if camera_scripts[0]["type"] == "create_lua_script":
+        camera_script = camera_scripts[0].get("script_content") or ""
+        assert "OnUpdate" in camera_script, "Camera Lua script has no OnUpdate"
+        assert "entity.get_position_by_name" in camera_script, "Camera script does not follow the Player entity"
+        assert "Player" in camera_script, "Camera script does not reference the Player entity"
+        assert len(camera_script.encode("utf-8")) < 16 * 1024, "Camera Lua script exceeds the engine script limit"
+
+    static_body_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+    }
+    visible_world_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") in {"create_primitive", "set_mesh"}
+    }
+    assert static_body_ids & visible_world_ids, (
+        "Live plan's static collision has no corresponding visible floor/world mesh"
+    )
 
     # Exercise the real API validation + explicit-approval handoff using the
     # exact actions returned by the live provider. This still does not pretend
