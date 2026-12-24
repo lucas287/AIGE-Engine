@@ -4,6 +4,8 @@
 #include <fstream>
 #include <sstream>
 #include <iterator>
+#include <cstdint>
+#include <cwchar>
 #include <windows.h>
 
 namespace aige {
@@ -59,6 +61,45 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     std::string& error) {
     contents.clear();
     error.clear();
+
+    // Serialize claims across threads and editor processes. The filesystem
+    // existence check and rename must be one critical section: MoveFileExW
+    // alone does not provide the no-replace claim guarantee on Windows.
+    const std::wstring mutexPrefix = L"Local\\AIGE_ApprovedPlanClaim_";
+    if (approvedPlan.empty() || processingPlan.empty()) {
+        error = "caminho vazio ao reservar o plano aprovado.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    std::error_code pathError;
+    const auto absoluteProcessingPath = std::filesystem::absolute(processingPlan, pathError);
+    if (pathError) {
+        error = "nao foi possivel normalizar o caminho do plano para criar o bloqueio.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    const std::wstring normalizedPath = absoluteProcessingPath.lexically_normal().native();
+    std::uint64_t pathHash = 1469598103934665603ull;
+    for (wchar_t ch : normalizedPath) {
+        pathHash ^= static_cast<std::uint64_t>(ch);
+        pathHash *= 1099511628211ull;
+    }
+    wchar_t hashText[17]{};
+    swprintf_s(hashText, L"%016llx", static_cast<unsigned long long>(pathHash));
+    HANDLE claimMutex = CreateMutexW(nullptr, FALSE, (mutexPrefix + hashText).c_str());
+    if (!claimMutex) {
+        error = "nao foi possivel criar o bloqueio de reivindicacao do plano.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    const DWORD waitResult = WaitForSingleObject(claimMutex, INFINITE);
+    if (waitResult != WAIT_OBJECT_0 && waitResult != WAIT_ABANDONED) {
+        CloseHandle(claimMutex);
+        error = "nao foi possivel adquirir o bloqueio de reivindicacao do plano.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    struct ClaimMutexGuard {
+        HANDLE handle;
+        ~ClaimMutexGuard() { ReleaseMutex(handle); CloseHandle(handle); }
+    } claimMutexGuard{claimMutex};
+
     std::error_code filesystemError;
     if (std::filesystem::exists(processingPlan, filesystemError)) {
         if (filesystemError) {

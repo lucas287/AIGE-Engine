@@ -1,5 +1,7 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include <filesystem>
+#include <atomic>
+#include <thread>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -88,6 +90,43 @@ int main() {
     check(!fs::exists(approved) && fs::is_regular_file(claimed),
           "keep oversized claimed file in processing slot for rejection handling");
     fs::remove(claimed, ec);
+
+    // Two editor claim attempts racing for the same approved file must never
+    // both receive the same plan as executable work.
+    const fs::path raceApproved = root / "race-approved.plan";
+    const fs::path raceProcessing = root / "race-approved.plan.processing";
+    { std::ofstream plan(raceApproved, std::ios::binary); plan << fixture; }
+    std::atomic<int> ready{0};
+    std::atomic<bool> start{false};
+    aige::ApprovedPlanClaimResult raceResults[2] = {
+        aige::ApprovedPlanClaimResult::ClaimFailed,
+        aige::ApprovedPlanClaimResult::ClaimFailed
+    };
+    std::string raceContents[2];
+    std::string raceErrors[2];
+    auto attemptClaim = [&](int index) {
+        ready.fetch_add(1);
+        while (!start.load()) std::this_thread::yield();
+        raceResults[index] = aige::claimApprovedPlanFile(
+            raceApproved, raceProcessing, raceContents[index], raceErrors[index]);
+    };
+    std::thread firstClaim(attemptClaim, 0);
+    std::thread secondClaim(attemptClaim, 1);
+    while (ready.load() != 2) std::this_thread::yield();
+    start.store(true);
+    firstClaim.join();
+    secondClaim.join();
+    const int successfulClaims =
+        (raceResults[0] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0) +
+        (raceResults[1] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0);
+    if (successfulClaims != 1) { std::cerr << "[DEBUG] concurrent claim results="
+        << static_cast<int>(raceResults[0]) << "," << static_cast<int>(raceResults[1])
+        << " errors=[" << raceErrors[0] << "][" << raceErrors[1] << "]\n"; }
+    check(successfulClaims == 1, "allow exactly one winner for concurrent plan claims");
+    check(!fs::exists(raceApproved) && fs::is_regular_file(raceProcessing),
+          "preserve one processing file after concurrent claims");
+    check(read(raceProcessing) == fixture, "concurrent claim winner owns the exact approved bytes");
+    fs::remove(raceProcessing, ec);
 
     const fs::path processing = root / "approved.plan.processing";
     const fs::path matchingReceipt = root / "matching_result.txt";

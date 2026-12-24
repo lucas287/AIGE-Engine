@@ -1,6 +1,7 @@
 #include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/project/Project.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/ai/ApprovedPlanReceipt.hpp"
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
@@ -186,12 +187,29 @@ int main(int argc, char** argv) {
           writeFile(assets / "camera_controller.lua", cameraController),
           "copy the production camera controller into the generated project");
 
+    const fs::path aiDirectory = projectRoot / ".aige" / "ai";
+    const fs::path approvedPlanPath = aiDirectory / "approved.plan";
+    const fs::path processingPlanPath = aiDirectory / "approved.plan.processing";
+    const fs::path receiptPath = aiDirectory / "last_result.txt";
+    const std::string originalPlan = playablePlan();
+    check(!originalPlan.empty() && writeFile(approvedPlanPath, originalPlan),
+          "persist the complete approved AI plan in the project queue");
+
+    std::string claimedPlan;
+    std::string claimError;
+    const auto claimResult = claimApprovedPlanFile(
+        approvedPlanPath, processingPlanPath, claimedPlan, claimError);
+    check(claimResult == ApprovedPlanClaimResult::Claimed &&
+          claimedPlan == originalPlan && !fs::exists(approvedPlanPath) &&
+          fs::is_regular_file(processingPlanPath),
+          "editor bridge claims the exact approved plan bytes before execution");
+
     std::string taskId;
     std::string error;
     std::vector<ApprovedPlanAction> actions;
-    std::istringstream planInput(playablePlan());
+    std::istringstream planInput(claimedPlan);
     check(readApprovedPlanDocument(planInput, taskId, actions, error),
-          "parse a complete AI playable-project plan");
+          "parse the claimed AI playable-project plan");
     check(actions.size() == 18 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
@@ -810,6 +828,18 @@ int main(int argc, char** argv) {
               "actual runner rejects a Player controller without jump behavior");
         fs::remove_all(variantRoot, copyError);
     }
+
+    // The editor publishes a receipt only after the generated project has
+    // passed its real headless runtime validation. Recovery may then clean the
+    // processing marker, but must never replay the completed plan.
+    const bool receiptWritten = writeApprovedPlanReceipt(
+        receiptPath, taskId, actions.size(), error);
+    check(receiptWritten && approvedPlanReceiptMatches(receiptPath, taskId, actions.size()),
+          "publish an exact success receipt after playable runtime validation");
+    check(recoverApprovedPlanProcessingFile(
+              processingPlanPath, receiptPath, error) == ApprovedPlanRecoveryResult::Recovered &&
+          !fs::exists(processingPlanPath),
+          "recover the completed editor claim only after its matching receipt exists");
 
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
