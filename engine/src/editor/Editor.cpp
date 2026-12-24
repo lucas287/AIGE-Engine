@@ -3201,6 +3201,31 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
             return;
         }
+
+        // A generated scene must also become the project's startup scene; otherwise
+        // reopening the project would silently load the old default scene.
+        Project updatedProject = currentProject_;
+        const auto relativeScenePath =
+            generatedScenePath.lexically_relative(currentProject_.rootPath()).generic_string();
+        std::string projectSaveError;
+        const bool validStartupScenePath =
+            !relativeScenePath.empty() && updatedProject.setDefaultScene(relativeScenePath);
+        if (!validStartupScenePath) {
+            projectSaveError = "caminho relativo da nova cena invalido.";
+        }
+        if (!validStartupScenePath || !updatedProject.save(&projectSaveError)) {
+            std::error_code cleanupError;
+            const bool removedGeneratedScene =
+                std::filesystem::remove(generatedScenePath, cleanupError);
+            rejectPlan("a cena foi gerada, mas nao foi possivel defini-la como cena inicial do projeto: " +
+                       projectSaveError);
+            if (!removedGeneratedScene || cleanupError) {
+                statusMessage_ += " O arquivo gerado foi preservado em Scenes para recuperacao manual.";
+            }
+            return;
+        }
+        currentProject_ = std::move(updatedProject);
+
         // Switching scenes must also tear down any runtime state owned by the old scene.
         if (playModeEnabled_) stopPlayMode(scene);
         scriptSystem_.stop();
@@ -3218,8 +3243,39 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         selectedEntity_ = lastCreated;
         focusAllRequest_ = true;
     } else {
+        // An AI task is not complete until its scene changes survive an editor restart.
+        // Scene::saveToFile writes through a temporary file and preserves the prior scene
+        // if replacing it fails, so the success receipt must remain strictly after this.
+        if (!activeScene.saveToFile(currentScenePath_)) {
+            activeScene.restoreSnapshot(before);
+            bool scriptRollbackComplete = true;
+            for (auto it = committedScriptUpdates.rbegin();
+                 it != committedScriptUpdates.rend(); ++it) {
+                const auto restoreTemp = it->first.parent_path() /
+                    (it->first.filename().wstring() + L"." +
+                     std::filesystem::path(taskId).wstring() + L".restore.tmp");
+                std::error_code restoreError;
+                std::filesystem::remove(restoreTemp, restoreError);
+                restoreError.clear();
+                std::filesystem::copy_file(it->second, restoreTemp,
+                    std::filesystem::copy_options::none, restoreError);
+                if (restoreError ||
+                    !MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                    scriptRollbackComplete = false;
+                    std::error_code cleanupError;
+                    std::filesystem::remove(restoreTemp, cleanupError);
+                }
+            }
+            rejectPlan("nao foi possivel persistir a cena modificada; a confirmacao da IA foi cancelada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
+            return;
+        }
         if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
-        sceneDirty_ = true;
+        sceneDirty_ = false;
     }
     statusMessage_ = createsScene
         ? "IA criou e abriu a cena " + generatedScenePath.filename().string() + " com " +
