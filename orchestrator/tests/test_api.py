@@ -581,6 +581,56 @@ def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
     assert len(response.json()["plan"]) == 2
     assert "not been executed" in response.json()["note"]
 
+def test_plan_rejects_forward_entity_references(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar jogador antes de configurar física"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 1.0, 0.5],
+         "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False},
+        {"type": "create_entity", "name": "Player"},
+    ]})
+
+    assert response.status_code == 422
+    assert "before it is created" in response.json()["detail"]
+    assert client.get(f"/api/tasks/{task_id}").json()["status"] == "queued"
+
+
+def test_plan_rejects_forward_and_non_terrain_references(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar terreno e jogador"
+    }).json()["task_id"]
+
+    forward = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0],
+         "terrain_entity_id": "WorldTerrain"},
+        {"type": "create_terrain", "name": "WorldTerrain"},
+    ]})
+    assert forward.status_code == 422
+    assert "before it is created" in forward.json()["detail"]
+
+    wrong_type = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "WorldTerrain"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0],
+         "terrain_entity_id": "WorldTerrain"},
+    ]})
+    assert wrong_type.status_code == 422
+    assert "regular entity" in wrong_type.json()["detail"]
+
+
 def test_plan_rejects_path_traversal_and_unknown_fields(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
