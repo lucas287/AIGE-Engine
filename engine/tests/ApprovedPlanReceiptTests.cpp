@@ -1,6 +1,5 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include <filesystem>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -17,6 +16,7 @@ std::string read(const std::filesystem::path& p) {
 }
 }
 int main() {
+    namespace fs = std::filesystem;
     const fs::path fixturePath = fs::path(AIGE_REPO_ROOT) /
         "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt";
     std::ifstream fixtureInput(fixturePath, std::ios::binary);
@@ -26,7 +26,6 @@ int main() {
     const std::string token = "{{TASK_ID}}";
     const auto tokenPosition = fixture.find(token);
     if (tokenPosition != std::string::npos) fixture.replace(tokenPosition, token.size(), taskId);
-    namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "AIGE_ApprovedPlanReceiptTests";
     std::error_code ec; fs::remove_all(root, ec); fs::create_directories(root, ec);
     const fs::path receipt = root / "last_result.txt";
@@ -60,6 +59,9 @@ int main() {
 
     const fs::path processing = root / "approved.plan.processing";
     const fs::path matchingReceipt = root / "matching_result.txt";
+    check(aige::recoverApprovedPlanProcessingFile(processing, matchingReceipt, error) ==
+              aige::ApprovedPlanRecoveryResult::NoProcessingPlan,
+          "report absent processing plan without changing receipt");
     { std::ofstream plan(processing, std::ios::binary); plan << fixture; }
     check(aige::writeApprovedPlanReceipt(matchingReceipt, taskId, 18, error),
           "prepare receipt for interrupted 18-action plan");
@@ -68,10 +70,6 @@ int main() {
           "recover completed processing plan only when exact receipt matches");
     check(!fs::exists(processing), "remove processing marker after exact receipt recovery");
 
-    { std::ofstream plan(processing, std::ios::binary); plan << fixture; }
-    check(aige::recoverApprovedPlanProcessingFile(processing, matchingReceipt, error) ==
-              aige::ApprovedPlanRecoveryResult::NoProcessingPlan,
-          "report absent processing plan without changing receipt");
 
     { std::ofstream plan(processing, std::ios::binary); plan << fixture; }
     check(aige::recoverApprovedPlanProcessingFile(processing, receipt, error) ==
