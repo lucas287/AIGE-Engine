@@ -3171,25 +3171,41 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     // Commit with a same-volume Windows replace. If any replacement fails, restore prior files from backups.
     std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
+    const auto rollbackCommittedScriptUpdates = [&]() {
+        bool complete = true;
+        for (auto it = committedScriptUpdates.rbegin();
+             it != committedScriptUpdates.rend(); ++it) {
+            const auto restoreTemp = it->first.parent_path() /
+                (it->first.filename().wstring() + L"." +
+                 std::filesystem::path(taskId).wstring() + L".restore.tmp");
+            std::error_code restoreError;
+            std::filesystem::remove(restoreTemp, restoreError);
+            restoreError.clear();
+            std::filesystem::copy_file(it->second, restoreTemp,
+                std::filesystem::copy_options::none, restoreError);
+            if (restoreError ||
+                !MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                complete = false;
+                std::error_code cleanupError;
+                std::filesystem::remove(restoreTemp, cleanupError);
+            }
+        }
+        return complete;
+    };
     for (const auto& action : actions) {
         if (action.type != "UPDATE_LUA_SCRIPT") continue;
         const auto destination = pendingScriptUpdates.front().second;
         pendingScriptUpdates.erase(pendingScriptUpdates.begin());
         if (!MoveFileExW(action.stagedScriptFile.c_str(), destination.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
-                const auto restoreTemp = it->first.parent_path() /
-                    (it->first.filename().wstring() + L"." + std::filesystem::path(taskId).wstring() + L".restore.tmp");
-                std::error_code restoreError;
-                std::filesystem::copy_file(it->second, restoreTemp,
-                    std::filesystem::copy_options::none, restoreError);
-                if (!restoreError) {
-                    MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
-                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-                }
-            }
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             activeScene.restoreSnapshot(before);
             rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi restaurada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
             return;
         }
         committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
@@ -3197,8 +3213,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     if (createsScene) {
         if (!activeScene.saveToFile(generatedScenePath.string())) {
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             activeScene.restoreSnapshot(before);
             rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
             return;
         }
 
@@ -3217,10 +3238,15 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             std::error_code cleanupError;
             const bool removedGeneratedScene =
                 std::filesystem::remove(generatedScenePath, cleanupError);
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             rejectPlan("a cena foi gerada, mas nao foi possivel defini-la como cena inicial do projeto: " +
                        projectSaveError);
             if (!removedGeneratedScene || cleanupError) {
                 statusMessage_ += " O arquivo gerado foi preservado em Scenes para recuperacao manual.";
+            }
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
             }
             return;
         }
@@ -3248,25 +3274,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         // if replacing it fails, so the success receipt must remain strictly after this.
         if (!activeScene.saveToFile(currentScenePath_)) {
             activeScene.restoreSnapshot(before);
-            bool scriptRollbackComplete = true;
-            for (auto it = committedScriptUpdates.rbegin();
-                 it != committedScriptUpdates.rend(); ++it) {
-                const auto restoreTemp = it->first.parent_path() /
-                    (it->first.filename().wstring() + L"." +
-                     std::filesystem::path(taskId).wstring() + L".restore.tmp");
-                std::error_code restoreError;
-                std::filesystem::remove(restoreTemp, restoreError);
-                restoreError.clear();
-                std::filesystem::copy_file(it->second, restoreTemp,
-                    std::filesystem::copy_options::none, restoreError);
-                if (restoreError ||
-                    !MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
-                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                    scriptRollbackComplete = false;
-                    std::error_code cleanupError;
-                    std::filesystem::remove(restoreTemp, cleanupError);
-                }
-            }
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             rejectPlan("nao foi possivel persistir a cena modificada; a confirmacao da IA foi cancelada.");
             if (!scriptRollbackComplete) {
                 statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
