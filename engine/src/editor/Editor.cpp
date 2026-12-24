@@ -2985,7 +2985,8 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         std::error_code ignored;
         std::filesystem::remove(rejectedPath, ignored);
         ignored.clear();
-        std::filesystem::rename(planPath, rejectedPath, ignored);
+        // Invalid files have already been atomically moved into the processing slot.
+        std::filesystem::rename(processingPath, rejectedPath, ignored);
         return;
     }
     if (claim != ApprovedPlanClaimResult::Claimed) {
