@@ -66,7 +66,17 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     // existence check and rename must be one critical section: MoveFileExW
     // alone does not provide the no-replace claim guarantee on Windows.
     const std::wstring mutexPrefix = L"Local\\AIGE_ApprovedPlanClaim_";
-    const std::wstring normalizedPath = std::filesystem::absolute(processingPlan).lexically_normal().native();
+    if (approvedPlan.empty() || processingPlan.empty()) {
+        error = "caminho vazio ao reservar o plano aprovado.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    std::error_code pathError;
+    const auto absoluteProcessingPath = std::filesystem::absolute(processingPlan, pathError);
+    if (pathError) {
+        error = "nao foi possivel normalizar o caminho do plano para criar o bloqueio.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    const std::wstring normalizedPath = absoluteProcessingPath.lexically_normal().native();
     std::uint64_t pathHash = 1469598103934665603ull;
     for (wchar_t ch : normalizedPath) {
         pathHash ^= static_cast<std::uint64_t>(ch);
