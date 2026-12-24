@@ -5281,6 +5281,72 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "local collected guard" in system_prompt
 
 
+def _assert_live_plan_references_are_ordered(actions):
+    """Check that every live plan target exists before its first use."""
+    available_entities = {"Main Camera", "Directional Light"}
+    terrain_entities = set()
+    declared_entities = set(available_entities)
+    for index, action in enumerate(actions):
+        action_type = action["type"]
+        if action_type in {"create_entity", "create_terrain"}:
+            entity_name = action.get("name")
+            assert isinstance(entity_name, str) and entity_name.strip()
+            assert entity_name not in declared_entities, (
+                f"Live plan declares duplicate entity name at action {index}: {entity_name}"
+            )
+            declared_entities.add(entity_name)
+            available_entities.add(entity_name)
+            if action_type == "create_terrain":
+                terrain_entities.add(entity_name)
+            continue
+
+        target = action.get("entity_id")
+        if target is not None:
+            assert target in available_entities, (
+                f"Live plan action {index} ({action_type}) targets '{target}' "
+                "before that entity exists in the scene"
+            )
+        terrain_target = action.get("terrain_entity_id")
+        if terrain_target is not None:
+            assert terrain_target in terrain_entities, (
+                f"Live plan action {index} references missing terrain '{terrain_target}'"
+            )
+
+
+def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
+    _assert_live_plan_references_are_ordered([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "set_transform", "entity_id": "Player",
+         "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+        {"type": "set_camera", "entity_id": "Main Camera"},
+    ])
+
+
+def test_live_plan_reference_integrity_rejects_missing_or_forward_targets():
+    with pytest.raises(AssertionError, match="before that entity exists"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "set_physics", "entity_id": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+    with pytest.raises(AssertionError, match="references missing terrain"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "set_transform", "entity_id": "Player",
+             "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+            {"type": "create_terrain", "name": "WorldTerrain"},
+        ])
+
+
+def test_live_plan_reference_integrity_rejects_duplicate_entity_names():
+    with pytest.raises(AssertionError, match="duplicate entity name"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+
 def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
     """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
     import os
@@ -5323,37 +5389,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
     assert len(validated_actions) == len(actions)
 
-    # Validate the live plan as an ordered editor program, not just a list of
-    # individually well-typed actions. The starter scene contributes its two
-    # documented default entities; every other target must be created first.
-    available_entities = {"Main Camera", "Directional Light"}
-    terrain_entities = set()
-    declared_entities = set(available_entities)
-    for index, action in enumerate(actions):
-        action_type = action["type"]
-        if action_type in {"create_entity", "create_terrain"}:
-            entity_name = action.get("name")
-            assert isinstance(entity_name, str) and entity_name.strip()
-            assert entity_name not in declared_entities, (
-                f"Live plan declares duplicate entity name at action {index}: {entity_name}"
-            )
-            declared_entities.add(entity_name)
-            available_entities.add(entity_name)
-            if action_type == "create_terrain":
-                terrain_entities.add(entity_name)
-            continue
-
-        target = action.get("entity_id")
-        if target is not None:
-            assert target in available_entities, (
-                f"Live plan action {index} ({action_type}) targets '{target}' "
-                "before that entity exists in the scene"
-            )
-        terrain_target = action.get("terrain_entity_id")
-        if terrain_target is not None:
-            assert terrain_target in terrain_entities, (
-                f"Live plan action {index} references missing terrain '{terrain_target}'"
-            )
+    _assert_live_plan_references_are_ordered(actions)
 
     created_entities = {
         action.get("name")
