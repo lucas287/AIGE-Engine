@@ -60,6 +60,13 @@ int main() {
           "enforce a single primary camera");
     check(scene.directionalLight(last) && scene.directionalLight(last)->intensity==2.5f,
           "apply directional light");
+    auto healthAction = action("SET_HEALTH", "Generated Player");
+    healthAction.healthCurrent = 80.0f;
+    healthAction.healthMaximum = 125.0f;
+    check(applyApprovedPlanActions(scene, {healthAction}, before, last, error) &&
+          scene.health(generatedPlayer) && scene.health(generatedPlayer)->current == 80.0f &&
+          scene.health(generatedPlayer)->maximum == 125.0f,
+          "approved plan creates and configures a health component");
     check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
