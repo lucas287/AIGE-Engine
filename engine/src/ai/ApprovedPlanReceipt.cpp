@@ -89,7 +89,9 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
         return ApprovedPlanClaimResult::ClaimFailed;
     }
     contents.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-    if (input.bad() || contents.empty() || contents.size() > 32 * 1024) {
+    const bool readFailed = input.bad();
+    input.close();
+    if (readFailed || contents.empty() || contents.size() > 32 * 1024) {
         contents.clear();
         error = "falha ao ler o plano aprovado ou tamanho invalido.";
         return ApprovedPlanClaimResult::InvalidApprovedPlan;
