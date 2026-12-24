@@ -4,6 +4,8 @@
 #include <fstream>
 #include <sstream>
 #include <iterator>
+#include <cstdint>
+#include <cwchar>
 #include <windows.h>
 
 namespace aige {
@@ -63,7 +65,7 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     // Serialize claims across threads and editor processes. The filesystem
     // existence check and rename must be one critical section: MoveFileExW
     // alone does not provide the no-replace claim guarantee on Windows.
-    const std::wstring mutexPrefix = L"Local\\\\AIGE_ApprovedPlanClaim_";
+    const std::wstring mutexPrefix = L"Local\\AIGE_ApprovedPlanClaim_";
     const std::wstring normalizedPath = std::filesystem::absolute(processingPlan).lexically_normal().native();
     std::uint64_t pathHash = 1469598103934665603ull;
     for (wchar_t ch : normalizedPath) {
