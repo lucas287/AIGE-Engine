@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace aige {
 namespace {
@@ -11,7 +12,8 @@ bool buildTargetMap(const Scene& scene,
                     const std::vector<ApprovedPlanAction>& actions,
                     std::unordered_map<std::string, EntityId>& targets,
                     std::string& error) {
-    std::vector<std::string> plannedNames;
+    std::unordered_set<std::string> plannedNames;
+    std::unordered_set<std::string> plannedTerrains;
     for (const EntityId id : scene.entities()) {
         if (const NameComponent* entityName = scene.name(id)) {
             if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
@@ -26,25 +28,30 @@ bool buildTargetMap(const Scene& scene,
                 return false;
             }
             targets.emplace(action.name, InvalidEntity);
-            plannedNames.push_back(action.name);
-        } else {
-            const auto target = targets.find(action.target);
-            const bool isPlanned = std::find(plannedNames.begin(), plannedNames.end(),
-                                             action.target) != plannedNames.end();
-            if (target == targets.end() ||
-                (target->second == InvalidEntity && !isPlanned)) {
-                error = "objeto alvo inexistente ou ambiguo: " + action.target;
+            plannedNames.insert(action.name);
+            if (action.type == "CREATE_TERRAIN") plannedTerrains.insert(action.name);
+            continue;
+        }
+
+        const auto target = targets.find(action.target);
+        if (target == targets.end() ||
+            (target->second == InvalidEntity && !plannedNames.contains(action.target))) {
+            error = "objeto alvo inexistente, futuro ou ambiguo: " + action.target;
+            return false;
+        }
+        if (!action.terrainTarget.empty()) {
+            const auto terrain = targets.find(action.terrainTarget);
+            if (terrain == targets.end()) {
+                error = "terreno de referencia inexistente ou futuro: " + action.terrainTarget;
                 return false;
             }
-            if (!action.terrainTarget.empty()) {
-                const auto terrain = targets.find(action.terrainTarget);
-                const bool terrainPlanned = std::find(plannedNames.begin(), plannedNames.end(),
-                                                       action.terrainTarget) != plannedNames.end();
-                if (terrain == targets.end() ||
-                    (terrain->second == InvalidEntity && !terrainPlanned)) {
-                    error = "terreno de referencia inexistente ou ambiguo: " + action.terrainTarget;
-                    return false;
-                }
+            const bool isPlannedTerrain = terrain->second == InvalidEntity &&
+                plannedTerrains.contains(action.terrainTarget);
+            const bool isExistingTerrain = terrain->second != InvalidEntity &&
+                scene.terrain(terrain->second) != nullptr;
+            if (!isPlannedTerrain && !isExistingTerrain) {
+                error = "entidade de referencia nao possui terreno: " + action.terrainTarget;
+                return false;
             }
         }
     }

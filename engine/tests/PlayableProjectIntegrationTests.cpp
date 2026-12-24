@@ -213,6 +213,53 @@ int main(int argc, char** argv) {
     check(actions.size() == 18 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
+    // The native preflight must reject forward references before any scene mutation.
+    std::vector<ApprovedPlanAction> forwardEntityActions(2);
+    forwardEntityActions[0].type = "SET_TRANSFORM";
+    forwardEntityActions[0].target = "FutureEntity";
+    forwardEntityActions[0].hasPosition = true;
+    forwardEntityActions[1].type = "CREATE_ENTITY";
+    forwardEntityActions[1].name = "FutureEntity";
+    Scene forwardEntityScene;
+    check(!validateApprovedPlanTargets(forwardEntityScene, forwardEntityActions, error),
+          "native preflight rejects entity references declared later in the plan");
+
+    std::vector<ApprovedPlanAction> forwardTerrainActions(3);
+    forwardTerrainActions[0].type = "CREATE_ENTITY";
+    forwardTerrainActions[0].name = "Player";
+    forwardTerrainActions[1].type = "SET_TRANSFORM";
+    forwardTerrainActions[1].target = "Player";
+    forwardTerrainActions[1].terrainTarget = "FutureTerrain";
+    forwardTerrainActions[2].type = "CREATE_TERRAIN";
+    forwardTerrainActions[2].name = "FutureTerrain";
+    Scene forwardTerrainScene;
+    check(!validateApprovedPlanTargets(forwardTerrainScene, forwardTerrainActions, error),
+          "native preflight rejects terrain references declared later in the plan");
+
+    std::vector<ApprovedPlanAction> wrongTerrainTypeActions(3);
+    wrongTerrainTypeActions[0].type = "CREATE_ENTITY";
+    wrongTerrainTypeActions[0].name = "Player";
+    wrongTerrainTypeActions[1].type = "CREATE_ENTITY";
+    wrongTerrainTypeActions[1].name = "NotTerrain";
+    wrongTerrainTypeActions[2].type = "SET_TRANSFORM";
+    wrongTerrainTypeActions[2].target = "Player";
+    wrongTerrainTypeActions[2].terrainTarget = "NotTerrain";
+    Scene wrongTerrainTypeScene;
+    check(!validateApprovedPlanTargets(wrongTerrainTypeScene, wrongTerrainTypeActions, error),
+          "native preflight rejects regular entities used as terrain references");
+
+    std::vector<ApprovedPlanAction> orderedTerrainActions(3);
+    orderedTerrainActions[0].type = "CREATE_ENTITY";
+    orderedTerrainActions[0].name = "Player";
+    orderedTerrainActions[1].type = "CREATE_TERRAIN";
+    orderedTerrainActions[1].name = "WorldTerrain";
+    orderedTerrainActions[2].type = "SET_TRANSFORM";
+    orderedTerrainActions[2].target = "Player";
+    orderedTerrainActions[2].terrainTarget = "WorldTerrain";
+    Scene orderedTerrainScene;
+    check(validateApprovedPlanTargets(orderedTerrainScene, orderedTerrainActions, error),
+          "native preflight accepts entity and terrain references created earlier in order");
+
     // Mirror the editor's project-bound asset checks before applying the plan.
     for (const auto& action : actions) {
         if (action.type != "SET_MESH" && action.type != "ATTACH_LUA_SCRIPT") continue;
