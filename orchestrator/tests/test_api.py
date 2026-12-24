@@ -5480,7 +5480,8 @@ def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_
         "project": "playable_contract",
         "instruction": "Create the shared playable vertical slice fixture",
     })
-    assert created.status_code == 200, created.text
+    assert created.status_code == 202, created.text
+    assert created.json()["status"] == "queued"
     task_id = created.json()["task_id"]
 
     planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
