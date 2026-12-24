@@ -51,6 +51,58 @@ bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
     return true;
 }
 
+
+ApprovedPlanClaimResult claimApprovedPlanFile(
+    const std::filesystem::path& approvedPlan,
+    const std::filesystem::path& processingPlan,
+    std::string& contents,
+    std::string& error) {
+    contents.clear();
+    error.clear();
+    std::error_code filesystemError;
+    if (std::filesystem::exists(processingPlan, filesystemError)) {
+        if (filesystemError) {
+            error = "nao foi possivel verificar o marcador de processamento.";
+            return ApprovedPlanClaimResult::ClaimFailed;
+        }
+        return ApprovedPlanClaimResult::ProcessingAlreadyExists;
+    }
+    if (filesystemError) {
+        error = "nao foi possivel verificar o marcador de processamento.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    if (!std::filesystem::is_regular_file(approvedPlan, filesystemError)) {
+        if (filesystemError) {
+            error = "nao foi possivel verificar o plano aprovado.";
+            return ApprovedPlanClaimResult::ClaimFailed;
+        }
+        return ApprovedPlanClaimResult::NoApprovedPlan;
+    }
+    const auto size = std::filesystem::file_size(approvedPlan, filesystemError);
+    if (filesystemError || size == 0 || size > 32 * 1024) {
+        error = "arquivo vazio, inacessivel ou maior que 32 KB.";
+        return ApprovedPlanClaimResult::InvalidApprovedPlan;
+    }
+    std::ifstream input(approvedPlan, std::ios::binary);
+    if (!input) {
+        error = "nao foi possivel ler o plano aprovado.";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+    contents.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    if (input.bad() || contents.empty() || contents.size() > 32 * 1024) {
+        contents.clear();
+        error = "falha ao ler o plano aprovado ou tamanho invalido.";
+        return ApprovedPlanClaimResult::InvalidApprovedPlan;
+    }
+    std::filesystem::rename(approvedPlan, processingPlan, filesystemError);
+    if (filesystemError) {
+        contents.clear();
+        error = "nao foi possivel reservar o plano para processamento.";
+        return std::filesystem::ClaimFailed;
+    }
+    return ApprovedPlanClaimResult::Claimed;
+}
+
 ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
     const std::filesystem::path& processingPlan,
     const std::filesystem::path& receipt,
