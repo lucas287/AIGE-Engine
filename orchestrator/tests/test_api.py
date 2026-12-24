@@ -5420,3 +5420,78 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert status.status_code == 200
     assert status.json()["status"] == "approved"
     assert status.json()["handoff_state"] == "waiting_for_editor"
+
+def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_path, monkeypatch):
+    repository_root = Path(__file__).resolve().parents[2]
+    fixture_path = repository_root / "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt"
+    expected_plan = fixture_path.read_text(encoding="utf-8")
+    assert "{{TASK_ID}}" in expected_plan
+
+    player_script = (repository_root / "engine" / "scripts" / "character_controller.lua").read_text(encoding="utf-8")
+    camera_script = (repository_root / "engine" / "scripts" / "third_person_camera.lua").read_text(encoding="utf-8")
+
+    actions = [
+        {"type": "create_scene", "name": "PlayableDemo"},
+        {"type": "create_terrain", "name": "WorldTerrain",
+         "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+         "terrain_seed": 1337, "terrain_amplitude": 0.0,
+         "terrain_frequency": 0.08, "terrain_octaves": 4,
+         "position": [0.0, 0.0, 0.0]},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "set_transform", "entity_id": "Floor",
+         "position": [0.0, -0.5, 0.0], "scale": [1.0, 1.0, 1.0]},
+        {"type": "set_mesh", "entity_id": "Floor", "asset_path": "Models/floor.obj"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [0.0, 5.0, 0.0], "scale": [1.0, 1.0, 1.0],
+         "terrain_entity_id": "WorldTerrain"},
+        {"type": "set_mesh", "entity_id": "Player", "asset_path": "Models/player.obj"},
+        {"type": "set_physics", "entity_id": "Player",
+         "mass": 1.0, "restitution": 0.0, "use_gravity": True,
+         "is_static": False, "half_extents": [0.5, 0.5, 0.5]},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "character_controller.lua", "script_content": player_script},
+        {"type": "create_entity", "name": "Wall"},
+        {"type": "set_transform", "entity_id": "Wall",
+         "position": [0.0, 1.0, -2.0], "scale": [1.0, 1.0, 1.0]},
+        {"type": "set_physics", "entity_id": "Wall",
+         "mass": 1.0, "restitution": 0.0, "use_gravity": False,
+         "is_static": True, "half_extents": [2.0, 2.0, 0.5]},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 60.0, "near_plane": 0.1, "far_plane": 1000.0,
+         "primary": True},
+        {"type": "create_entity", "name": "Sun"},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1.0, 1.0, 1.0], "intensity": 1.0},
+        {"type": "create_lua_script", "entity_id": "Main Camera",
+         "script_path": "camera_controller.lua", "script_content": camera_script},
+    ]
+
+    workspace = tmp_path / "workspace"
+    project = workspace / "playable_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "playable_contract",
+        "instruction": "Create the shared playable vertical slice fixture",
+    })
+    assert created.status_code == 200, created.text
+    task_id = created.json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["status"] == "planned"
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["editor_action_count"] == 18
+
+    actual_plan = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
+    assert actual_plan == expected_plan.replace("{{TASK_ID}}", task_id)
+    assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
+    assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
+
