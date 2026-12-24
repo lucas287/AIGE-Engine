@@ -78,34 +78,33 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
         }
         return ApprovedPlanClaimResult::NoApprovedPlan;
     }
-    const auto size = std::filesystem::file_size(approvedPlan, filesystemError);
+    // Claim the file before reading it. This guarantees the bytes executed are
+    // the bytes atomically moved into the processing slot, not a stale pre-claim read.
+    if (!MoveFileExW(approvedPlan.c_str(), processingPlan.c_str(),
+                     MOVEFILE_WRITE_THROUGH)) {
+        const DWORD winError = GetLastError();
+        error = "nao foi possivel reservar o plano para processamento (Windows error " +
+            std::to_string(static_cast<unsigned long>(winError)) + ").";
+        return ApprovedPlanClaimResult::ClaimFailed;
+    }
+
+    const auto size = std::filesystem::file_size(processingPlan, filesystemError);
     if (filesystemError || size == 0 || size > 32 * 1024) {
         error = "arquivo vazio, inacessivel ou maior que 32 KB.";
         return ApprovedPlanClaimResult::InvalidApprovedPlan;
     }
-    std::ifstream input(approvedPlan, std::ios::binary);
+    std::ifstream input(processingPlan, std::ios::binary);
     if (!input) {
-        error = "nao foi possivel ler o plano aprovado.";
-        return ApprovedPlanClaimResult::ClaimFailed;
+        error = "nao foi possivel ler o plano reservado para processamento.";
+        return ApprovedPlanClaimResult::InvalidApprovedPlan;
     }
     contents.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     const bool readFailed = input.bad();
     input.close();
     if (readFailed || contents.empty() || contents.size() > 32 * 1024) {
         contents.clear();
-        error = "falha ao ler o plano aprovado ou tamanho invalido.";
+        error = "falha ao ler o plano reservado ou tamanho invalido.";
         return ApprovedPlanClaimResult::InvalidApprovedPlan;
-    }
-    // MoveFileExW without MOVEFILE_REPLACE_EXISTING gives us an atomic,
-    // no-overwrite claim on Windows. A concurrent editor/process can never
-    // replace another worker's processing marker.
-    if (!MoveFileExW(approvedPlan.c_str(), processingPlan.c_str(),
-                     MOVEFILE_WRITE_THROUGH)) {
-        const DWORD winError = GetLastError();
-        contents.clear();
-        error = "nao foi possivel reservar o plano para processamento (Windows error " +
-            std::to_string(static_cast<unsigned long>(winError)) + ").";
-        return ApprovedPlanClaimResult::ClaimFailed;
     }
     return ApprovedPlanClaimResult::Claimed;
 }
