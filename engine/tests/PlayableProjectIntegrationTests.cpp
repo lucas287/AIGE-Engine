@@ -124,20 +124,16 @@ int main(int argc, char** argv) {
     std::string projectError;
     const bool projectCreated = Project::create(projectRoot, "PlayableIntegration", project, &projectError);
     check(projectCreated, "create a real AIGE project configuration for runner validation");
-    const bool defaultSceneConfigured = projectCreated &&
-        project.setDefaultScene("Scenes/PlayableDemo.aige") && project.save(&projectError);
-    check(defaultSceneConfigured, "configure the generated playable scene as the project default");
-
     Project reopenedProject;
     check(Project::open(projectRoot, reopenedProject, &projectError),
-          "reopen the generated project from its persisted project.aige configuration");
+          "reopen the generated project from its initial project.aige configuration");
     check(reopenedProject.name() == "PlayableIntegration" &&
-          reopenedProject.defaultScene() == "Scenes/PlayableDemo.aige" &&
+          reopenedProject.defaultScene() == "Scenes/Main.aige" &&
           reopenedProject.rootPath() == fs::absolute(projectRoot).lexically_normal() &&
           fs::is_directory(reopenedProject.assetsPath()) &&
           fs::is_directory(reopenedProject.scenesPath()) &&
           fs::is_directory(reopenedProject.scriptsPath()),
-          "reopened project preserves its identity, default scene, and standard directories");
+          "new project starts with Main.aige and preserves its identity and standard directories");
 
     const std::string cubeObj =
         "v -0.5 -0.5 -0.5\n"
@@ -288,15 +284,26 @@ int main(int argc, char** argv) {
           "save the generated playable scene to disk");
 
     Project projectAfterSceneSave;
-    const bool reopenedAfterSceneSave =
+    const bool reopenedBeforeStartupUpdate =
         Project::open(projectRoot / Project::ConfigFileName, projectAfterSceneSave, &projectError);
-    check(reopenedAfterSceneSave,
-          "reopen the project configuration after the generated scene has been saved");
+    const bool startupSceneUpdated = reopenedBeforeStartupUpdate &&
+        projectAfterSceneSave.setDefaultScene("Scenes/PlayableDemo.aige") &&
+        projectAfterSceneSave.save(&projectError);
+    check(startupSceneUpdated,
+          "switch the project startup scene to the newly generated playable scene");
+
+    Project projectAfterSceneSaveAndConfigUpdate;
+    const bool reopenedAfterSceneSave =
+        Project::open(projectRoot / Project::ConfigFileName,
+                      projectAfterSceneSaveAndConfigUpdate, &projectError);
+    check(reopenedAfterSceneSave &&
+          projectAfterSceneSaveAndConfigUpdate.defaultScene() == "Scenes/PlayableDemo.aige",
+          "reopen the project and confirm the generated scene remains the startup scene");
     Scene defaultSceneAfterReopen;
     const bool loadedConfiguredDefaultScene = reopenedAfterSceneSave &&
         defaultSceneAfterReopen.loadFromFile(
-            (projectAfterSceneSave.rootPath() /
-             projectAfterSceneSave.defaultScene()).string());
+            (projectAfterSceneSaveAndConfigUpdate.rootPath() /
+             projectAfterSceneSaveAndConfigUpdate.defaultScene()).string());
     check(loadedConfiguredDefaultScene &&
           defaultSceneAfterReopen.entities().size() == 6,
           "load the configured default scene through the reopened project and preserve all entities");
