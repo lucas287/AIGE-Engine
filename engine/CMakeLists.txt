@@ -274,6 +274,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ApprovedPlanReceipt.cpp
         src/assets/ObjLoader.cpp
         src/scripting/ScriptSystem.cpp
         src/scripting/LuaRuntime.cpp
