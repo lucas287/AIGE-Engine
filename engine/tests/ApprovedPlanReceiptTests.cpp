@@ -64,7 +64,7 @@ int main() {
     check(aige::claimApprovedPlanFile(approved, claimed, claimedContents, error) ==
               aige::ApprovedPlanClaimResult::Claimed,
           "atomically claim approved plan for editor processing");
-    check(claimedContents == fixture, "read exact approved plan bytes before claim");
+    check(claimedContents == fixture, "read exact bytes from the atomically claimed processing file");
     check(!fs::exists(approved) && fs::is_regular_file(claimed),
           "move approved plan into processing state exactly once");
     { std::ofstream plan(approved, std::ios::binary); plan << fixture; }
@@ -78,16 +78,16 @@ int main() {
     check(aige::claimApprovedPlanFile(approved, claimed, claimedContents, error) ==
               aige::ApprovedPlanClaimResult::InvalidApprovedPlan,
           "reject empty approved plan before claiming");
-    check(fs::is_regular_file(approved) && !fs::exists(claimed),
-          "preserve invalid approved plan for rejection handling");
-    fs::remove(approved, ec);
+    check(!fs::exists(approved) && fs::is_regular_file(claimed),
+          "keep invalid claimed file in processing slot for rejection handling");
+    fs::remove(claimed, ec);
     { std::ofstream plan(approved, std::ios::binary); plan << std::string(32 * 1024 + 1, 'x'); }
     check(aige::claimApprovedPlanFile(approved, claimed, claimedContents, error) ==
               aige::ApprovedPlanClaimResult::InvalidApprovedPlan,
           "reject oversized approved plan before claiming");
-    check(fs::is_regular_file(approved) && !fs::exists(claimed),
-          "do not claim oversized plan");
-    fs::remove(approved, ec);
+    check(!fs::exists(approved) && fs::is_regular_file(claimed),
+          "keep oversized claimed file in processing slot for rejection handling");
+    fs::remove(claimed, ec);
 
     const fs::path processing = root / "approved.plan.processing";
     const fs::path matchingReceipt = root / "matching_result.txt";
