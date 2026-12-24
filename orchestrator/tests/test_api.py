@@ -5427,9 +5427,12 @@ def _assert_live_player_controller(actions):
     script = player_scripts[0].get("script_content") or ""
     required_tokens = (
         "function OnUpdate",
-        "input.is_action_down",
+        'input.is_action_down("moveforward")',
+        'input.is_action_down("movebackward")',
+        'input.is_action_down("moveleft")',
+        'input.is_action_down("moveright")',
+        'input.was_action_pressed("jump")',
         "physics.move_character",
-        "input.was_action_pressed",
         "physics.jump",
     )
     for token in required_tokens:
@@ -5446,8 +5449,11 @@ def test_live_player_controller_contract_accepts_generated_movement_and_jump():
          "script_path": "Scripts/player.lua",
          "script_content": (
              "function OnUpdate(dt)\\n"
-             " if input.is_action_down('forward') then physics.move_character(0, 1) end\\n"
-             " if input.was_action_pressed('jump') then physics.jump(7) end\\n"
+             ' if input.is_action_down("moveforward") then physics.move_character(0, 1) end\\n'
+             ' if input.is_action_down("movebackward") then physics.move_character(0, -1) end\\n'
+             ' if input.is_action_down("moveleft") then physics.move_character(-1, 0) end\\n'
+             ' if input.is_action_down("moveright") then physics.move_character(1, 0) end\\n'
+             ' if input.was_action_pressed("jump") then physics.jump(7) end\\n'
              "end"
          )},
     ])
@@ -5469,8 +5475,8 @@ def test_live_player_controller_contract_rejects_missing_jump_behavior():
              "script_path": "Scripts/player.lua",
              "script_content": (
                  "function OnUpdate(dt) "
-                 "if input.is_action_down('forward') then "
-                 "physics.move_character(0, 1) end end"
+                 'if input.is_action_down("moveforward") then '
+                 'physics.move_character(0, 1) end end'
              )},
         ])
 
@@ -5482,7 +5488,7 @@ def test_live_player_controller_contract_rejects_missing_movement_behavior():
              "script_path": "Scripts/player.lua",
              "script_content": (
                  "function OnUpdate(dt) "
-                 "if input.was_action_pressed('jump') then physics.jump(7) end end"
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
              )},
         ])
 
