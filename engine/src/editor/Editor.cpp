@@ -3223,20 +3223,30 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         // if replacing it fails, so the success receipt must remain strictly after this.
         if (!activeScene.saveToFile(currentScenePath_)) {
             activeScene.restoreSnapshot(before);
+            bool scriptRollbackComplete = true;
             for (auto it = committedScriptUpdates.rbegin();
                  it != committedScriptUpdates.rend(); ++it) {
                 const auto restoreTemp = it->first.parent_path() /
                     (it->first.filename().wstring() + L"." +
                      std::filesystem::path(taskId).wstring() + L".restore.tmp");
                 std::error_code restoreError;
+                std::filesystem::remove(restoreTemp, restoreError);
+                restoreError.clear();
                 std::filesystem::copy_file(it->second, restoreTemp,
                     std::filesystem::copy_options::none, restoreError);
-                if (!restoreError) {
-                    MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
-                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                if (restoreError ||
+                    !MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                    scriptRollbackComplete = false;
+                    std::error_code cleanupError;
+                    std::filesystem::remove(restoreTemp, cleanupError);
                 }
             }
             rejectPlan("nao foi possivel persistir a cena modificada; a confirmacao da IA foi cancelada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
             return;
         }
         if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
