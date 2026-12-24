@@ -1,13 +1,27 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <iterator>
 #include <windows.h>
+
 namespace aige {
+namespace {
+bool validTaskId(const std::string& taskId) {
+    return taskId.size() == 37 && taskId.rfind("task-", 0) == 0 &&
+        std::all_of(taskId.begin() + 5, taskId.end(), [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+        });
+}
+bool validActionCount(std::size_t actionCount) {
+    return actionCount >= 1 && actionCount <= 100;
+}
+}
+
 bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
     const std::string& taskId, std::size_t actionCount, std::string& error) {
     error.clear();
-    if (taskId.empty() || actionCount == 0 || destination.empty()) {
+    if (!validTaskId(taskId) || !validActionCount(actionCount) || destination.empty()) {
         error = "dados invalidos para confirmar a execucao do plano.";
         return false;
     }
@@ -38,7 +52,7 @@ bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
 
 bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
     const std::string& taskId, std::size_t actionCount) {
-    if (taskId.empty() || actionCount == 0 || receipt.empty()) return false;
+    if (!validTaskId(taskId) || !validActionCount(actionCount) || receipt.empty()) return false;
     std::ifstream input(receipt, std::ios::binary);
     if (!input) return false;
     std::ostringstream expected;
