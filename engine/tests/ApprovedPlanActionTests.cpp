@@ -66,6 +66,15 @@ int main() {
           a.primaryCamera && a.fovDegrees==70.0f, "parse camera settings");
     check(!parse({"SET_CAMERA","Camera","180","0.1","500","1"},a,error),
           "reject invalid camera field of view");
+    check(parse({"SET_HEALTH","Player","75","100"},a,error) &&
+          a.healthCurrent==75.0f && a.healthMaximum==100.0f,
+          "parse health component values");
+    check(!parse({"SET_HEALTH","Player","101","100"},a,error),
+          "reject current health above maximum");
+    check(!parse({"SET_HEALTH","Player","10","0"},a,error),
+          "reject non-positive maximum health");
+    check(!parse({"SET_HEALTH","Player","-1","100"},a,error),
+          "reject negative current health");
     check(parse({"SET_DIRECTIONAL_LIGHT","Sun","1","0.9","0.8","2"},a,error) &&
           a.lightIntensity==2.0f, "parse directional light settings");
     check(!parse({"SET_DIRECTIONAL_LIGHT","Sun","1","2","0.8","2"},a,error),
