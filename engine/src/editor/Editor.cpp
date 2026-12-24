@@ -3208,9 +3208,12 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         const auto relativeScenePath =
             generatedScenePath.lexically_relative(currentProject_.rootPath()).generic_string();
         std::string projectSaveError;
-        if (relativeScenePath.empty() ||
-            !updatedProject.setDefaultScene(relativeScenePath) ||
-            !updatedProject.save(&projectSaveError)) {
+        const bool validStartupScenePath =
+            !relativeScenePath.empty() && updatedProject.setDefaultScene(relativeScenePath);
+        if (!validStartupScenePath) {
+            projectSaveError = "caminho relativo da nova cena invalido.";
+        }
+        if (!validStartupScenePath || !updatedProject.save(&projectSaveError)) {
             std::error_code cleanupError;
             const bool removedGeneratedScene =
                 std::filesystem::remove(generatedScenePath, cleanupError);
