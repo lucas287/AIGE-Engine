@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include "aige/ai/ApprovedPlanDocument.hpp"
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -48,6 +49,36 @@ bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
         return false;
     }
     return true;
+}
+
+ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
+    const std::filesystem::path& processingPlan,
+    const std::filesystem::path& receipt,
+    std::string& error) {
+    error.clear();
+    std::error_code filesystemError;
+    if (!std::filesystem::is_regular_file(processingPlan, filesystemError) || filesystemError)
+        return ApprovedPlanRecoveryResult::NoProcessingPlan;
+
+    std::ifstream input(processingPlan, std::ios::binary);
+    std::string taskId;
+    std::vector<ApprovedPlanAction> actions;
+    if (!input || !readApprovedPlanDocument(input, taskId, actions, error)) {
+        if (error.empty()) error = "nao foi possivel ler o plano interrompido.";
+        return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
+    }
+    input.close();
+
+    if (!approvedPlanReceiptMatches(receipt, taskId, actions.size())) {
+        error = "nao existe recibo correspondente a tarefa interrompida.";
+        return ApprovedPlanRecoveryResult::ReceiptMismatch;
+    }
+    std::filesystem::remove(processingPlan, filesystemError);
+    if (filesystemError || std::filesystem::exists(processingPlan)) {
+        error = "nao foi possivel remover o marcador de recuperacao.";
+        return ApprovedPlanRecoveryResult::CleanupFailed;
+    }
+    return ApprovedPlanRecoveryResult::Recovered;
 }
 
 bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,

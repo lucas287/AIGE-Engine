@@ -5,6 +5,17 @@
 namespace aige {
 bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
     const std::string& taskId, std::size_t actionCount, std::string& error);
+enum class ApprovedPlanRecoveryResult {
+    NoProcessingPlan,
+    Recovered,
+    InvalidProcessingPlan,
+    ReceiptMismatch,
+    CleanupFailed
+};
+ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
+    const std::filesystem::path& processingPlan,
+    const std::filesystem::path& receipt,
+    std::string& error);
 bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
     const std::string& taskId, std::size_t actionCount);
 }

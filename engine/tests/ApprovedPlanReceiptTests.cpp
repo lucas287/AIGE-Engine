@@ -17,10 +17,18 @@ std::string read(const std::filesystem::path& p) {
 }
 int main() {
     namespace fs = std::filesystem;
+    const fs::path fixturePath = fs::path(AIGE_REPO_ROOT) /
+        "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt";
+    std::ifstream fixtureInput(fixturePath, std::ios::binary);
+    std::string fixture((std::istreambuf_iterator<char>(fixtureInput)),
+                        std::istreambuf_iterator<char>());
+    const std::string taskId = "task-0123456789abcdef0123456789abcdef";
+    const std::string token = "{{TASK_ID}}";
+    const auto tokenPosition = fixture.find(token);
+    if (tokenPosition != std::string::npos) fixture.replace(tokenPosition, token.size(), taskId);
     const fs::path root = fs::temp_directory_path() / "AIGE_ApprovedPlanReceiptTests";
     std::error_code ec; fs::remove_all(root, ec); fs::create_directories(root, ec);
     const fs::path receipt = root / "last_result.txt";
-    const std::string taskId = "task-0123456789abcdef0123456789abcdef";
     { std::ofstream old(receipt); old << "old"; }
     std::string error;
     check(aige::writeApprovedPlanReceipt(receipt, taskId, 7, error),
@@ -48,6 +56,32 @@ int main() {
           "reject receipt with different action count");
     check(!aige::approvedPlanReceiptMatches(receipt, taskId, 101),
           "reject matching requests outside the protocol action limit");
+
+    const fs::path processing = root / "approved.plan.processing";
+    const fs::path matchingReceipt = root / "matching_result.txt";
+    check(aige::recoverApprovedPlanProcessingFile(processing, matchingReceipt, error) ==
+              aige::ApprovedPlanRecoveryResult::NoProcessingPlan,
+          "report absent processing plan without changing receipt");
+    { std::ofstream plan(processing, std::ios::binary); plan << fixture; }
+    check(aige::writeApprovedPlanReceipt(matchingReceipt, taskId, 18, error),
+          "prepare receipt for interrupted 18-action plan");
+    check(aige::recoverApprovedPlanProcessingFile(processing, matchingReceipt, error) ==
+              aige::ApprovedPlanRecoveryResult::Recovered,
+          "recover completed processing plan only when exact receipt matches");
+    check(!fs::exists(processing), "remove processing marker after exact receipt recovery");
+
+
+    { std::ofstream plan(processing, std::ios::binary); plan << fixture; }
+    check(aige::recoverApprovedPlanProcessingFile(processing, receipt, error) ==
+              aige::ApprovedPlanRecoveryResult::ReceiptMismatch,
+          "preserve processing plan when receipt belongs to another task or count");
+    check(fs::is_regular_file(processing), "do not delete processing plan without matching receipt");
+
+    { std::ofstream plan(processing, std::ios::binary | std::ios::trunc); plan << "invalid"; }
+    check(aige::recoverApprovedPlanProcessingFile(processing, matchingReceipt, error) ==
+              aige::ApprovedPlanRecoveryResult::InvalidProcessingPlan,
+          "preserve malformed interrupted plan");
+    check(fs::is_regular_file(processing), "keep malformed processing plan for diagnosis");
     fs::remove_all(root, ec);
     return failures ? 1 : 0;
 }
