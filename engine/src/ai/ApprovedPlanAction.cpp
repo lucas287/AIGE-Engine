@@ -186,6 +186,16 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         action.interactablePrompt = fields[4];
         return true;
     }
+    if (fields[0] == "SET_HEALTH" && fields.size() == 4 &&
+        isValidApprovedPlanLabel(fields[1])) {
+        action.type = fields[0]; action.target = fields[1];
+        if (!parseApprovedPlanFloat(fields[2], action.healthCurrent) ||
+            !parseApprovedPlanFloat(fields[3], action.healthMaximum) ||
+            action.healthMaximum <= 0.0f || action.healthMaximum > 1000000.0f ||
+            action.healthCurrent < 0.0f || action.healthCurrent > action.healthMaximum)
+            return bad("configuracao de vida invalida.");
+        return true;
+    }
     if (fields[0] == "SET_DIRECTIONAL_LIGHT" && fields.size() == 6 &&
         isValidApprovedPlanLabel(fields[1])) {
         action.type = fields[0]; action.target = fields[1];
