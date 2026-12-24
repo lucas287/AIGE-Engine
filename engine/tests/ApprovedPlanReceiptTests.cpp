@@ -7,8 +7,8 @@
 namespace {
 int failures = 0;
 void check(bool ok, const char* label) {
-    if (ok) std::cout << "[PASS] " << label << '\\n';
-    else { std::cerr << "[FAIL] " << label << '\\n'; ++failures; }
+    if (ok) std::cout << "[PASS] " << label << '\n';
+    else { std::cerr << "[FAIL] " << label << '\n'; ++failures; }
 }
 std::string read(const std::filesystem::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -25,7 +25,7 @@ int main() {
     std::string error;
     check(aige::writeApprovedPlanReceipt(receipt, taskId, 7, error),
           "publish valid receipt");
-    check(read(receipt) == "AIGE_RESULT_V1\\n" + taskId + "\\napplied\\n7\\n",
+    check(read(receipt) == "AIGE_RESULT_V1\n" + taskId + "\napplied\n7\n",
           "write complete protocol document");
     check(!fs::exists(receipt.string() + ".tmp"), "remove temporary file after success");
     const auto previous = read(receipt);
