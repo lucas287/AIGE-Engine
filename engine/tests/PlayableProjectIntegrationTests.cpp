@@ -81,7 +81,7 @@ bool writeFile(const std::filesystem::path& path, const std::string& contents) {
 }
 
 std::string playablePlan() {
-    const fs::path fixturePath = fs::path(AIGE_SOURCE_DIR) /
+    const std::filesystem::path fixturePath = std::filesystem::path(AIGE_SOURCE_DIR) /
         "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt";
     std::ifstream fixture(fixturePath, std::ios::binary);
     if (!fixture) return {};
