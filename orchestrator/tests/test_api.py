@@ -5411,6 +5411,110 @@ def _assert_live_camera_script(actions):
     return script
 
 
+
+def _assert_live_player_controller(actions):
+    """Require generated Player Lua to implement input-driven movement and jumping."""
+    player_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Player"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert player_scripts, "Live plan did not provide a Lua controller for Player"
+    assert player_scripts[0]["type"] == "create_lua_script", (
+        "Live plan must generate the Player controller instead of attaching an "
+        "unverified existing asset"
+    )
+    script = player_scripts[0].get("script_content") or ""
+    required_tokens = (
+        "function OnUpdate",
+        'input.is_action_down("moveforward")',
+        'input.is_action_down("movebackward")',
+        'input.is_action_down("moveleft")',
+        'input.is_action_down("moveright")',
+        'input.was_action_pressed("jump")',
+        "physics.move_character",
+        "physics.jump",
+    )
+    for token in required_tokens:
+        assert token in script, f"Player Lua controller is missing required behavior: {token}"
+    assert len(script.encode("utf-8")) < 16 * 1024, (
+        "Player Lua controller exceeds the engine script limit"
+    )
+    return script
+
+
+def test_live_player_controller_contract_accepts_generated_movement_and_jump():
+    script = _assert_live_player_controller([
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": (
+             "function OnUpdate(dt)\\n"
+             ' if input.is_action_down("moveforward") then physics.move_character(0, 1) end\\n'
+             ' if input.is_action_down("movebackward") then physics.move_character(0, -1) end\\n'
+             ' if input.is_action_down("moveleft") then physics.move_character(-1, 0) end\\n'
+             ' if input.is_action_down("moveright") then physics.move_character(1, 0) end\\n'
+             ' if input.was_action_pressed("jump") then physics.jump(7) end\\n'
+             "end"
+         )},
+    ])
+    assert "physics.move_character" in script
+
+
+def test_live_player_controller_contract_rejects_unverified_attachment():
+    with pytest.raises(AssertionError, match="must generate the Player controller"):
+        _assert_live_player_controller([
+            {"type": "attach_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/unknown_player.lua"},
+        ])
+
+
+def test_live_player_controller_contract_rejects_missing_jump_behavior():
+    with pytest.raises(AssertionError, match="input.was_action_pressed"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.is_action_down("moveforward") then physics.move_character(0, 1) end '
+                 'if input.is_action_down("movebackward") then physics.move_character(0, -1) end '
+                 'if input.is_action_down("moveleft") then physics.move_character(-1, 0) end '
+                 'if input.is_action_down("moveright") then physics.move_character(1, 0) end '
+                 "end"
+             )},
+        ])
+
+
+def test_live_player_controller_contract_rejects_missing_movement_behavior():
+    with pytest.raises(AssertionError, match="input.is_action_down"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
+             )},
+        ])
+
+
+def test_live_player_controller_contract_rejects_unsupported_direction_action_names():
+    with pytest.raises(AssertionError, match="moveforward"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.is_action_down("forward") then '
+                 "physics.move_character(0, 1) end "
+                 'if input.is_action_down("movebackward") then '
+                 "physics.move_character(0, -1) end "
+                 'if input.is_action_down("moveleft") then '
+                 "physics.move_character(-1, 0) end "
+                 'if input.is_action_down("moveright") then '
+                 "physics.move_character(1, 0) end "
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
+             )},
+        ])
+
 def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
     _assert_live_plan_references_are_ordered([
         {"type": "create_entity", "name": "Player"},
@@ -5492,7 +5596,10 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
             "in the current scene. Include a visible walkable ground with static "
             "collision, a visible Player with dynamic gravity-enabled physics, a "
             "Lua controller that supports directional movement and jumping using "
-            "documented AIGE APIs, one primary third-person follow camera, and a "
+            "documented AIGE APIs. Use the exact input action names moveforward, "
+            "movebackward, moveleft, moveright, and jump. Call physics.move_character "
+            "for movement and physics.jump when jump is pressed. One primary "
+            "third-person follow camera and a "
             "directional light. Reuse the default camera and light when present. "
             "Create a new Lua follow-camera script for Main Camera; do not attach "
             "an unverified existing camera script. The script must implement "
@@ -5557,17 +5664,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
         for action in actions
     ), "Live plan did not configure directional lighting"
 
-    player_scripts = [
-        action for action in actions
-        if action.get("type") == "create_lua_script"
-        and action.get("entity_id") == "Player"
-    ]
-    assert player_scripts, "Live plan did not create a Lua controller for Player"
-    script_content = player_scripts[0].get("script_content") or ""
-    assert "OnUpdate" in script_content, "Player Lua controller has no OnUpdate"
-    assert "physics.move_character" in script_content, "Player Lua controller has no character movement"
-    assert "physics.jump" in script_content, "Player Lua controller has no jump behavior"
-    assert len(script_content.encode("utf-8")) < 16 * 1024, "Player Lua script exceeds the engine script limit"
+    script_content = _assert_live_player_controller(actions)
 
     _assert_live_camera_script(actions)
 
