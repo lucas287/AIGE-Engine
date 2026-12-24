@@ -5249,11 +5249,11 @@ def test_health_plan_action_model_accepts_supported_configuration():
     assert action.health_maximum == 120.0
 
 
-def test_health_plan_action_rejects_current_above_maximum():
+def test_health_plan_action_rejects_non_positive_maximum():
     with pytest.raises(Exception):
         main.PlannedAction.model_validate({
             "type": "set_health", "entity_id": "Player",
-            "health_current": 121.0, "health_maximum": 120.0,
+            "health_current": 0.0, "health_maximum": 0.0,
         })
 
 
