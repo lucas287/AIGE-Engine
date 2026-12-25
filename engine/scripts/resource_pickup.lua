@@ -1,6 +1,9 @@
 -- Attach this script and an Interactable component to a resource entity.
--- The interactor receives the resource in its own persistent inventory.
-local ITEM_ID = "wood"
+-- Resource entity names identify the inventory item (for example "Oak Resource"
+-- becomes wood and "Stone Resource" becomes stone). Unknown names safely default
+-- to wood so existing tree/resource scenes keep their previous behavior.
+local RESOURCE_NAME = entity.get_name():lower()
+local ITEM_ID = RESOURCE_NAME:find("stone", 1, true) and "stone" or "wood"
 local AMOUNT = 1
 local collected = false
 
