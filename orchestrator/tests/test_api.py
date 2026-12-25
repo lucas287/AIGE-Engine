@@ -683,11 +683,11 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 18
+    assert sum(action["type"] == "create_entity" for action in plan) == 19
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
-    assert sum(action["type"] == "create_lua_script" for action in plan) == 3
+    assert sum(action["type"] == "create_lua_script" for action in plan) == 4
     # The API normalizes composite blueprints into ordinary editor actions
     # before returning a plan; verify the resulting independently editable parts.
     assert not any(action["type"] == "create_composite" for action in plan)
@@ -719,6 +719,13 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Player")
     assert "physics.move_character" in player_script["script_content"]
     assert "physics.jump" in player_script["script_content"]
+    assert "entity.damage_entity" in player_script["script_content"]
+    assert "input.bind_action('attack','mouse:left')" in player_script["script_content"]
+    assert any(action["type"] == "set_health" and action["entity_id"] == "Player" for action in plan)
+    assert any(action["type"] == "set_health" and action["entity_id"] == "ForestEnemy" for action in plan)
+    enemy_script = next(action for action in plan if action["type"] == "create_lua_script" and action["entity_id"] == "ForestEnemy")
+    assert "entity.find_nearest_health_entity" in enemy_script["script_content"]
+    assert "entity.damage_entity" in enemy_script["script_content"]
     camera_script = next(action for action in plan
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Main Camera")
     assert "PLAYER_NAME" in camera_script["script_content"]
@@ -1652,12 +1659,18 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
     script = project / "Assets" / "Scripts" / "player_controller.lua"
     resource_script = project / "Assets" / "Scripts" / "resource_pickup.lua"
+    enemy_script = project / "Assets" / "Scripts" / "enemy_chase.lua"
     assert not script.exists()
     assert not resource_script.exists()
+    assert not enemy_script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     assert script.exists()
     assert resource_script.is_file()
+    assert enemy_script.is_file()
+    enemy_source = enemy_script.read_text(encoding="utf-8")
+    assert "entity.find_nearest_health_entity" in enemy_source
+    assert "entity.damage_entity" in enemy_source
     resource_source = resource_script.read_text(encoding="utf-8")
     assert "function OnInteract(interactorId)" in resource_source
     assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource_source
@@ -1669,11 +1682,15 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert int(lines[2]) == len(lines) - 3
     assert "CREATE_SCENE\tPrototipo_Jogavel" in lines
     assert "CREATE_ENTITY\tPlayer" in lines
+    assert "CREATE_ENTITY\tForestEnemy" in lines
+    assert any(line.startswith("SET_HEALTH\tPlayer\t") for line in lines)
+    assert any(line.startswith("SET_HEALTH\tForestEnemy\t") for line in lines)
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tWoodResource\tScripts/resource_pickup.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tForestEnemy\tScripts/enemy_chase.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 18
+    assert len(mesh_lines) == 19
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
