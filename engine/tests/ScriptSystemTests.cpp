@@ -429,10 +429,10 @@ int main() {
         renameLuaCallback(combinedControllerScript, "OnStart()", "CharacterController_OnStart()"),
         "OnUpdate(dt)", "CharacterController_OnUpdate(dt)");
     const std::string playerCallbacks =
-        "\\nfunction OnStart()\\n    MeleeCombat_OnStart()\\n    CharacterController_OnStart()\\nend"
-        "\\nfunction OnUpdate(dt)\\n    CharacterController_OnUpdate(dt)\\n    MeleeCombat_OnUpdate(dt)\\nend\\n";
+        "\nfunction OnStart()\n    MeleeCombat_OnStart()\n    CharacterController_OnStart()\nend"
+        "\nfunction OnUpdate(dt)\n    CharacterController_OnUpdate(dt)\n    MeleeCombat_OnUpdate(dt)\nend\n";
     check(writeFile(survivalAssets / "player_survival.lua",
-                    namedMelee + "\\n\\n" + namedController + "\\n\\n" +
+                    namedMelee + "\n\n" + namedController + "\n\n" +
                     craftingSource + playerCallbacks) &&
           writeFile(survivalAssets / "resource_pickup.lua", pickupScriptContents) &&
           writeFile(survivalAssets / "enemy_chase.lua", enemySource),
