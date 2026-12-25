@@ -13,6 +13,7 @@ def build_environment_prefabs(
     radius: float = 20.0,
     density: int = 12,
     seed: int = 1337,
+    terrain_entity_id: str | None = None,
 ) -> list[dict]:
     """Expand one environment request into ordinary allowlisted prefabs."""
     if environment_type not in _ENVIRONMENT_TYPES:
@@ -60,5 +61,6 @@ def build_environment_prefabs(
             "prefab_type": prefab,
             "position": [x, origin[1], z],
             "scale": [scale_factor, scale_factor, scale_factor],
+            **({"terrain_entity_id": terrain_entity_id} if terrain_entity_id else {}),
         })
     return objects
