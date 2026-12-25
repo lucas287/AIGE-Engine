@@ -391,6 +391,123 @@ int main() {
     resourceScripts.stop();
     std::filesystem::remove_all(resourceRoot, error);
 
+
+    // Combined survival loop: resource gathering -> crafting -> player/enemy combat.
+    // All gameplay actors run together under the production ScriptSystem.
+    const auto survivalRoot = root / "combined_survival";
+    const auto survivalAssets = survivalRoot / "Assets";
+    std::filesystem::create_directories(survivalAssets, error);
+    auto readProductionScript = [](const std::filesystem::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    };
+    const auto productionScripts = std::filesystem::path(AIGE_SOURCE_DIR) / "engine" / "scripts";
+    const std::string meleeSource = readProductionScript(productionScripts / "melee_combat.lua");
+    const std::string craftingSource = readProductionScript(productionScripts / "crafting.lua");
+    const std::string pickupSource = readProductionScript(productionScripts / "resource_pickup.lua");
+    const std::string enemySource = readProductionScript(productionScripts / "enemy_chase.lua");
+    check(!meleeSource.empty() && !craftingSource.empty() &&
+          !pickupSource.empty() && !enemySource.empty(),
+          "load all production scripts required by the combined survival loop");
+    check(writeFile(survivalAssets / "player_survival.lua",
+                    meleeSource + "\n\n" + craftingSource) &&
+          writeFile(survivalAssets / "resource_pickup.lua", pickupSource) &&
+          writeFile(survivalAssets / "enemy_chase.lua", enemySource),
+          "assemble the player gameplay script and copy production resource/enemy scripts");
+
+    aige::Scene survivalScene;
+    const auto survivalPlayer = survivalScene.createEntity("Player");
+    const auto survivalEnemy = survivalScene.createEntity("ForestEnemy");
+    survivalScene.transform(survivalEnemy)->value.position = {0.0f, 0.0f, 1.0f};
+    check(survivalScene.setMesh(survivalPlayer, "Assets/player.obj") &&
+          survivalScene.setMesh(survivalEnemy, "Assets/enemy.obj") &&
+          survivalScene.setHealth(survivalPlayer, {100.0f, 100.0f}) &&
+          survivalScene.setHealth(survivalEnemy, {60.0f, 60.0f}) &&
+          survivalScene.setScript(survivalPlayer,
+              aige::ScriptComponent{"player_survival.lua", true}) &&
+          survivalScene.setScript(survivalEnemy,
+              aige::ScriptComponent{"enemy_chase.lua", true}),
+          "create health-bearing player and enemy with their production gameplay scripts");
+
+    std::vector<aige::EntityId> gatheredNodes;
+    for (int i = 0; i < 5; ++i) {
+        const auto node = survivalScene.createEntity(i < 3 ? "Oak Resource" : "Stone Resource");
+        survivalScene.transform(node)->value.position = {
+            static_cast<float>(i) * 0.1f, 0.0f, 0.25f};
+        check(survivalScene.setInteractable(node,
+                  aige::InteractableComponent{true, "Gather", 3.0f}) &&
+              survivalScene.setScript(node,
+                  aige::ScriptComponent{"resource_pickup.lua", true}),
+              "configure a harvestable resource with the production pickup script");
+        gatheredNodes.push_back(node);
+    }
+
+    aige::PhysicsWorld survivalPhysics;
+    aige::RigidBody enemyBody;
+    enemyBody.useGravity = false;
+    check(survivalPhysics.addBoxBody(survivalEnemy, {{0.5f, 0.5f, 0.5f}}, enemyBody),
+          "create the enemy physics body used by its chase controller");
+    aige::ScriptSystem survivalScripts;
+    check(survivalScripts.start(survivalScene, survivalAssets.string(), &survivalPhysics),
+          "start player, enemy and resource scripts together in one gameplay session");
+
+    int gatheredCount = 0;
+    for (int i = 0; i < 5; ++i) {
+        aige::EntityId gathered = aige::InvalidEntity;
+        check(survivalScripts.interactNearest(survivalScene, survivalPlayer, &gathered),
+              "player gathers a resource while the combined gameplay session is running");
+        if (gathered != aige::InvalidEntity) ++gatheredCount;
+    }
+    const auto* gatheredInventory = survivalScene.inventory(survivalPlayer);
+    check(gatheredCount == 5 && gatheredInventory &&
+          survivalScene.inventory(survivalPlayer)->stacks.size() == 2 &&
+          survivalScene.inventory(survivalPlayer)->stacks[0].quantity +
+              survivalScene.inventory(survivalPlayer)->stacks[1].quantity == 5,
+          "five harvest interactions transfer resources into the same player inventory");
+    check(gatheredInventory && survivalScene.inventory(survivalPlayer)->stacks.size() == 2,
+          "gathering produces both wood and stone ingredient stacks");
+
+    aige::LuaRuntime survivalCrafter;
+    check(survivalCrafter.initialize() &&
+          survivalCrafter.bindEntity(survivalScene, survivalPlayer) &&
+          survivalCrafter.executeFile((survivalAssets / "player_survival.lua").string()),
+          "load the crafting API against the live player inventory");
+    check(survivalCrafter.executeString(
+        "assert(crafting.craft({ingredients={{item_id='wood', quantity=3},"
+        "{item_id='stone', quantity=2}},result={item_id='wooden_axe', quantity=1}}));"
+        "assert(entity.get_item_count('wood') == 0);"
+        "assert(entity.get_item_count('stone') == 0);"
+        "assert(entity.get_item_count('wooden_axe') == 1)"),
+        "craft a wooden axe from resources gathered during the same survival session");
+
+    survivalScripts.setMouseButtonDown("Left", true);
+    survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    check(survivalScene.health(survivalEnemy) &&
+          std::abs(survivalScene.health(survivalEnemy)->current - 35.0f) < 0.001f,
+          "player melee input damages the live enemy during the combined session");
+    check(survivalScene.health(survivalPlayer) &&
+          survivalScene.health(survivalPlayer)->current < 100.0f,
+          "enemy AI attacks the player while the player is fighting");
+
+    survivalScripts.setMouseButtonDown("Left", false);
+    survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    survivalScripts.setMouseButtonDown("Left", true);
+    survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    survivalScripts.setMouseButtonDown("Left", false);
+    survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    survivalScripts.setMouseButtonDown("Left", true);
+    survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    check(survivalScene.health(survivalEnemy) &&
+          std::abs(survivalScene.health(survivalEnemy)->current) < 0.001f,
+          "repeated attack presses defeat the enemy without negative health");
+    check(survivalScene.inventory(survivalPlayer) &&
+          survivalScene.inventory(survivalPlayer)->stacks.size() == 1 &&
+          survivalScene.inventory(survivalPlayer)->stacks[0].itemId == "wooden_axe",
+          "crafted equipment remains in the player's inventory after combat");
+    survivalScripts.stop();
+    std::filesystem::remove_all(survivalRoot, error);
+
     validateProjectLuaScripts();
     std::filesystem::remove_all(root, error);
     if (failures != 0) {
