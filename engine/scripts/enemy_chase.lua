@@ -38,7 +38,7 @@ end
 function OnUpdate(dt)
     -- Dead enemies must not keep chasing or attacking while their entity/script
     -- remains in the scene awaiting a future death/loot presentation system.
-    if entity.get_health() <= 0.0 then
+    if entity.has_health() and entity.get_health() <= 0.0 then
         currentState = "dead"
         return
     end
