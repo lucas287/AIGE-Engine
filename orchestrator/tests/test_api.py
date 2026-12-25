@@ -5744,10 +5744,15 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
     assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
 
-    generated_player_script = next(
-        action for action in player_scripts
+    player_script_actions = [
+        action for action in actions
         if action.get("type") == "create_lua_script"
+        and action.get("entity_id") == "Player"
+    ]
+    assert len(player_script_actions) == 1, (
+        "Live plan must generate exactly one Player Lua controller"
     )
+    generated_player_script = player_script_actions[0]
     generated_script_path = (
         project / "Assets" / generated_player_script["script_path"]
     )
