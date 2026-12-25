@@ -12,7 +12,7 @@ end
 
 function OnUpdate(dt)
     -- A defeated player cannot continue attacking.
-    if entity.get_health() <= 0.0 then
+    if entity.has_health() and entity.get_health() <= 0.0 then
         return
     end
 
