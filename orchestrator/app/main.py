@@ -18,6 +18,7 @@ from .providers import ProviderError, diagnose_project_context, diagnose_test_re
 from .repairs import router as repairs_router
 from .scene_repairs import router as scene_repairs_router
 from .placement import solve_construction_placement
+from .prefabs import build_prefab_parts
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -47,9 +48,10 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
+    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire"] | None = None
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -2261,6 +2263,11 @@ def propose_plan(task_id: str, request: PlanRequest):
             candidate_names.append(action.name)
         elif action.type == "create_composite" and action.name and action.parts:
             candidate_names.extend(f"{action.name}_{part.name}" for part in action.parts)
+        elif action.type == "create_prefab" and action.name and action.prefab_type:
+            try:
+                candidate_names.extend(f"{action.name}_{part[\"name\"]}" for part in build_prefab_parts(action.prefab_type, action.scale))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         for candidate in candidate_names:
             normalized_name = candidate.casefold()
             if normalized_name in planned_entity_names:
@@ -2271,6 +2278,14 @@ def propose_plan(task_id: str, request: PlanRequest):
             planned_entity_names.add(normalized_name)
 
     for action in request.actions:
+        if action.type == "create_prefab":
+            if not action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", action.name):
+                raise HTTPException(status_code=422, detail="create_prefab requires a safe name")
+            try:
+                parts = build_prefab_parts(action.prefab_type or "", action.scale)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            action = action.model_copy(update={"type": "create_composite", "parts": parts, "scale": None, "prefab_type": None})
         if action.type != "create_composite":
             normalized_actions.append(action)
             continue
