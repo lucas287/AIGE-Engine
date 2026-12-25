@@ -48,6 +48,7 @@ private:
     static int luaRemoveItem(lua_State* state);
     static int luaAddItemTo(lua_State* state);
     static int luaGetItemCount(lua_State* state);
+    static int luaHasHealth(lua_State* state);
     static int luaGetHealth(lua_State* state);
     static int luaGetMaxHealth(lua_State* state);
     static int luaDamage(lua_State* state);
