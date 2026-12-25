@@ -51,7 +51,7 @@ class PlannedAction(BaseModel):
     type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
-    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire"] | None = None
+    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire", "house", "watchtower", "bridge", "wall"] | None = None
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
