@@ -65,7 +65,9 @@ TEMPLATES = {
   ("PostD","cube",(2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True)],
  "wall": [
   ("Core","cube",(0,1,0),(4,2,.35),(.48,.34,.22),.94,0,True),
-  ("Cap","cube",(0,2.08,0),(4.2,.18,.48),(.36,.25,.16),.9,0,True)]
+  ("Cap","cube",(0,2.08,0),(4.2,.18,.48),(.36,.25,.16),.9,0,True)],
+ "path": [
+  ("RoadSurface","cube",(0,.06,0),(8,.12,2.2),(.34,.27,.17),.98,0,True)]
 }
 
 def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> list[dict]:
