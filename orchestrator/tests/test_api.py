@@ -4996,6 +4996,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
         {"type": "create_scene", "name": "Survival_Prototype"},
         {"type": "create_entity", "name": "Player"},
+        {"type": "set_health", "entity_id": "Player", "health_current": 85.0, "health_maximum": 100.0},
         {"type": "create_entity", "name": "Chest"},
         {"type": "set_interactable", "entity_id": "Chest",
          "interactable_enabled": True, "interaction_prompt": "Open chest",
@@ -5031,9 +5032,10 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     lines = handoff.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
-    assert lines[2] == "5"
+    assert lines[2] == "6"
     assert lines[3:] == [
         "CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer",
+        "SET_HEALTH\tPlayer\t85.0\t100.0",
         "CREATE_ENTITY\tChest", "SET_INTERACTABLE\tChest\t1\t2.5\tOpen chest",
         "ATTACH_LUA_SCRIPT\tChest\tScripts/chest.lua",
     ]
@@ -5047,13 +5049,13 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n5\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n6\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
-    assert completed.json()["applied_action_count"] == 5
+    assert completed.json()["applied_action_count"] == 6
 
 
 def test_execution_plan_groups_actions_into_ordered_dependent_phases():
@@ -5238,6 +5240,23 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
                for item in report["entity_references"])
 
 
+def test_health_plan_action_model_accepts_supported_configuration():
+    action = main.PlannedAction.model_validate({
+        "type": "set_health", "entity_id": "Player",
+        "health_current": 75.0, "health_maximum": 120.0,
+    })
+    assert action.health_current == 75.0
+    assert action.health_maximum == 120.0
+
+
+def test_health_plan_action_rejects_non_positive_maximum():
+    with pytest.raises(Exception):
+        main.PlannedAction.model_validate({
+            "type": "set_health", "entity_id": "Player",
+            "health_current": 0.0, "health_maximum": 0.0,
+        })
+
+
 def test_interactable_plan_action_model_accepts_supported_configuration():
     action = main.PlannedAction.model_validate({
         "type": "set_interactable", "entity_id": "Chest",
@@ -5341,7 +5360,8 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "entity.add_item would put the item on the chest/resource itself" in system_prompt
     assert "entity.set_interactable_enabled(false)" in system_prompt
     assert "cannot be harvested again" in system_prompt
-    assert "they do not create health components" in system_prompt
+    assert "set_health plan action creates/configures that component" in system_prompt
+    assert "set_health on every actor" in system_prompt
     assert "Each attached entity script runs in its own LuaRuntime" in system_prompt
     assert "globals and helper modules are not shared" in system_prompt
     assert "put recipe data and the crafting helper in the same Player-bound script" in system_prompt

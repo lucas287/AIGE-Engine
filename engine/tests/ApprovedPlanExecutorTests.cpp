@@ -1,5 +1,6 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -20,7 +21,7 @@ int main() {
     const EntityId camera = scene.createEntity("Main Camera");
     CameraComponent oldCamera; oldCamera.primary=true;
     scene.setCamera(camera,oldCamera);
-    const EntityId player = scene.createEntity("Player");
+    scene.createEntity("Player");
     SceneSnapshot before; EntityId last=InvalidEntity; std::string error;
 
     std::vector<ApprovedPlanAction> actions;
@@ -60,10 +61,28 @@ int main() {
           "enforce a single primary camera");
     check(scene.directionalLight(last) && scene.directionalLight(last)->intensity==2.5f,
           "apply directional light");
-    check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
+    const EntityId generatedPlayer = last;
+    auto healthAction = action("SET_HEALTH", "Generated Player");
+    healthAction.healthCurrent = 80.0f;
+    healthAction.healthMaximum = 125.0f;
+    check(applyApprovedPlanActions(scene, {healthAction}, before, last, error) &&
+          scene.health(generatedPlayer) && scene.health(generatedPlayer)->current == 80.0f &&
+          scene.health(generatedPlayer)->maximum == 125.0f,
+          "approved plan creates and configures a health component");
+    const auto healthScenePath = std::filesystem::temp_directory_path() /
+        "aige_approved_plan_health_roundtrip.aige";
+    Scene reloadedHealthScene;
+    check(scene.saveToFile(healthScenePath.string()) &&
+          reloadedHealthScene.loadFromFile(healthScenePath.string()) &&
+          reloadedHealthScene.health(generatedPlayer) &&
+          reloadedHealthScene.health(generatedPlayer)->current == 80.0f &&
+          reloadedHealthScene.health(generatedPlayer)->maximum == 125.0f,
+          "persist generated health components through scene save and reload");
+    std::error_code healthCleanupError;
+    std::filesystem::remove(healthScenePath, healthCleanupError);
+    check(scene.script(generatedPlayer) && scene.script(generatedPlayer)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
-    const EntityId generatedPlayer = last;
     const auto stable=scene.createSnapshot();
     std::vector<ApprovedPlanAction> missingTarget;
     auto missingCreate=action("CREATE_ENTITY"); missingCreate.name="Should Not Exist";

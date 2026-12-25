@@ -39,6 +39,8 @@ struct ApprovedPlanAction {
     bool interactableEnabled{true};
     std::string interactablePrompt{"Interact"};
     float interactableMaxDistance{3.0f};
+    float healthCurrent{100.0f};
+    float healthMaximum{100.0f};
     glm::vec3 physicsHalfExtents{0.5f};
     float physicsMass{1.0f};
     float physicsRestitution{0.0f};

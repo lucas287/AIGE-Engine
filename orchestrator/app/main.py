@@ -47,7 +47,7 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -81,6 +81,8 @@ class PlannedAction(BaseModel):
     interactable_enabled: bool | None = None
     interaction_prompt: str | None = Field(default=None, max_length=127)
     interaction_max_distance: float | None = None
+    health_current: float | None = Field(default=None, ge=0.0, le=1000000.0)
+    health_maximum: float | None = Field(default=None, gt=0.0, le=1000000.0)
     half_extents: list[float] | None = None
     mass: float | None = None
     restitution: float | None = None
@@ -2529,6 +2531,10 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="set_interactable requires entity_id, interactable_enabled, interaction_prompt, and interaction_max_distance")
             if not 0.0 < distance <= 1000.0:
                 raise HTTPException(status_code=422, detail="Interaction distance must be greater than 0 and at most 1000")
+        if action.type == "set_health":
+            if (not action.entity_id or action.health_current is None or
+                    action.health_maximum is None or action.health_current > action.health_maximum):
+                raise HTTPException(status_code=422, detail="set_health requires entity_id, health_current, and health_maximum with current not above maximum")
         if action.type == "set_directional_light":
             color = action.light_color
             if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
@@ -3252,6 +3258,20 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Interactable values are outside supported ranges")
             editor_actions.append(("SET_INTERACTABLE", target,
                                    "1" if enabled else "0", str(distance), prompt))
+        elif action_type == "set_health":
+            target = action.get("entity_id", "")
+            current = action.get("health_current")
+            maximum = action.get("health_maximum")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Health target must be an entity name")
+            if (not isinstance(current, (int, float)) or isinstance(current, bool) or
+                    not math.isfinite(current) or not 0.0 <= current <= 1000000.0 or
+                    not isinstance(maximum, (int, float)) or isinstance(maximum, bool) or
+                    not math.isfinite(maximum) or not 0.0 < maximum <= 1000000.0 or
+                    current > maximum):
+                raise HTTPException(status_code=422, detail="Health values are outside supported ranges")
+            editor_actions.append(("SET_HEALTH", target, str(current), str(maximum)))
         elif action_type == "set_directional_light":
             target = action.get("entity_id", "")
             color = action.get("light_color")
