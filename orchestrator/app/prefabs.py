@@ -31,7 +31,7 @@ TEMPLATES = {
   ("BandHigh","cylinder",(0,1.02,0),(.96,.10,.96),(.22,.23,.24),.48,.65,False)],
  "fence": [
   ("PostA","cube",(-1.4,.65,0),(.22,1.3,.22),(.30,.16,.06),.9,0,True),
-  ("PostB","cube",(1.4,.65,0),(.22,1.3,.22),(.30,.16,.06),.9,0,True),
+  ("PostB","cube",(1.4,.65,0),(.22,1.3,.22),(.30,1.3,.22),(.30,.16,.06),.9,0,True),
   ("RailLow","cube",(0,.42,0),(2.7,.18,.16),(.38,.22,.08),.9,0,True),
   ("RailHigh","cube",(0,.98,0),(2.7,.18,.16),(.38,.22,.08),.9,0,True)],
  "campfire": [
@@ -49,7 +49,7 @@ TEMPLATES = {
   ("RoofB","cube",(.95,2.8,0),(2.2,.22,3.4),(.30,.16,.10),.85,0,True)],
  "watchtower": [
   ("Base","cube",(0,.15,0),(2.6,.3,2.6),(.32,.22,.12),.9,0,True),
-  ("LegA","cube",(-.9,2, -.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
+  ("LegA","cube",(-.9,2,-.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
   ("LegB","cube",(.9,2,-.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
   ("LegC","cube",(-.9,2,.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
   ("LegD","cube",(.9,2,.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
@@ -75,11 +75,13 @@ def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> li
     factors = scale if scale is not None else [1.0, 1.0, 1.0]
     if len(factors) != 3 or any(not math.isfinite(v) or not 0.1 <= v <= 50.0 for v in factors):
         raise ValueError("Prefab scale must contain three finite values between 0.1 and 50")
+    # Normalize floating-point artifacts so serialized scene values are stable.
+    scaled = lambda values: [round(values[i] * factors[i], 6) for i in range(3)]
     return [{
         "name": name, "primitive": primitive,
-        "position": [position[i] * factors[i] for i in range(3)],
+        "position": scaled(position),
         "rotation": [0.0, 0.0, 0.0],
-        "scale": [size[i] * factors[i] for i in range(3)],
+        "scale": scaled(size),
         "base_color": list(color), "roughness": roughness,
         "metallic": metallic, "collision": collision,
     } for name, primitive, position, size, color, roughness, metallic, collision in TEMPLATES[prefab_type]]
