@@ -53,7 +53,7 @@ class PlannedAction(BaseModel):
     type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_environment", "create_settlement", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
-    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire", "house", "watchtower", "bridge", "wall"] | None = None
+    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire", "house", "watchtower", "bridge", "wall", "path"] | None = None
     environment_type: Literal["forest", "rocky", "camp", "ruins"] | None = None
     environment_radius: float | None = Field(default=None, ge=5.0, le=100.0)
     environment_density: int | None = Field(default=None, ge=1, le=30)
