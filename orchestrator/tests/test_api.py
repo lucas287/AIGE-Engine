@@ -5834,3 +5834,29 @@ def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_
     assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
     assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
 
+
+
+def test_ai_prefab_library_expands_environment_and_building_assets():
+    from app.prefabs import build_prefab_parts
+
+    expected = {
+        "tree": 3, "pine_tree": 4, "rock": 2, "bush": 3,
+        "crate": 5, "barrel": 3, "fence": 4, "campfire": 5,
+    }
+    for prefab_type, expected_count in expected.items():
+        parts = build_prefab_parts(prefab_type)
+        assert len(parts) == expected_count
+        assert all(len(part["position"]) == 3 and len(part["scale"]) == 3 for part in parts)
+        assert all(0.001 <= value <= 10000 for part in parts for value in part["scale"])
+
+
+def test_ai_prefab_library_scales_and_rejects_unsafe_dimensions():
+    from app.prefabs import build_prefab_parts
+
+    trunk = next(part for part in build_prefab_parts("tree", [2.0, 3.0, 4.0]) if part["name"] == "Trunk")
+    assert trunk["scale"] == [0.84, 8.4, 1.68]
+    assert trunk["position"] == [0.0, 4.2, 0.0]
+    with pytest.raises(ValueError):
+        build_prefab_parts("tree", [0.0, 1.0, 1.0])
+    with pytest.raises(ValueError):
+        build_prefab_parts("unknown")
