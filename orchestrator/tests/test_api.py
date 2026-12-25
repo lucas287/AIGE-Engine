@@ -5861,3 +5861,76 @@ def test_ai_prefab_library_scales_and_rejects_unsafe_dimensions():
         build_prefab_parts("tree", [0.0, 1.0, 1.0])
     with pytest.raises(ValueError):
         build_prefab_parts("unknown")
+
+
+def test_environment_generator_is_seeded_and_expands_multiple_prefabs():
+    from app.environments import build_environment_prefabs
+
+    first = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    second = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    other_seed = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 78)
+
+    assert first == second
+    assert first != other_seed
+    assert len(first) == 18
+    assert len({item["name"] for item in first}) == 18
+    assert {item["prefab_type"] for item in first} <= {"tree", "pine_tree", "bush", "rock"}
+    assert all(item["type"] == "create_prefab" for item in first)
+    assert all(len(item["position"]) == 3 and len(item["scale"]) == 3 for item in first)
+
+
+@pytest.mark.parametrize("environment_type", ["forest", "rocky", "camp", "ruins"])
+def test_environment_generator_supports_each_environment_family(environment_type):
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(environment_type, "Area", [0, 0, 0], 12, 10, 1337)
+    assert len(objects) == 10
+    assert all(item["name"].startswith("Area_") for item in objects)
+
+
+def test_environment_generator_rejects_unsafe_inputs():
+    from app.environments import build_environment_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported environment"):
+        build_environment_prefabs("unknown", "Area", [0, 0, 0])
+    with pytest.raises(ValueError, match="radius"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 101)
+    with pytest.raises(ValueError, match="density"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 20, 31)
+    with pytest.raises(ValueError, match="position"):
+        build_environment_prefabs("forest", "Area", [0, float("nan"), 0])
+
+
+def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "environment_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "environment_contract",
+        "instruction": "Create a deterministic forest environment",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [{
+            "type": "create_environment",
+            "name": "Forest",
+            "environment_type": "forest",
+            "position": [0.0, 0.0, 0.0],
+            "environment_radius": 18.0,
+            "environment_density": 8,
+            "environment_seed": 42,
+        }],
+    })
+    assert planned.status_code == 200, planned.text
+    body = planned.json()
+    assert body["status"] == "planned"
+    assert body["editor_action_count"] > 8
+    assert body["plan"]["actions"]
+    assert all(action["type"] == "create_composite" for action in body["plan"]["actions"])
+    names = [action["name"] for action in body["plan"]["actions"]]
+    assert len(names) == len(set(names))
