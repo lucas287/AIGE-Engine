@@ -5888,6 +5888,15 @@ def test_environment_generator_supports_each_environment_family(environment_type
     assert all(item["name"].startswith("Area_") for item in objects)
 
 
+def test_environment_generator_preserves_terrain_reference_for_heightfield_placement():
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(
+        "forest", "Forest", [0, 0, 0], 15, 4, 9, "WorldTerrain"
+    )
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in objects)
+
+
 def test_environment_generator_rejects_unsafe_inputs():
     from app.environments import build_environment_prefabs
 
