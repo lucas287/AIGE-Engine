@@ -542,6 +542,27 @@ int main() {
     check(survivalScene.health(survivalPlayer) &&
           std::abs(survivalScene.health(survivalPlayer)->current) < 0.001f,
           "enemy AI does not attack a defeated player");
+
+    const auto progressPath = survivalRoot / "survival_progress.aige";
+    aige::Scene reloadedProgress;
+    check(survivalScene.saveToFile(progressPath.string()) &&
+          reloadedProgress.loadFromFile(progressPath.string()),
+          "save and reload the survival session after combat and player defeat");
+    const auto* persistedInventory = reloadedProgress.inventory(survivalPlayer);
+    check(persistedInventory && persistedInventory->stacks.size() == 1 &&
+          persistedInventory->stacks[0].itemId == "wooden_axe" &&
+          persistedInventory->stacks[0].quantity == 1,
+          "saved survival progress preserves crafted equipment");
+    check(reloadedProgress.health(survivalPlayer) &&
+          std::abs(reloadedProgress.health(survivalPlayer)->current) < 0.001f &&
+          reloadedProgress.health(survivalPlayer)->maximum == 100.0f,
+          "saved survival progress preserves the player's defeated health state");
+    check(reloadedProgress.health(survivalEnemy) &&
+          std::abs(reloadedProgress.health(survivalEnemy)->current - 60.0f) < 0.001f,
+          "saved survival progress preserves enemy health");
+    check(reloadedProgress.interactable(gatheredNodes.front()) &&
+          !reloadedProgress.interactable(gatheredNodes.front())->enabled,
+          "saved survival progress preserves already harvested resource nodes");
     survivalScripts.stop();
     std::filesystem::remove_all(survivalRoot, error);
 
