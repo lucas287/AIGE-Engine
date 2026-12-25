@@ -87,8 +87,59 @@ def generate_actions(instruction: str, project_context: list[dict], provider: st
             {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0], "scale": [0.8, 1.8, 0.8]},
             {"type": "set_material", "entity_id": "Player", "base_color": [0.12, 0.35, 0.85], "roughness": 0.55, "metallic": 0.05},
             {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4], "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False},
+            {"type": "set_health", "entity_id": "Player", "health_current": 100.0, "health_maximum": 100.0},
             {"type": "create_lua_script", "entity_id": "Player", "script_path": "Scripts/player_controller.lua",
-             "script_content": "local WALK_SPEED = 5.0\nlocal SPRINT_SPEED = 8.0\nlocal MAX_FRAME_TIME = 0.1\ncrafting = {}\nfunction crafting.craft(recipe)\n if type(recipe) ~= 'table' or type(recipe.ingredients) ~= 'table' or type(recipe.result) ~= 'table' then return false end\n local resultId,resultQuantity=recipe.result.item_id,recipe.result.quantity\n if type(resultId) ~= 'string' or type(resultQuantity) ~= 'number' or resultQuantity < 1 or resultQuantity > 9999 or resultQuantity ~= math.floor(resultQuantity) then return false end\n if #recipe.ingredients == 0 then return false end\n for _,ingredient in ipairs(recipe.ingredients) do\n  if type(ingredient) ~= 'table' or type(ingredient.item_id) ~= 'string' or type(ingredient.quantity) ~= 'number' or ingredient.quantity < 1 or ingredient.quantity > 9999 or ingredient.quantity ~= math.floor(ingredient.quantity) or entity.get_item_count(ingredient.item_id) < ingredient.quantity then return false end\n end\n local consumed={}\n for _,ingredient in ipairs(recipe.ingredients) do\n  if not entity.remove_item(ingredient.item_id,ingredient.quantity) then\n   for _,previous in ipairs(consumed) do entity.add_item(previous.item_id,previous.quantity) end\n   return false\n  end\n  consumed[#consumed+1]=ingredient\n end\n if not entity.add_item(resultId,resultQuantity) then\n  for _,ingredient in ipairs(consumed) do entity.add_item(ingredient.item_id,ingredient.quantity) end\n  return false\n end\n return true\nend\nlocal WOODEN_AXE_RECIPE={ingredients={{item_id='wood',quantity=3}},result={item_id='wooden_axe',quantity=1}}\nfunction OnStart() print('AIGE player controller ready; press C to craft a wooden axe') end\nfunction OnUpdate(dt)\n if input.was_key_pressed('c') then\n  if crafting.craft(WOODEN_AXE_RECIPE) then print('Crafted wooden axe') else print('Need 3 wood to craft a wooden axe') end\n end\n if input.was_action_pressed('jump') then physics.jump(7.0) end\n local x,z=0.0,0.0\n if input.is_action_down('moveforward') then z=z-1.0 end\n if input.is_action_down('movebackward') then z=z+1.0 end\n if input.is_action_down('moveleft') then x=x-1.0 end\n if input.is_action_down('moveright') then x=x+1.0 end\n local length=math.sqrt(x*x+z*z)\n if length<=0.0 then return end\n x,z=x/length,z/length\n local _,yaw,_=entity.get_rotation()\n local cosine,sine=math.cos(yaw),math.sin(yaw)\n local worldX=x*cosine+z*sine\n local worldZ=-x*sine+z*cosine\n local speed=input.is_action_down('sprint') and SPRINT_SPEED or WALK_SPEED\n local frameTime=math.min(math.max(dt,0.0),MAX_FRAME_TIME)\n physics.move_character(worldX*speed*frameTime,worldZ*speed*frameTime)\nend"},
+             "script_content": "local WALK_SPEED = 5.0\nlocal SPRINT_SPEED = 8.0\nlocal MAX_FRAME_TIME = 0.1\ncrafting = {}\nfunction crafting.craft(recipe)\n if type(recipe) ~= 'table' or type(recipe.ingredients) ~= 'table' or type(recipe.result) ~= 'table' then return false end\n local resultId,resultQuantity=recipe.result.item_id,recipe.result.quantity\n if type(resultId) ~= 'string' or type(resultQuantity) ~= 'number' or resultQuantity < 1 or resultQuantity > 9999 or resultQuantity ~= math.floor(resultQuantity) then return false end\n if #recipe.ingredients == 0 then return false end\n for _,ingredient in ipairs(recipe.ingredients) do\n  if type(ingredient) ~= 'table' or type(ingredient.item_id) ~= 'string' or type(ingredient.quantity) ~= 'number' or ingredient.quantity < 1 or ingredient.quantity > 9999 or ingredient.quantity ~= math.floor(ingredient.quantity) or entity.get_item_count(ingredient.item_id) < ingredient.quantity then return false end\n end\n local consumed={}\n for _,ingredient in ipairs(recipe.ingredients) do\n  if not entity.remove_item(ingredient.item_id,ingredient.quantity) then\n   for _,previous in ipairs(consumed) do entity.add_item(previous.item_id,previous.quantity) end\n   return false\n  end\n  consumed[#consumed+1]=ingredient\n end\n if not entity.add_item(resultId,resultQuantity) then\n  for _,ingredient in ipairs(consumed) do entity.add_item(ingredient.item_id,ingredient.quantity) end\n  return false\n end\n return true\nend\nlocal WOODEN_AXE_RECIPE={ingredients={{item_id='wood',quantity=3}},result={item_id='wooden_axe',quantity=1}}\nfunction OnStart() input.clear_action('attack'); input.bind_action('attack','mouse:left'); print('AIGE survival controller ready; left mouse attacks, C crafts, V changes camera') end\nfunction OnUpdate(dt)\n if input.was_action_pressed('attack') then local targetId,targetName,distance=entity.find_nearest_health_entity(2.5); if targetId then entity.damage_entity(targetId,25.0) end end\n if input.was_key_pressed('c') then\n  if crafting.craft(WOODEN_AXE_RECIPE) then print('Crafted wooden axe') else print('Need 3 wood to craft a wooden axe') end\n end\n if input.was_action_pressed('jump') then physics.jump(7.0) end\n local x,z=0.0,0.0\n if input.is_action_down('moveforward') then z=z-1.0 end\n if input.is_action_down('movebackward') then z=z+1.0 end\n if input.is_action_down('moveleft') then x=x-1.0 end\n if input.is_action_down('moveright') then x=x+1.0 end\n local length=math.sqrt(x*x+z*z)\n if length<=0.0 then return end\n x,z=x/length,z/length\n local _,yaw,_=entity.get_rotation()\n local cosine,sine=math.cos(yaw),math.sin(yaw)\n local worldX=x*cosine+z*sine\n local worldZ=-x*sine+z*cosine\n local speed=input.is_action_down('sprint') and SPRINT_SPEED or WALK_SPEED\n local frameTime=math.min(math.max(dt,0.0),MAX_FRAME_TIME)\n physics.move_character(worldX*speed*frameTime,worldZ*speed*frameTime)\nend"},
+            {"type": "create_entity", "name": "ForestEnemy"},
+            {"type": "create_primitive", "entity_id": "ForestEnemy", "primitive": "cube"},
+            {"type": "set_transform", "entity_id": "ForestEnemy", "position": [4.0, 1.0, 0.0], "scale": [1.0, 1.8, 1.0]},
+            {"type": "set_material", "entity_id": "ForestEnemy", "base_color": [0.62, 0.12, 0.10], "roughness": 0.8, "metallic": 0.0},
+            {"type": "set_physics", "entity_id": "ForestEnemy", "half_extents": [0.5, 0.9, 0.5], "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False},
+            {"type": "set_health", "entity_id": "ForestEnemy", "health_current": 60.0, "health_maximum": 60.0},
+            {"type": "create_lua_script", "entity_id": "ForestEnemy", "script_path": "Scripts/enemy_chase.lua",
+             "script_content": """-- Simple survival enemy: chase living actors, attack at close range, return home.
+local DETECTION_RANGE = 12.0
+local ATTACK_RANGE = 1.5
+local MOVE_SPEED = 2.0
+local ATTACK_DAMAGE = 10.0
+local ATTACK_COOLDOWN = 1.0
+local attackTimer = 0.0
+local homeX, homeZ = 0.0, 0.0
+
+local function moveToward(x, z, frameTime)
+    local ownX, _, ownZ = entity.get_position()
+    local dx, dz = x - ownX, z - ownZ
+    local distance = math.sqrt(dx * dx + dz * dz)
+    if distance <= 0.001 then return distance end
+    local step = math.min(MOVE_SPEED * frameTime, distance)
+    physics.move_character(dx / distance * step, dz / distance * step)
+    return distance
+end
+
+function OnStart()
+    homeX, _, homeZ = entity.get_position()
+    attackTimer = 0.0
+end
+
+function OnUpdate(dt)
+    local frameTime = math.min(math.max(dt, 0.0), 0.1)
+    attackTimer = math.max(0.0, attackTimer - frameTime)
+    local targetId, targetName, distance = entity.find_nearest_health_entity(DETECTION_RANGE)
+    if targetId then
+        local targetX, _, targetZ = entity.get_position_by_name(targetName)
+        if distance <= ATTACK_RANGE then
+            if attackTimer <= 0.0 then
+                local applied = entity.damage_entity(targetId, ATTACK_DAMAGE)
+                if applied > 0.0 then attackTimer = ATTACK_COOLDOWN end
+            end
+        else
+            moveToward(targetX, targetZ, frameTime)
+        end
+        return
+    end
+    moveToward(homeX, homeZ, frameTime)
+end
+""" },
             # A small visual landmark set makes the mock starter scene feel like a level,
             # while keeping every piece editable and the total expanded plan under 100 actions.
             {
