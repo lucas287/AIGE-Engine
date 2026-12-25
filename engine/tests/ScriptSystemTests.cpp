@@ -411,8 +411,29 @@ int main() {
     check(!meleeSource.empty() && !combinedControllerScript.empty() && !craftingSource.empty() &&
           !pickupScriptContents.empty() && !enemySource.empty(),
           "load all production scripts required by the combined survival loop");
+    auto renameLuaCallback = [](std::string source, const std::string& oldName,
+                                const std::string& newName) {
+        const std::string needle = "function " + oldName;
+        const std::string renamed = "function " + newName;
+        std::size_t position = 0;
+        while ((position = source.find(needle, position)) != std::string::npos) {
+            source.replace(position, needle.size(), renamed);
+            position += renamed.size();
+        }
+        return source;
+    };
+    const std::string namedMelee = renameLuaCallback(
+        renameLuaCallback(meleeSource, "OnStart()", "MeleeCombat_OnStart()"),
+        "OnUpdate(dt)", "MeleeCombat_OnUpdate(dt)");
+    const std::string namedController = renameLuaCallback(
+        renameLuaCallback(combinedControllerScript, "OnStart()", "CharacterController_OnStart()"),
+        "OnUpdate(dt)", "CharacterController_OnUpdate(dt)");
+    const std::string playerCallbacks =
+        "\\nfunction OnStart()\\n    MeleeCombat_OnStart()\\n    CharacterController_OnStart()\\nend"
+        "\\nfunction OnUpdate(dt)\\n    CharacterController_OnUpdate(dt)\\n    MeleeCombat_OnUpdate(dt)\\nend\\n";
     check(writeFile(survivalAssets / "player_survival.lua",
-                    meleeSource + "\n\n" + combinedControllerScript + "\n\n" + craftingSource) &&
+                    namedMelee + "\\n\\n" + namedController + "\\n\\n" +
+                    craftingSource + playerCallbacks) &&
           writeFile(survivalAssets / "resource_pickup.lua", pickupScriptContents) &&
           writeFile(survivalAssets / "enemy_chase.lua", enemySource),
           "assemble the player gameplay script and copy production resource/enemy scripts");
