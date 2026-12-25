@@ -460,13 +460,21 @@ int main() {
         if (gathered != aige::InvalidEntity) ++gatheredCount;
     }
     const auto* gatheredInventory = survivalScene.inventory(survivalPlayer);
+    const auto woodStack = gatheredInventory ? std::find_if(
+        gatheredInventory->stacks.begin(), gatheredInventory->stacks.end(),
+        [](const aige::InventoryStack& stack) { return stack.itemId == "wood"; })
+        : std::vector<aige::InventoryStack>::const_iterator{};
+    const auto stoneStack = gatheredInventory ? std::find_if(
+        gatheredInventory->stacks.begin(), gatheredInventory->stacks.end(),
+        [](const aige::InventoryStack& stack) { return stack.itemId == "stone"; })
+        : std::vector<aige::InventoryStack>::const_iterator{};
     check(gatheredCount == 5 && gatheredInventory &&
-          survivalScene.inventory(survivalPlayer)->stacks.size() == 2 &&
-          survivalScene.inventory(survivalPlayer)->stacks[0].quantity +
-              survivalScene.inventory(survivalPlayer)->stacks[1].quantity == 5,
-          "five harvest interactions transfer resources into the same player inventory");
-    check(gatheredInventory && survivalScene.inventory(survivalPlayer)->stacks.size() == 2,
-          "gathering produces both wood and stone ingredient stacks");
+          gatheredInventory->stacks.size() == 2 &&
+          woodStack != gatheredInventory->stacks.end() && woodStack->quantity == 3 &&
+          stoneStack != gatheredInventory->stacks.end() && stoneStack->quantity == 2,
+          "five harvest interactions transfer three wood and two stone into player inventory");
+    check(gatheredInventory && gatheredInventory->stacks.size() == 2,
+          "gathering produces distinct wood and stone ingredient stacks");
 
     aige::LuaRuntime survivalCrafter;
     check(survivalCrafter.initialize() &&
