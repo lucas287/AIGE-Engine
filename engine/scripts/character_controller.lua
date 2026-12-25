@@ -13,7 +13,7 @@ end
 
 function OnUpdate(dt)
     -- A defeated player cannot move, jump, or sprint until revived.
-    if entity.get_health() <= 0.0 then
+    if entity.has_health() and entity.get_health() <= 0.0 then
         return
     end
 
