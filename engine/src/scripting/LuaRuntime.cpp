@@ -114,6 +114,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
     addFunction("remove_item", &LuaRuntime::luaRemoveItem);
     addFunction("add_item_to", &LuaRuntime::luaAddItemTo);
     addFunction("get_item_count", &LuaRuntime::luaGetItemCount);
+    addFunction("has_health", &LuaRuntime::luaHasHealth);
     addFunction("get_health", &LuaRuntime::luaGetHealth);
     addFunction("get_max_health", &LuaRuntime::luaGetMaxHealth);
     addFunction("damage", &LuaRuntime::luaDamage);
@@ -288,6 +289,14 @@ int LuaRuntime::luaGetItemCount(lua_State* state) {
         if (found != value->stacks.end()) quantity = found->quantity;
     }
     lua_pushinteger(state, static_cast<lua_Integer>(quantity));
+    return 1;
+}
+
+int LuaRuntime::luaHasHealth(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    const bool hasHealth = runtime && runtime->boundScene_ &&
+        runtime->boundScene_->health(runtime->boundEntity_) != nullptr;
+    lua_pushboolean(state, hasHealth);
     return 1;
 }
 
