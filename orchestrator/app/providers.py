@@ -8,8 +8,8 @@ ACTION_SCHEMA = {
  "properties":{"actions":{"type":"array","items":{
   "type":"object","additionalProperties":False,
   "properties":{
-   "type":{"type":"string","enum":["create_scene","create_entity","create_primitive","create_composite","create_terrain","set_transform","set_material","set_mesh","set_physics","set_camera","set_directional_light","set_interactable","set_health","attach_lua_script","create_lua_script","update_lua_script"]},
-   "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},
+   "type":{"type":"string","enum":["create_scene","create_entity","create_primitive","create_composite","create_prefab","create_terrain","set_transform","set_material","set_mesh","set_physics","set_camera","set_directional_light","set_interactable","set_health","attach_lua_script","create_lua_script","update_lua_script"]},
+   "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},"prefab_type":{"type":["string","null"],"enum":["tree","pine_tree","rock","bush","crate","barrel","fence","campfire",null]},
    "position":{"type":["array","null"],"items":{"type":"number"}},
    "terrain_entity_id":{"type":["string","null"]},
    "terrain_footprint_half_extents":{"type":["array","null"],"items":{"type":"number"}},
@@ -60,7 +60,7 @@ ACTION_SCHEMA = {
      "base_color":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
      "roughness":{"type":"number"},"metallic":{"type":"number"},"collision":{"type":"boolean"}},
     "required":["name","primitive","position","rotation","scale","base_color","roughness","metallic","collision"]}}},
-  "required":["type","name","entity_id","position","terrain_entity_id","terrain_footprint_half_extents","terrain_max_slope_degrees","terrain_max_height_variation","auto_place","placement_footprint_half_extents","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","interactable_enabled","interaction_prompt","interaction_max_distance","health_current","health_maximum","half_extents","mass","restitution","use_gravity","is_static","terrain_width","terrain_depth","terrain_cell_size","terrain_seed","terrain_amplitude","terrain_frequency","terrain_octaves","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","parts"]}}},
+  "required":["type","name","entity_id","prefab_type","position","terrain_entity_id","terrain_footprint_half_extents","terrain_max_slope_degrees","terrain_max_height_variation","auto_place","placement_footprint_half_extents","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","rotation","scale","base_color","roughness","metallic","script_path","asset_path","script_content","primitive","fov_degrees","near_plane","far_plane","primary","light_color","intensity","interactable_enabled","interaction_prompt","interaction_max_distance","health_current","health_maximum","half_extents","mass","restitution","use_gravity","is_static","terrain_width","terrain_depth","terrain_cell_size","terrain_seed","terrain_amplitude","terrain_frequency","terrain_octaves","placement_half_height","placement_search_radius","placement_grid_step","placement_clearance","placement_candidate_budget","parts"]}}},
  "required":["actions"]}
 
 class ProviderError(RuntimeError):
