@@ -1,0 +1,83 @@
+# AI Creator: implementation audit
+
+Audit snapshot: 2026-12-25  
+Audited revision: `feat/ai-creator-prefab-library` at `aa5e1d7295af18666e4258834348616579bdbb14`  
+Base branch revision: `main` at `263db80c158b3ee1659867ceebd7082834409e67`
+
+## Executive summary
+
+The project is not starting over. The current feature branch contains a long, cumulative implementation stack on top of `main`. GitHub reports this revision as 214 commits ahead of `main`, while the relevant pull requests remain open and unmerged. Therefore, these capabilities exist on review branches and are **not yet part of the default branch**.
+
+The latest prefab/environment/settlement revision has passing Orchestrator Tests and Windows Build workflows, including CMake configuration, compilation, automated C++ tests, and Windows packaging. These CI results do not prove live-provider behavior, GUI rendering, or a human-playable game generated from an arbitrary prompt.
+
+## Evidence levels
+
+Use these labels when describing capability:
+
+- **Engine/runtime support**: native C++/Lua code can execute or persist the feature.
+- **AI plan support**: the structured planner can request the feature through a bounded action.
+- **Automated evidence**: a deterministic test exercises the relevant code path.
+- **Live/visual evidence**: a real provider response is consumed by the GUI editor and the resulting game is visually inspected and played. This last level is not established by ordinary CI.
+
+## Implemented on the current cumulative PR stack
+
+| Area | Current capability | Evidence boundary |
+|---|---|---|
+| Core editor/project | Scene/entity editing, transforms, project and scene save/load, OBJ and image assets, materials, camera and directional light | Native engine features and tests; GUI visual quality still requires manual inspection |
+| Scripting | Lua 5.4 sandbox, gameplay scripts, input actions, script creation and approved script updates | Runtime tests and approved-plan tests; not arbitrary script correctness |
+| Character/physics | Basic rigid-body/character physics, movement, jumping, gravity, landing, collision checks | Headless native gameplay integration; physics remains a bounded/basic implementation |
+| Camera | First-/third-person support and generated follow-camera/player-controller contracts | Production Lua integration and deterministic contract tests; no GPU/rendered framing proof |
+| Survival building blocks | Inventory, health APIs, interactables, resource harvesting and crafting helpers | Existing runtime APIs and selected integration tests; not a complete survival game loop |
+| AI plan safety | Structured bounded actions, ordered-reference validation, explicit approval, atomic one-time plan claim, receipts, recovery and rollback paths | Orchestrator/native regression tests |
+| Generated structures | Allowlisted procedural prefabs: trees, rocks, bushes, crates, barrels, fences, campfires, houses, watchtowers, bridges, walls and paths | Prefab expansion into ordinary editable scene entities |
+| Generated environments | Seeded forest, rocky area, camp and ruins layouts | Orchestrator tests; procedural primitive layouts, not authored high-detail assets |
+| Generated settlements | Seeded hamlet/outpost layouts with houses, fence/wall, tower and road/access path | Orchestrator tests; compact layouts, not a full settlement simulation |
+
+## What is not yet proven or remains incomplete
+
+1. **Arbitrary prompt-to-playable-game workflow**: there is a bounded plan/action pipeline and a deterministic playable vertical-slice fixture. This is not proof that an arbitrary natural-language request reliably becomes a complete game.
+2. **Real-provider-to-editor end-to-end**: the OpenAI smoke test is opt-in and requires a locally configured API key. Ordinary CI does not call the live provider. No claim is made that a live provider plan was consumed by the GUI editor and played.
+3. **GUI and visual quality**: headless tests do not validate rendered output, lighting quality, model appearance, camera composition, input focus, or editor interaction.
+4. **Assets and art**: procedural primitives/prefabs are available. High-detail imported/generated character and environment art, skeletal animation, and a full asset pipeline are not established by this audit.
+5. **Complete gameplay systems**: inventory/crafting/harvesting building blocks exist, but complete combat, enemy/boss behavior, NPC routines, quests, factions, progression, and balanced survival loops are not proven as integrated systems.
+6. **Large-world and online systems**: world streaming, navigation/pathfinding, multiplayer/network replication, server authority, and persistence for shared worlds are not proven.
+7. **Other engine systems**: audio, skeletal animation, advanced rendering, and production-grade physics are not established as complete.
+
+Items above are evidence gaps or known scope boundaries, not a claim that no experimental code exists anywhere in a branch.
+
+## Pull-request and integration status
+
+- `main` is still at `263db80c158b3ee1659867ceebd7082834409e67`.
+- The cumulative AI Creator branch audited here is 214 commits ahead of `main`.
+- The current prefab PR is #198, based on PR #197's branch, and remains open/unmerged.
+- The recent stack includes independent audit/validation work (#163–#168) and a cumulative chain of follow-up fixes/tests/features (#169–#198).
+- The repository has many other open PRs, including older unrelated work. Do not assume every open PR belongs in this AI Creator stack or merge them indiscriminately.
+- No PR is merged by this audit.
+
+## Immediate priorities (avoid repeating completed work)
+
+### P0 — Integrate and stabilize the existing stack
+1. Review the dependency chain and identify the minimal safe merge sequence.
+2. Resolve independent PRs against the current main branch and remove stale/duplicate PR clutter only after confirming their contents.
+3. Preserve the C++20 + Lua 5.4 architecture and keep the bounded approval/security model.
+4. Re-run CI on each final integration SHA; do not infer main-branch readiness from a green PR branch alone.
+
+### P1 — Prove the real AI creation path
+1. Run the opt-in live-provider test with a locally configured key (never paste secrets into chat).
+2. Capture the exact provider plan and validate all entity, terrain, script and asset references.
+3. Hand the approved plan to the native editor, verify the receipt and persisted project, then launch the generated project.
+4. Produce a machine-readable report that distinguishes planned, executed, persisted, and runtime-verified results.
+
+### P2 — Close real gameplay gaps
+Prioritize one coherent vertical slice over more isolated prefab types: player, world, interactable resource, inventory transfer, crafting, health/damage, one enemy behavior, win/lose condition, save/reload, and repeatable playtest evidence.
+
+### P3 — Expand world and production systems
+Only after the vertical slice is proven: navigation, NPC behavior, animation, audio, world streaming, multiplayer architecture, and visual asset pipeline.
+
+## Current CI result for the audited prefab revision
+
+Commit `aa5e1d7295af18666e4258834348616579bdbb14`:
+- Orchestrator Tests: passed (workflow run #633).
+- Windows Build: passed (workflow run #1326), including CMake configure, compile, automated tests, and Windows package artifact.
+
+These results validate the tested branch revision only. They do not merge it into `main` and do not substitute for live-provider or GUI playtesting.
