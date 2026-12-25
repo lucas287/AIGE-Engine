@@ -2407,7 +2407,8 @@ def propose_plan(task_id: str, request: PlanRequest):
                 PlannedAction(type="create_entity", name=entity_name),
                 PlannedAction(type="create_primitive", entity_id=entity_name, primitive=part.primitive),
                 PlannedAction(type="set_transform", entity_id=entity_name, position=world_position,
-                              rotation=part.rotation, scale=part.scale),
+                              rotation=part.rotation, scale=part.scale,
+                              terrain_entity_id=action.terrain_entity_id),
                 PlannedAction(type="set_material", entity_id=entity_name, base_color=part.base_color,
                               roughness=part.roughness, metallic=part.metallic),
             ])
