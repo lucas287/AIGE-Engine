@@ -509,6 +509,14 @@ int main() {
     check(survivalScene.health(survivalEnemy) &&
           std::abs(survivalScene.health(survivalEnemy)->current) < 0.001f,
           "repeated attack presses defeat the enemy without negative health");
+    const float playerHealthAfterVictory = survivalScene.health(survivalPlayer)
+        ? survivalScene.health(survivalPlayer)->current : 0.0f;
+    for (int i = 0; i < 120; ++i)
+        survivalScripts.update(survivalScene, 1.0f / 60.0f);
+    check(survivalScene.health(survivalPlayer) &&
+          std::abs(survivalScene.health(survivalPlayer)->current -
+                   playerHealthAfterVictory) < 0.001f,
+          "defeated enemy stops its AI and cannot keep damaging the player");
     check(survivalScene.inventory(survivalPlayer) &&
           survivalScene.inventory(survivalPlayer)->stacks.size() == 1 &&
           survivalScene.inventory(survivalPlayer)->stacks[0].itemId == "wooden_axe",
