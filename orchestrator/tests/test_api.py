@@ -683,11 +683,11 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 18
+    assert sum(action["type"] == "create_entity" for action in plan) == 19
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
-    assert sum(action["type"] == "create_lua_script" for action in plan) == 3
+    assert sum(action["type"] == "create_lua_script" for action in plan) == 4
     # The API normalizes composite blueprints into ordinary editor actions
     # before returning a plan; verify the resulting independently editable parts.
     assert not any(action["type"] == "create_composite" for action in plan)
@@ -719,6 +719,13 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Player")
     assert "physics.move_character" in player_script["script_content"]
     assert "physics.jump" in player_script["script_content"]
+    assert "entity.damage_entity" in player_script["script_content"]
+    assert "input.bind_action('attack','mouse:left')" in player_script["script_content"]
+    assert any(action["type"] == "set_health" and action["entity_id"] == "Player" for action in plan)
+    assert any(action["type"] == "set_health" and action["entity_id"] == "ForestEnemy" for action in plan)
+    enemy_script = next(action for action in plan if action["type"] == "create_lua_script" and action["entity_id"] == "ForestEnemy")
+    assert "entity.find_nearest_health_entity" in enemy_script["script_content"]
+    assert "entity.damage_entity" in enemy_script["script_content"]
     camera_script = next(action for action in plan
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Main Camera")
     assert "PLAYER_NAME" in camera_script["script_content"]
@@ -1652,12 +1659,18 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
     script = project / "Assets" / "Scripts" / "player_controller.lua"
     resource_script = project / "Assets" / "Scripts" / "resource_pickup.lua"
+    enemy_script = project / "Assets" / "Scripts" / "enemy_chase.lua"
     assert not script.exists()
     assert not resource_script.exists()
+    assert not enemy_script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     assert script.exists()
     assert resource_script.is_file()
+    assert enemy_script.is_file()
+    enemy_source = enemy_script.read_text(encoding="utf-8")
+    assert "entity.find_nearest_health_entity" in enemy_source
+    assert "entity.damage_entity" in enemy_source
     resource_source = resource_script.read_text(encoding="utf-8")
     assert "function OnInteract(interactorId)" in resource_source
     assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource_source
@@ -1669,11 +1682,15 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert int(lines[2]) == len(lines) - 3
     assert "CREATE_SCENE\tPrototipo_Jogavel" in lines
     assert "CREATE_ENTITY\tPlayer" in lines
+    assert "CREATE_ENTITY\tForestEnemy" in lines
+    assert any(line.startswith("SET_HEALTH\tPlayer\t") for line in lines)
+    assert any(line.startswith("SET_HEALTH\tForestEnemy\t") for line in lines)
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tWoodResource\tScripts/resource_pickup.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tForestEnemy\tScripts/enemy_chase.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 18
+    assert len(mesh_lines) == 19
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
@@ -5432,6 +5449,19 @@ def _assert_live_camera_script(actions):
 
 
 
+def _get_live_player_script_action(actions):
+    """Return the single generated Player script or reject missing/ambiguous plans."""
+    player_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Player"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert len(player_scripts) == 1, (
+        "Live plan must provide exactly one Lua controller for Player"
+    )
+    return player_scripts[0]
+
+
 def _assert_live_player_controller(actions):
     """Require generated Player Lua to implement input-driven movement and jumping."""
     player_scripts = [
@@ -5461,6 +5491,22 @@ def _assert_live_player_controller(actions):
         "Player Lua controller exceeds the engine script limit"
     )
     return script
+
+
+def test_live_player_script_selection_requires_exactly_one_script():
+    action = {
+        "type": "create_lua_script",
+        "entity_id": "Player",
+        "script_path": "Scripts/player.lua",
+        "script_content": "function OnUpdate(dt) end",
+    }
+    assert _get_live_player_script_action([action]) is action
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([])
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([action, dict(action)])
 
 
 def test_live_player_controller_contract_accepts_generated_movement_and_jump():
@@ -5744,9 +5790,10 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
     assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
 
-    generated_player_script = next(
-        action for action in player_scripts
-        if action.get("type") == "create_lua_script"
+    generated_player_script = _get_live_player_script_action(actions)
+    assert generated_player_script["type"] == "create_lua_script", (
+        "Live plan must generate the Player controller instead of attaching "
+        "an unverified existing asset"
     )
     generated_script_path = (
         project / "Assets" / generated_player_script["script_path"]
@@ -5834,3 +5881,193 @@ def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_
     assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
     assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
 
+
+
+def test_ai_prefab_library_expands_environment_and_building_assets():
+    from app.prefabs import build_prefab_parts
+
+    expected = {
+        "tree": 3, "pine_tree": 4, "rock": 2, "bush": 3,
+        "crate": 5, "barrel": 3, "fence": 4, "campfire": 5,
+        "house": 6, "watchtower": 7, "bridge": 7, "wall": 2, "path": 1,
+    }
+    for prefab_type, expected_count in expected.items():
+        parts = build_prefab_parts(prefab_type)
+        assert len(parts) == expected_count
+        assert all(len(part["position"]) == 3 and len(part["scale"]) == 3 for part in parts)
+        assert all(0.001 <= value <= 10000 for part in parts for value in part["scale"])
+
+
+def test_ai_prefab_library_scales_and_rejects_unsafe_dimensions():
+    from app.prefabs import build_prefab_parts
+
+    trunk = next(part for part in build_prefab_parts("tree", [2.0, 3.0, 4.0]) if part["name"] == "Trunk")
+    assert trunk["scale"] == [0.84, 8.4, 1.68]
+    assert trunk["position"] == [0.0, 4.2, 0.0]
+    with pytest.raises(ValueError):
+        build_prefab_parts("tree", [0.0, 1.0, 1.0])
+    with pytest.raises(ValueError):
+        build_prefab_parts("unknown")
+
+
+def test_environment_generator_is_seeded_and_expands_multiple_prefabs():
+    from app.environments import build_environment_prefabs
+
+    first = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    second = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    other_seed = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 78)
+
+    assert first == second
+    assert first != other_seed
+    assert len(first) == 18
+    assert len({item["name"] for item in first}) == 18
+    assert {item["prefab_type"] for item in first} <= {"tree", "pine_tree", "bush", "rock"}
+    assert all(item["type"] == "create_prefab" for item in first)
+    assert all(len(item["position"]) == 3 and len(item["scale"]) == 3 for item in first)
+
+
+@pytest.mark.parametrize("environment_type", ["forest", "rocky", "camp", "ruins"])
+def test_environment_generator_supports_each_environment_family(environment_type):
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(environment_type, "Area", [0, 0, 0], 12, 10, 1337)
+    assert len(objects) == 10
+    assert all(item["name"].startswith("Area_") for item in objects)
+
+
+def test_environment_generator_preserves_terrain_reference_for_heightfield_placement():
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(
+        "forest", "Forest", [0, 0, 0], 15, 4, 9, "WorldTerrain"
+    )
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in objects)
+
+
+def test_environment_generator_rejects_unsafe_inputs():
+    from app.environments import build_environment_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported environment"):
+        build_environment_prefabs("unknown", "Area", [0, 0, 0])
+    with pytest.raises(ValueError, match="radius"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 101)
+    with pytest.raises(ValueError, match="density"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 20, 31)
+    with pytest.raises(ValueError, match="position"):
+        build_environment_prefabs("forest", "Area", [0, float("nan"), 0])
+
+
+def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "environment_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "environment_contract",
+        "instruction": "Create a deterministic forest environment",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {
+                "type": "create_environment",
+                "name": "Forest",
+                "environment_type": "forest",
+                "position": [0.0, 0.0, 0.0],
+                "terrain_entity_id": "WorldTerrain",
+                "environment_radius": 18.0,
+                "environment_density": 4,
+                "environment_seed": 42,
+            },
+        ],
+    })
+    assert planned.status_code == 200, planned.text
+    body = planned.json()
+    assert body["status"] == "planned"
+    actions = body["plan"]
+    assert len(actions) > 8
+    assert actions[0]["type"] == "create_terrain"
+    assert all(action["type"] in {
+        "create_entity", "create_primitive", "set_transform", "set_material", "set_physics"
+    } for action in actions[1:])
+    names = [action["name"] for action in actions if action["type"] == "create_entity"]
+    assert len(names) == len(set(names))
+    generated_transforms = [action for action in actions if action["type"] == "set_transform"]
+    assert generated_transforms
+    assert all(action["terrain_entity_id"] == "WorldTerrain" for action in generated_transforms)
+
+
+@pytest.mark.parametrize("settlement_type,expected_prefabs", [
+    ("hamlet", {"house", "fence", "path"}),
+    ("outpost", {"house", "watchtower", "wall", "path"}),
+])
+def test_settlement_generator_is_seeded_and_returns_expected_prefabs(settlement_type, expected_prefabs):
+    from app.settlements import build_settlement_prefabs
+
+    first = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    second = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    different = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 92, "WorldTerrain")
+
+    assert first == second
+    assert first != different
+    assert {item["prefab_type"] for item in first} == expected_prefabs
+    assert len({item["name"] for item in first}) == len(first)
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in first)
+
+
+def test_settlement_generator_rejects_invalid_layout_and_seed():
+    from app.settlements import build_settlement_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported settlement"):
+        build_settlement_prefabs("city", "Town", [0, 0, 0])
+    with pytest.raises(ValueError, match="seed"):
+        build_settlement_prefabs("hamlet", "Town", [0, 0, 0], -1)
+
+
+def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "settlement_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "settlement_contract",
+        "instruction": "Create a deterministic player hamlet",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {"type": "create_settlement", "name": "NorthCamp",
+             "settlement_type": "hamlet", "settlement_seed": 73,
+             "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain"},
+        ],
+    })
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    assert actions[0]["type"] == "create_terrain"
+    assert len(actions) <= 100
+    created_entities = [item["name"] for item in actions if item["type"] == "create_entity"]
+    assert any(name.startswith("NorthCamp_HouseWest_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_HouseEast_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainFence_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainRoad_RoadSurface") for name in created_entities)
+    transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
+    assert transforms
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)
