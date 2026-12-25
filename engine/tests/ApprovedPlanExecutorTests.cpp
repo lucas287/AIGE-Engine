@@ -21,7 +21,7 @@ int main() {
     const EntityId camera = scene.createEntity("Main Camera");
     CameraComponent oldCamera; oldCamera.primary=true;
     scene.setCamera(camera,oldCamera);
-    const EntityId player = scene.createEntity("Player");
+    scene.createEntity("Player");
     SceneSnapshot before; EntityId last=InvalidEntity; std::string error;
 
     std::vector<ApprovedPlanAction> actions;
@@ -80,7 +80,7 @@ int main() {
           "persist generated health components through scene save and reload");
     std::error_code healthCleanupError;
     std::filesystem::remove(healthScenePath, healthCleanupError);
-    check(scene.script(last) && scene.script(last)->assetPath=="Scripts/player.lua",
+    check(scene.script(generatedPlayer) && scene.script(generatedPlayer)->assetPath=="Scripts/player.lua",
           "attach Lua script component");
 
     const auto stable=scene.createSnapshot();
