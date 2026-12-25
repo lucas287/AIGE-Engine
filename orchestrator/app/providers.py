@@ -9,7 +9,7 @@ ACTION_SCHEMA = {
   "type":"object","additionalProperties":False,
   "properties":{
    "type":{"type":"string","enum":["create_scene","create_entity","create_primitive","create_composite","create_prefab","create_environment","create_settlement","create_terrain","set_transform","set_material","set_mesh","set_physics","set_camera","set_directional_light","set_interactable","set_health","attach_lua_script","create_lua_script","update_lua_script"]},
-   "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},"prefab_type":{"type":["string","null"],"enum":["tree","pine_tree","rock","bush","crate","barrel","fence","campfire","house","watchtower","bridge","wall",None]},
+   "name":{"type":["string","null"]},"entity_id":{"type":["string","null"]},"prefab_type":{"type":["string","null"],"enum":["tree","pine_tree","rock","bush","crate","barrel","fence","campfire","house","watchtower","bridge","wall","path",None]},
    "environment_type":{"type":["string","null"],"enum":["forest","rocky","camp","ruins",None]},
    "environment_radius":{"type":["number","null"],"minimum":5,"maximum":100},
    "environment_density":{"type":["integer","null"],"minimum":1,"maximum":30},
