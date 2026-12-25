@@ -20,6 +20,7 @@ from .scene_repairs import router as scene_repairs_router
 from .placement import solve_construction_placement
 from .prefabs import build_prefab_parts
 from .environments import build_environment_prefabs
+from .settlements import build_settlement_prefabs
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -49,7 +50,7 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_environment", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_environment", "create_settlement", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
     prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire", "house", "watchtower", "bridge", "wall"] | None = None
@@ -57,6 +58,8 @@ class PlannedAction(BaseModel):
     environment_radius: float | None = Field(default=None, ge=5.0, le=100.0)
     environment_density: int | None = Field(default=None, ge=1, le=30)
     environment_seed: int | None = Field(default=None, ge=0, le=4294967295)
+    settlement_type: Literal["hamlet", "outpost"] | None = None
+    settlement_seed: int | None = Field(default=None, ge=0, le=4294967295)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -2254,6 +2257,22 @@ def propose_plan(task_id: str, request: PlanRequest):
     # prefab/composite validation. Every generated object remains editable.
     source_actions = []
     for source_action in request.actions:
+        if source_action.type == "create_settlement":
+            if (not source_action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", source_action.name)
+                    or source_action.position is None or len(source_action.position) != 3
+                    or any(not math.isfinite(value) or abs(value) > 100000 for value in source_action.position)):
+                raise HTTPException(status_code=422, detail="create_settlement requires a safe name and a bounded 3D position")
+            try:
+                generated = build_settlement_prefabs(
+                    source_action.settlement_type or "", source_action.name,
+                    source_action.position,
+                    source_action.settlement_seed if source_action.settlement_seed is not None else 1337,
+                    source_action.terrain_entity_id,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            source_actions.extend(PlannedAction.model_validate(item) for item in generated)
+            continue
         if source_action.type != "create_environment":
             source_actions.append(source_action)
             continue
