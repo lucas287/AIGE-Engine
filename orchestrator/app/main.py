@@ -2265,7 +2265,7 @@ def propose_plan(task_id: str, request: PlanRequest):
             candidate_names.extend(f"{action.name}_{part.name}" for part in action.parts)
         elif action.type == "create_prefab" and action.name and action.prefab_type:
             try:
-                candidate_names.extend(f"{action.name}_{part[\"name\"]}" for part in build_prefab_parts(action.prefab_type, action.scale))
+                candidate_names.extend(f"{action.name}_{part['name']}" for part in build_prefab_parts(action.prefab_type, action.scale))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         for candidate in candidate_names:
