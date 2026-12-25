@@ -40,9 +40,33 @@ TEMPLATES = {
   ("LogA","cube",(0,.22,0),(1.1,.16,.18),(.25,.12,.05),.92,0,False),
   ("LogB","cube",(0,.28,0),(.9,.14,.16),(.32,.16,.06),.92,0,False),
   ("Flame","cone",(0,.68,0),(.38,.9,.38),(1,.38,.04),.45,0,False)]
-}
-
-def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> list[dict]:
+ "house": [
+  ("Floor","cube",(0,.12,0),(4,.24,3),(.38,.29,.20),.9,0,True),
+  ("WallBack","cube",(0,1.35,-1.4),(4,2.5,.2),(.62,.43,.27),.92,0,True),
+  ("WallLeft","cube",(-1.9,1.35,0),(.2,2.5,3),(.58,.39,.24),.92,0,True),
+  ("WallRight","cube",(1.9,1.35,0),(.2,2.5,3),(.58,.39,.24),.92,0,True),
+  ("RoofA","cube",(-.95,2.8,0),(2.2,.22,3.4),(.30,.16,.10),.85,0,True),
+  ("RoofB","cube",(.95,2.8,0),(2.2,.22,3.4),(.30,.16,.10),.85,0,True)],
+ "watchtower": [
+  ("Base","cube",(0,.15,0),(2.6,.3,2.6),(.32,.22,.12),.9,0,True),
+  ("LegA","cube",(-.9,2, -.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
+  ("LegB","cube",(.9,2,-.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
+  ("LegC","cube",(-.9,2,.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
+  ("LegD","cube",(.9,2,.9),(.22,4,.22),(.30,.17,.07),.9,0,True),
+  ("Platform","cube",(0,4,0),(3,.25,3),(.42,.27,.13),.9,0,True),
+  ("Roof","cone",(0,5,0),(3.4,1.8,3.4),(.26,.12,.06),.85,0,False)],
+ "bridge": [
+  ("Deck","cube",(0,.25,0),(6,.3,2.4),(.38,.25,.12),.9,0,True),
+  ("RailLeft","cube",(0,.9,-1.05),(6,.12,.12),(.28,.16,.06),.9,0,True),
+  ("RailRight","cube",(0,.9,1.05),(6,.12,.12),(.28,.16,.06),.9,0,True),
+  ("PostA","cube",(-2.7,.65,-1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True),
+  ("PostB","cube",(2.7,.65,-1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True),
+  ("PostC","cube",(-2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True),
+  ("PostD","cube",(2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True)],
+ "wall": [
+  ("Core","cube",(0,1,0),(4,2,.35),(.48,.34,.22),.94,0,True),
+  ("Cap","cube",(0,2.08,0),(4.2,.18,.48),(.36,.25,.16),.9,0,True)]
+}\n\ndef build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> list[dict]:
     """Expand an allowlisted prefab into ordinary, editable composite parts."""
     if prefab_type not in TEMPLATES:
         raise ValueError(f"Unsupported prefab type: {prefab_type}")
