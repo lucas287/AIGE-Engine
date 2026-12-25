@@ -5957,3 +5957,69 @@ def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path,
     generated_transforms = [action for action in actions if action["type"] == "set_transform"]
     assert generated_transforms
     assert all(action["terrain_entity_id"] == "WorldTerrain" for action in generated_transforms)
+
+
+@pytest.mark.parametrize("settlement_type,expected_prefabs", [
+    ("hamlet", {"house", "fence"}),
+    ("outpost", {"house", "watchtower", "wall"}),
+])
+def test_settlement_generator_is_seeded_and_returns_expected_prefabs(settlement_type, expected_prefabs):
+    from app.settlements import build_settlement_prefabs
+
+    first = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    second = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    different = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 92, "WorldTerrain")
+
+    assert first == second
+    assert first != different
+    assert {item["prefab_type"] for item in first} == expected_prefabs
+    assert len({item["name"] for item in first}) == len(first)
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in first)
+
+
+def test_settlement_generator_rejects_invalid_layout_and_seed():
+    from app.settlements import build_settlement_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported settlement"):
+        build_settlement_prefabs("city", "Town", [0, 0, 0])
+    with pytest.raises(ValueError, match="seed"):
+        build_settlement_prefabs("hamlet", "Town", [0, 0, 0], -1)
+
+
+def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "settlement_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "settlement_contract",
+        "instruction": "Create a deterministic player hamlet",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {"type": "create_settlement", "name": "NorthCamp",
+             "settlement_type": "hamlet", "settlement_seed": 73,
+             "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain"},
+        ],
+    })
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    assert actions[0]["type"] == "create_terrain"
+    assert len(actions) <= 100
+    created_entities = [item["name"] for item in actions if item["type"] == "create_entity"]
+    assert any(name.startswith("NorthCamp_HouseWest_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_HouseEast_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainFence_") for name in created_entities)
+    transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
+    assert transforms
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)
