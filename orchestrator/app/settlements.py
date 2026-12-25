@@ -8,11 +8,13 @@ _LAYOUTS = {
         ("HouseWest", "house", (-5.0, 0.0, 0.0), 1.0),
         ("HouseEast", "house", (5.0, 0.0, 0.0), 0.9),
         ("MainFence", "fence", (0.0, 0.0, 7.0), 1.0),
+        ("MainRoad", "path", (0.0, 0.0, 3.5), 1.0),
     ],
     "outpost": [
         ("MainHouse", "house", (0.0, 0.0, 0.0), 1.0),
         ("Watchtower", "watchtower", (7.0, 0.0, 5.0), 1.0),
         ("DefensiveWall", "wall", (0.0, 0.0, 7.0), 1.0),
+        ("AccessRoad", "path", (3.5, 0.0, 2.5), 1.0),
     ],
 }
 
@@ -53,6 +55,7 @@ def build_settlement_prefabs(
                 round(origin[2] + offset[2] + jitter_z, 6),
             ],
             "scale": [factor, factor, factor],
+            **({"rotation": [0.0, -35.5, 0.0]} if part_name == "AccessRoad" else {}),
             **({"terrain_entity_id": terrain_entity_id} if terrain_entity_id else {}),
         })
     return result
