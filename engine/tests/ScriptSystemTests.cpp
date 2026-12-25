@@ -405,14 +405,14 @@ int main() {
     const auto productionScripts = std::filesystem::path(AIGE_SOURCE_DIR) / "engine" / "scripts";
     const std::string meleeSource = readProductionScript(productionScripts / "melee_combat.lua");
     const std::string craftingSource = readProductionScript(productionScripts / "crafting.lua");
-    const std::string pickupSource = readProductionScript(productionScripts / "resource_pickup.lua");
+    const std::string pickupScriptContents = readProductionScript(productionScripts / "resource_pickup.lua");
     const std::string enemySource = readProductionScript(productionScripts / "enemy_chase.lua");
     check(!meleeSource.empty() && !craftingSource.empty() &&
-          !pickupSource.empty() && !enemySource.empty(),
+          !pickupScriptContents.empty() && !enemySource.empty(),
           "load all production scripts required by the combined survival loop");
     check(writeFile(survivalAssets / "player_survival.lua",
                     meleeSource + "\n\n" + craftingSource) &&
-          writeFile(survivalAssets / "resource_pickup.lua", pickupSource) &&
+          writeFile(survivalAssets / "resource_pickup.lua", pickupScriptContents) &&
           writeFile(survivalAssets / "enemy_chase.lua", enemySource),
           "assemble the player gameplay script and copy production resource/enemy scripts");
 
