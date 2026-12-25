@@ -5925,21 +5925,35 @@ def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path,
     assert created.status_code == 202, created.text
     task_id = created.json()["task_id"]
     planned = client.post(f"/api/tasks/{task_id}/plan", json={
-        "actions": [{
-            "type": "create_environment",
-            "name": "Forest",
-            "environment_type": "forest",
-            "position": [0.0, 0.0, 0.0],
-            "environment_radius": 18.0,
-            "environment_density": 8,
-            "environment_seed": 42,
-        }],
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {
+                "type": "create_environment",
+                "name": "Forest",
+                "environment_type": "forest",
+                "position": [0.0, 0.0, 0.0],
+                "terrain_entity_id": "WorldTerrain",
+                "environment_radius": 18.0,
+                "environment_density": 8,
+                "environment_seed": 42,
+            },
+        ],
     })
     assert planned.status_code == 200, planned.text
     body = planned.json()
     assert body["status"] == "planned"
-    assert body["editor_action_count"] > 8
-    assert body["plan"]["actions"]
-    assert all(action["type"] == "create_composite" for action in body["plan"]["actions"])
-    names = [action["name"] for action in body["plan"]["actions"]]
+    actions = body["plan"]
+    assert len(actions) > 8
+    assert actions[0]["type"] == "create_terrain"
+    assert all(action["type"] in {
+        "create_entity", "create_primitive", "set_transform", "set_material", "set_physics"
+    } for action in actions[1:])
+    names = [action["name"] for action in actions if action["type"] == "create_entity"]
     assert len(names) == len(set(names))
+    generated_transforms = [action for action in actions if action["type"] == "set_transform"]
+    assert generated_transforms
+    assert all(action["terrain_entity_id"] == "WorldTerrain" for action in generated_transforms)
