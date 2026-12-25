@@ -54,6 +54,17 @@ Items above are evidence gaps or known scope boundaries, not a claim that no exp
 - The repository has many other open PRs, including older unrelated work. Do not assume every open PR belongs in this AI Creator stack or merge them indiscriminately.
 - No PR is merged by this audit.
 
+## Pull-request dependency map (audited open stack)
+
+The recent AI Creator work is not one flat set of interchangeable PRs. The observed branch topology is:
+
+- Independent against `main`: #163 (capability-layer reporting), #164 (post-apply reference verification), #165 (strict playable-project validation), #166 (audit baseline), and #168 (validation gating).
+- Validation-runner chain: #165 → #167 → #169 → #170 → #171 → #172 → #173 → #174 → #175 → #176 → #177 → #178 → #179 → #180 → #181 → #182.
+- Live-plan/receipt chain: #182 → #184 → #185 → #186 → #187 → #188 → #189 → #190 → #191 → #192 → #193 → #194 → #195 → #196 → #197 → #198.
+- #183 (execution coverage matrix) is a sibling of #184, based on #182; it is not in the #184→#198 chain.
+
+This map is why merging arbitrary PRs by number is unsafe. A merge plan must account for base/head ancestry, overlapping files, branch freshness and each exact head's CI. The independent PRs should be reviewed individually; the long validation chain should be integrated as a coherent stack after confirming its base ancestry. This audit does not close, retarget or merge any PR.
+
 ## Immediate priorities (avoid repeating completed work)
 
 ### P0 — Integrate and stabilize the existing stack
