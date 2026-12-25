@@ -2311,7 +2311,8 @@ def propose_plan(task_id: str, request: PlanRequest):
             if not action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", action.name):
                 raise HTTPException(status_code=422, detail="create_prefab requires a safe name")
             try:
-                parts = build_prefab_parts(action.prefab_type or "", action.scale)
+                parts = [CompositePart.model_validate(part)
+                         for part in build_prefab_parts(action.prefab_type or "", action.scale)]
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             action = action.model_copy(update={"type": "create_composite", "parts": parts, "scale": None, "prefab_type": None})
