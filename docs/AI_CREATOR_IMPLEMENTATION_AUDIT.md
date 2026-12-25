@@ -85,6 +85,16 @@ Prioritize one coherent vertical slice over more isolated prefab types: player, 
 ### P3 — Expand world and production systems
 Only after the vertical slice is proven: navigation, NPC behavior, animation, audio, world streaming, multiplayer architecture, and visual asset pipeline.
 
+## Coherent mock survival slice expansion
+
+The deterministic offline/mock generation path was expanded to exercise more than movement and resource collection:
+- Player receives a HealthComponent and a left-mouse melee action that targets living health-bearing entities.
+- A ForestEnemy is generated with a visible primitive mesh, dynamic gravity-enabled physics, health, and a bounded chase/attack/return Lua controller.
+- The player retains the existing movement, jump, camera, wood pickup and crafting behavior.
+- Orchestrator tests verify that the enemy script and health components are persisted only through the approved-plan path and that the resulting handoff includes both actors.
+
+This is a stronger deterministic editor-plan fixture, not a claim that the real OpenAI provider has generated or visually played the same result. The native C++ melee and enemy AI script tests already exercise their respective runtime behaviors independently; the remaining integration milestone is to execute this combined approved mock plan through the actual editor/runtime and verify a complete win/lose loop.
+
 ## Additional regression found during the follow-up audit
 
 The opt-in live-provider smoke test contained a latent test-only defect: after validating the generated Player controller, its persistence assertion referenced an undefined local variable. Ordinary CI skipped the live-provider test, so the issue was not exercised by the normal test suite.
