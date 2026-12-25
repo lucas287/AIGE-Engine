@@ -5432,6 +5432,19 @@ def _assert_live_camera_script(actions):
 
 
 
+def _get_live_player_script_action(actions):
+    """Return the single generated Player script or reject missing/ambiguous plans."""
+    player_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Player"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert len(player_scripts) == 1, (
+        "Live plan must provide exactly one Lua controller for Player"
+    )
+    return player_scripts[0]
+
+
 def _assert_live_player_controller(actions):
     """Require generated Player Lua to implement input-driven movement and jumping."""
     player_scripts = [
@@ -5461,6 +5474,22 @@ def _assert_live_player_controller(actions):
         "Player Lua controller exceeds the engine script limit"
     )
     return script
+
+
+def test_live_player_script_selection_requires_exactly_one_script():
+    action = {
+        "type": "create_lua_script",
+        "entity_id": "Player",
+        "script_path": "Scripts/player.lua",
+        "script_content": "function OnUpdate(dt) end",
+    }
+    assert _get_live_player_script_action([action]) is action
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([])
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([action, dict(action)])
 
 
 def test_live_player_controller_contract_accepts_generated_movement_and_jump():
@@ -5744,15 +5773,11 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
     assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
 
-    player_script_actions = [
-        action for action in actions
-        if action.get("type") == "create_lua_script"
-        and action.get("entity_id") == "Player"
-    ]
-    assert len(player_script_actions) == 1, (
-        "Live plan must generate exactly one Player Lua controller"
+    generated_player_script = _get_live_player_script_action(actions)
+    assert generated_player_script["type"] == "create_lua_script", (
+        "Live plan must generate the Player controller instead of attaching "
+        "an unverified existing asset"
     )
-    generated_player_script = player_script_actions[0]
     generated_script_path = (
         project / "Assets" / generated_player_script["script_path"]
     )
