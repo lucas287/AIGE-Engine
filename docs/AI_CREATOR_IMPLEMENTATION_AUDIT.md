@@ -74,6 +74,14 @@ Prioritize one coherent vertical slice over more isolated prefab types: player, 
 ### P3 — Expand world and production systems
 Only after the vertical slice is proven: navigation, NPC behavior, animation, audio, world streaming, multiplayer architecture, and visual asset pipeline.
 
+## Additional regression found during the follow-up audit
+
+The opt-in live-provider smoke test contained a latent test-only defect: after validating the generated Player controller, its persistence assertion referenced an undefined local variable. Ordinary CI skipped the live-provider test, so the issue was not exercised by the normal test suite.
+
+The follow-up change extracts Player-script selection into `_get_live_player_script_action`, requires exactly one Player Lua script, and adds deterministic tests for missing, duplicate and valid script selection. The live smoke test now uses that helper before checking the generated asset persisted to the isolated project.
+
+This does not simulate a live provider call. The real-model smoke test remains opt-in and still requires `AIGE_RUN_LIVE_PROVIDER_TESTS=1` plus a locally configured `OPENAI_API_KEY`.
+
 ## Current CI result for the audited prefab revision
 
 Commit `aa5e1d7295af18666e4258834348616579bdbb14`:
