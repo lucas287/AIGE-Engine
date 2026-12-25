@@ -239,6 +239,9 @@ int main() {
         "reject consuming unavailable or non-positive item quantities");
 
     check(lookupRuntime.executeString(
+        "assert(type(entity.get_name) == 'function'); assert(entity.get_name() == 'Player')"),
+        "Lua can read the exact name of its bound entity");
+    check(lookupRuntime.executeString(
         "assert(type(entity.get_position_by_name) == 'function'); "
         "local x, y, z = entity.get_position_by_name('Player'); "
         "assert(x == 3 and y == 4 and z == 5)"),
