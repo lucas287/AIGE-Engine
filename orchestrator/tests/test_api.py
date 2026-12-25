@@ -5842,6 +5842,7 @@ def test_ai_prefab_library_expands_environment_and_building_assets():
     expected = {
         "tree": 3, "pine_tree": 4, "rock": 2, "bush": 3,
         "crate": 5, "barrel": 3, "fence": 4, "campfire": 5,
+        "house": 6, "watchtower": 7, "bridge": 7, "wall": 2,
     }
     for prefab_type, expected_count in expected.items():
         parts = build_prefab_parts(prefab_type)
