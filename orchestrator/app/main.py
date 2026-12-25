@@ -2267,6 +2267,7 @@ def propose_plan(task_id: str, request: PlanRequest):
                 source_action.position, source_action.environment_radius or 20.0,
                 source_action.environment_density or 12,
                 source_action.environment_seed if source_action.environment_seed is not None else 1337,
+                source_action.terrain_entity_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
