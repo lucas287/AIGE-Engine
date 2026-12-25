@@ -104,6 +104,7 @@ bool LuaRuntime::bindEntity(Scene& scene, EntityId entity) {
         lua_pushcclosure(state_, function, 1);
         lua_setfield(state_, -2, name);
     };
+    addFunction("get_name", &LuaRuntime::luaGetName);
     addFunction("get_position", &LuaRuntime::luaGetPosition);
     addFunction("get_position_by_name", &LuaRuntime::luaGetPositionByName);
     addFunction("find_nearest_mesh_entity", &LuaRuntime::luaFindNearestMeshEntity);
@@ -187,6 +188,17 @@ int LuaRuntime::luaJump(lua_State* state) {
         }
     }
     lua_pushboolean(state, jumped);
+    return 1;
+}
+
+int LuaRuntime::luaGetName(lua_State* state) {
+    auto* runtime = runtimeFromLua(state);
+    if (!runtime || !runtime->boundScene_)
+        return luaL_error(state, "scene is not bound to this Lua runtime");
+    const NameComponent* component = runtime->boundScene_->name(runtime->boundEntity_);
+    if (!component)
+        return luaL_error(state, "bound entity has no name");
+    lua_pushlstring(state, component->value.data(), component->value.size());
     return 1;
 }
 
