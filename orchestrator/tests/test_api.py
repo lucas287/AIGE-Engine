@@ -5842,7 +5842,7 @@ def test_ai_prefab_library_expands_environment_and_building_assets():
     expected = {
         "tree": 3, "pine_tree": 4, "rock": 2, "bush": 3,
         "crate": 5, "barrel": 3, "fence": 4, "campfire": 5,
-        "house": 6, "watchtower": 7, "bridge": 7, "wall": 2,
+        "house": 6, "watchtower": 7, "bridge": 7, "wall": 2, "path": 1,
     }
     for prefab_type, expected_count in expected.items():
         parts = build_prefab_parts(prefab_type)
@@ -5960,8 +5960,8 @@ def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path,
 
 
 @pytest.mark.parametrize("settlement_type,expected_prefabs", [
-    ("hamlet", {"house", "fence"}),
-    ("outpost", {"house", "watchtower", "wall"}),
+    ("hamlet", {"house", "fence", "path"}),
+    ("outpost", {"house", "watchtower", "wall", "path"}),
 ])
 def test_settlement_generator_is_seeded_and_returns_expected_prefabs(settlement_type, expected_prefabs):
     from app.settlements import build_settlement_prefabs
@@ -6020,6 +6020,7 @@ def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypa
     assert any(name.startswith("NorthCamp_HouseWest_") for name in created_entities)
     assert any(name.startswith("NorthCamp_HouseEast_") for name in created_entities)
     assert any(name.startswith("NorthCamp_MainFence_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainRoad_RoadSurface") for name in created_entities)
     transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
     assert transforms
     assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)
