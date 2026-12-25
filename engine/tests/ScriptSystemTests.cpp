@@ -404,14 +404,15 @@ int main() {
     };
     const auto productionScripts = std::filesystem::path(AIGE_SOURCE_DIR) / "engine" / "scripts";
     const std::string meleeSource = readProductionScript(productionScripts / "melee_combat.lua");
+    const std::string controllerSource = readProductionScript(productionScripts / "character_controller.lua");
     const std::string craftingSource = readProductionScript(productionScripts / "crafting.lua");
     const std::string pickupScriptContents = readProductionScript(productionScripts / "resource_pickup.lua");
     const std::string enemySource = readProductionScript(productionScripts / "enemy_chase.lua");
-    check(!meleeSource.empty() && !craftingSource.empty() &&
+    check(!meleeSource.empty() && !controllerSource.empty() && !craftingSource.empty() &&
           !pickupScriptContents.empty() && !enemySource.empty(),
           "load all production scripts required by the combined survival loop");
     check(writeFile(survivalAssets / "player_survival.lua",
-                    meleeSource + "\n\n" + craftingSource) &&
+                    meleeSource + "\n\n" + controllerSource + "\n\n" + craftingSource) &&
           writeFile(survivalAssets / "resource_pickup.lua", pickupScriptContents) &&
           writeFile(survivalAssets / "enemy_chase.lua", enemySource),
           "assemble the player gameplay script and copy production resource/enemy scripts");
@@ -444,10 +445,13 @@ int main() {
     }
 
     aige::PhysicsWorld survivalPhysics;
+    aige::RigidBody playerBody;
+    playerBody.useGravity = false;
     aige::RigidBody enemyBody;
     enemyBody.useGravity = false;
-    check(survivalPhysics.addBoxBody(survivalEnemy, {{0.5f, 0.5f, 0.5f}}, enemyBody),
-          "create the enemy physics body used by its chase controller");
+    check(survivalPhysics.addBoxBody(survivalPlayer, {{0.5f, 0.5f, 0.5f}}, playerBody) &&
+          survivalPhysics.addBoxBody(survivalEnemy, {{0.5f, 0.5f, 0.5f}}, enemyBody),
+          "create player and enemy physics bodies for their gameplay controllers");
     aige::ScriptSystem survivalScripts;
     check(survivalScripts.start(survivalScene, survivalAssets.string(), &survivalPhysics),
           "start player, enemy and resource scripts together in one gameplay session");
@@ -521,6 +525,23 @@ int main() {
           survivalScene.inventory(survivalPlayer)->stacks.size() == 1 &&
           survivalScene.inventory(survivalPlayer)->stacks[0].itemId == "wooden_axe",
           "crafted equipment remains in the player's inventory after combat");
+
+    survivalScene.health(survivalEnemy)->current = 60.0f;
+    survivalScene.health(survivalPlayer)->current = 0.0f;
+    const auto positionBeforeDefeat = survivalScene.transform(survivalPlayer)->value.position;
+    survivalScripts.setKeyDown("W", true);
+    survivalScripts.setMouseButtonDown("Left", true);
+    survivalScripts.update(survivalScene, 0.1f);
+    const auto positionAfterDefeat = survivalScene.transform(survivalPlayer)->value.position;
+    check(std::abs(positionAfterDefeat.x - positionBeforeDefeat.x) < 0.001f &&
+          std::abs(positionAfterDefeat.z - positionBeforeDefeat.z) < 0.001f,
+          "defeated player controller blocks movement input");
+    check(survivalScene.health(survivalEnemy) &&
+          std::abs(survivalScene.health(survivalEnemy)->current - 60.0f) < 0.001f,
+          "defeated player combat script cannot damage enemies");
+    check(survivalScene.health(survivalPlayer) &&
+          std::abs(survivalScene.health(survivalPlayer)->current) < 0.001f,
+          "enemy AI does not attack a defeated player");
     survivalScripts.stop();
     std::filesystem::remove_all(survivalRoot, error);
 
