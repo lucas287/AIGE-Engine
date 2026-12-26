@@ -162,12 +162,15 @@ int main() {
     const fs::path coordinatedApproved = coordinatedAi / "approved.plan";
     { std::ofstream plan(coordinatedApproved, std::ios::binary); plan << fixture; }
     const auto prepared = aige::prepareApprovedPlan(coordinatedProject);
+    if (prepared.status != aige::ApprovedPlanPrepareStatus::Ready) std::cerr << "[DEBUG] prepare status=" << static_cast<int>(prepared.status) << " message=[" << prepared.message << "] task=[" << prepared.taskId << "] actions=" << prepared.actions.size() << " processing=[" << prepared.processingPath.string() << "]\n";
     check(prepared.status == aige::ApprovedPlanPrepareStatus::Ready,
           "coordinator claims and parses an approved plan for editor execution");
     check(prepared.taskId == taskId && prepared.actions.size() == 18 &&
           fs::is_regular_file(prepared.processingPath) && !fs::exists(coordinatedApproved),
           "coordinator preserves task identity, ordered actions and processing state");
-    check(aige::completeApprovedPlan(prepared, coordinatedProject, error),
+    const bool completed = aige::completeApprovedPlan(prepared, coordinatedProject, error);
+    if (!completed) std::cerr << "[DEBUG] complete error=[" << error << "]\n";
+    check(completed,
           "coordinator publishes success receipt and completes queue lifecycle");
     check(!fs::exists(prepared.processingPath) &&
           aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18),
@@ -207,12 +210,14 @@ int main() {
     fs::create_directories(invalidAi, ec);
     { std::ofstream plan(invalidAi / "approved.plan", std::ios::binary); plan << "invalid"; }
     const auto invalid = aige::prepareApprovedPlan(invalidProject);
+    if (invalid.status != aige::ApprovedPlanPrepareStatus::InvalidPlan) std::cerr << "[DEBUG] invalid status=" << static_cast<int>(invalid.status) << " message=[" << invalid.message << "]\n";
     check(invalid.status == aige::ApprovedPlanPrepareStatus::InvalidPlan &&
           fs::is_regular_file(invalidAi / "approved.plan.rejected") &&
           !fs::exists(invalidAi / "approved.plan.processing"),
           "coordinator quarantines malformed plans instead of executing them");
 
     const auto noWork = aige::prepareApprovedPlan(root / "empty_project");
+    if (noWork.status != aige::ApprovedPlanPrepareStatus::NoWork) std::cerr << "[DEBUG] noWork status=" << static_cast<int>(noWork.status) << " message=[" << noWork.message << "]\n";
     check(noWork.status == aige::ApprovedPlanPrepareStatus::NoWork,
           "coordinator treats an empty queue as no work");
 
