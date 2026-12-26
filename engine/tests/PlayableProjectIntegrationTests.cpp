@@ -276,18 +276,28 @@ int main(int argc, char** argv) {
           "approved plan declares its own directional light instead of relying on the editor default");
 
     Scene generatedScene;
-    if (!approvedPlanDefinesCamera(actions)) {
-        const EntityId camera = generatedScene.createEntity("Main Camera");
-        CameraComponent component{};
-        component.primary = true;
-        generatedScene.setCamera(camera, component);
-    }
-    if (!approvedPlanDefinesDirectionalLight(actions)) {
-        const EntityId light = generatedScene.createEntity("Directional Light");
-        generatedScene.setDirectionalLight(light, DirectionalLightComponent{});
-    }
+    addDefaultSceneRigForApprovedPlan(generatedScene, actions);
     check(generatedScene.entities().empty(),
-          "editor bootstrap omits default rig entities already supplied by the approved plan");
+          "editor bootstrap adds no default rig entities when the plan supplies camera and light");
+
+    std::vector<ApprovedPlanAction> minimalPlan(1);
+    minimalPlan[0].type = "CREATE_SCENE";
+    Scene defaultRigScene;
+    addDefaultSceneRigForApprovedPlan(defaultRigScene, minimalPlan);
+    bool foundDefaultCamera = false;
+    bool foundDefaultLight = false;
+    for (const EntityId id : defaultRigScene.entities()) {
+        const NameComponent* name = defaultRigScene.name(id);
+        if (!name) continue;
+        if (name->value == "Main Camera")
+            foundDefaultCamera = defaultRigScene.camera(id) &&
+                defaultRigScene.camera(id)->primary;
+        if (name->value == "Directional Light")
+            foundDefaultLight = defaultRigScene.directionalLight(id) != nullptr;
+    }
+    check(foundDefaultCamera && foundDefaultLight,
+          "editor bootstrap still supplies camera and light when the plan omits both");
+
     check(validateApprovedPlanTargets(generatedScene, actions, error),
           "validate all generated entity references before scene mutation");
     SceneSnapshot before;
