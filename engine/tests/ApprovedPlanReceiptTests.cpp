@@ -257,7 +257,7 @@ int main() {
     fs::create_directories(failedExecutionAi, ec);
     { std::ofstream plan(failedExecutionAi / "approved.plan", std::ios::binary); plan << fixture; }
     const auto failedExecutionPrepared = aige::prepareApprovedPlan(failedExecutionProject);
-    Scene rollbackScene;
+    aige::Scene rollbackScene;
     const aige::EntityId preservedEntity = rollbackScene.createEntity("PreservedEntity");
     if (auto* transform = rollbackScene.transform(preservedEntity))
         transform->value.position = glm::vec3(3.0f, 4.0f, 5.0f);
