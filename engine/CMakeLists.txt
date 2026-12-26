@@ -159,6 +159,7 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_receipt_tests
         tests/ApprovedPlanReceiptTests.cpp
         src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
         src/ai/ApprovedPlanDocument.cpp
         src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
