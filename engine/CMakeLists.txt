@@ -55,6 +55,7 @@ add_executable(aige_runtime
     src/ai/ApprovedPlanAction.cpp
     src/ai/ApprovedPlanExecutor.cpp
     src/ai/ApprovedPlanReceipt.cpp
+    src/ai/ApprovedPlanCoordinator.cpp
     src/ai/ApprovedPlanDocument.cpp
 
     # Dear ImGui - núcleo
