@@ -1,6 +1,7 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include "aige/ai/ApprovedPlanCoordinator.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
+#include "aige/scene/Scene.hpp"
 #include <filesystem>
 #include <atomic>
 #include <thread>
