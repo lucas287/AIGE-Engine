@@ -126,6 +126,22 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
         return false;
     }
 
+    std::error_code verifyError;
+    if (!std::filesystem::is_regular_file(prepared.processingPath, verifyError) || verifyError) {
+        error = "marcador reservado desapareceu antes da confirmacao.";
+        return false;
+    }
+    std::ifstream processingInput(prepared.processingPath, std::ios::binary);
+    std::string claimedTaskId;
+    std::vector<ApprovedPlanAction> claimedActions;
+    if (!processingInput ||
+        !readApprovedPlanDocument(processingInput, claimedTaskId, claimedActions, error) ||
+        claimedTaskId != prepared.taskId ||
+        claimedActions.size() != prepared.actions.size()) {
+        if (error.empty()) error = "plano reservado mudou durante a execucao.";
+        return false;
+    }
+
     const auto receiptPath = projectRoot / ".aige" / "ai" / "last_result.txt";
     if (!writeApprovedPlanReceipt(receiptPath, prepared.taskId,
                                   prepared.actions.size(), error)) {
