@@ -173,6 +173,23 @@ int main() {
           aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18),
           "coordinator removes processing marker only after matching durable receipt");
 
+    const fs::path tamperedProject = root / "tampered_project";
+    const fs::path tamperedAi = tamperedProject / ".aige" / "ai";
+    fs::create_directories(tamperedAi, ec);
+    { std::ofstream plan(tamperedAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto tamperedPrepared = aige::prepareApprovedPlan(tamperedProject);
+    std::string tamperedFixture = fixture;
+    const std::string otherTaskId = "task-abcdef0123456789abcdef0123456789";
+    const auto taskPosition = tamperedFixture.find(taskId);
+    if (taskPosition != std::string::npos)
+        tamperedFixture.replace(taskPosition, taskId.size(), otherTaskId);
+    { std::ofstream plan(tamperedPrepared.processingPath, std::ios::binary | std::ios::trunc);
+      plan << tamperedFixture; }
+    check(!aige::completeApprovedPlan(tamperedPrepared, tamperedProject, error) &&
+          !fs::exists(tamperedAi / "last_result.txt") &&
+          fs::is_regular_file(tamperedPrepared.processingPath),
+          "refuse success receipt when the claimed plan changes before finalization");
+
     const fs::path recoveryProject = root / "recovery_project";
     const fs::path recoveryAi = recoveryProject / ".aige" / "ai";
     fs::create_directories(recoveryAi, ec);
