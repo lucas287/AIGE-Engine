@@ -7,6 +7,7 @@
 #include <sstream>
 #include <iterator>
 #include <system_error>
+#include <utility>
 
 namespace aige {
 namespace {
