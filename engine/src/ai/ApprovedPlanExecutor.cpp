@@ -80,6 +80,52 @@ bool overlapsStaticCollider(const Scene& scene, EntityId candidateId,
 }
 }
 
+bool approvedPlanDefinesCamera(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_CAMERA" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Main Camera");
+    });
+}
+
+bool approvedPlanDefinesDirectionalLight(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_DIRECTIONAL_LIGHT" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Directional Light");
+    });
+}
+
+void addDefaultSceneRigForApprovedPlan(
+    Scene& scene,
+    const std::vector<ApprovedPlanAction>& actions
+) {
+    if (!approvedPlanDefinesCamera(actions)) {
+        const EntityId cameraId = scene.createEntity("Main Camera");
+        if (cameraId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(cameraId)) {
+                transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
+                transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+            }
+            CameraComponent camera{};
+            camera.primary = true;
+            scene.setCamera(cameraId, camera);
+        }
+    }
+
+    if (!approvedPlanDefinesDirectionalLight(actions)) {
+        const EntityId lightId = scene.createEntity("Directional Light");
+        if (lightId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(lightId)) {
+                transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
+                                                           glm::radians(32.0f), 0.0f);
+            }
+            DirectionalLightComponent light{};
+            light.color = glm::vec3(1.0f, 0.95f, 0.86f);
+            light.intensity = 1.25f;
+            scene.setDirectionalLight(lightId, light);
+        }
+    }
+}
+
 bool validateApprovedPlanTargets(const Scene& scene,
                                  const std::vector<ApprovedPlanAction>& actions,
                                  std::string& error) {
