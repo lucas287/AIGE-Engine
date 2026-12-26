@@ -43,6 +43,17 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     const auto receiptPath = aiDirectory / "last_result.txt";
 
     std::error_code ec;
+    const bool aiDirectoryExists = std::filesystem::is_directory(aiDirectory, ec);
+    if (ec) {
+        result.status = ApprovedPlanPrepareStatus::ClaimFailed;
+        result.message = "nao foi possivel verificar a fila de planos aprovados: " + ec.message();
+        return result;
+    }
+    if (!aiDirectoryExists) {
+        result.status = ApprovedPlanPrepareStatus::NoWork;
+        return result;
+    }
+
     const bool processingExists = std::filesystem::is_regular_file(result.processingPath, ec);
     if (ec) {
         result.status = ApprovedPlanPrepareStatus::RecoveryBlocked;
