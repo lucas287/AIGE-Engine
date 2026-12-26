@@ -4,6 +4,7 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 
 #include <fstream>
+#include <sstream>
 #include <iterator>
 #include <system_error>
 
