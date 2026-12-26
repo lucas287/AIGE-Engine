@@ -138,9 +138,11 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
         !readApprovedPlanDocument(processingInput, claimedTaskId, claimedActions, error) ||
         claimedTaskId != prepared.taskId ||
         claimedActions.size() != prepared.actions.size()) {
+        processingInput.close();
         if (error.empty()) error = "plano reservado mudou durante a execucao.";
         return false;
     }
+    processingInput.close();
 
     const auto receiptPath = projectRoot / ".aige" / "ai" / "last_result.txt";
     if (!writeApprovedPlanReceipt(receiptPath, prepared.taskId,
