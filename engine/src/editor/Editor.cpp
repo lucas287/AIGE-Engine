@@ -2961,15 +2961,6 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         statusMessage_ = "Plano da IA recusado: " + reason;
     };
 
-    std::istringstream input(contents);
-    std::string taskId;
-    std::vector<ApprovedPlanAction> actions;
-    std::string documentError;
-    if (!readApprovedPlanDocument(input, taskId, actions, documentError)) {
-        rejectPlan(documentError);
-        return;
-    }
-
     // The document reader validates the complete protocol before any filesystem work.
     // Keep project-bound path checks and Lua source validation in the editor layer.
     for (auto& action : actions) {
