@@ -193,6 +193,22 @@ int main() {
           fs::is_regular_file(tamperedPrepared.processingPath),
           "refuse success receipt when the claimed plan changes before finalization");
 
+    const fs::path changedActionProject = root / "changed_action_project";
+    const fs::path changedActionAi = changedActionProject / ".aige" / "ai";
+    fs::create_directories(changedActionAi, ec);
+    { std::ofstream plan(changedActionAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto changedActionPrepared = aige::prepareApprovedPlan(changedActionProject);
+    std::string changedActionFixture = fixture;
+    const auto sceneNamePosition = changedActionFixture.find("PlayableDemo");
+    if (sceneNamePosition != std::string::npos)
+        changedActionFixture.replace(sceneNamePosition, std::string("PlayableDemo").size(), "PlayableDeme");
+    { std::ofstream plan(changedActionPrepared.processingPath, std::ios::binary | std::ios::trunc);
+      plan << changedActionFixture; }
+    check(!aige::completeApprovedPlan(changedActionPrepared, changedActionProject, error) &&
+          !fs::exists(changedActionAi / "last_result.txt") &&
+          fs::is_regular_file(changedActionPrepared.processingPath),
+          "reject same-task same-action-count plan tampering before receipt publication");
+
     const fs::path recoveryProject = root / "recovery_project";
     const fs::path recoveryAi = recoveryProject / ".aige" / "ai";
     fs::create_directories(recoveryAi, ec);
