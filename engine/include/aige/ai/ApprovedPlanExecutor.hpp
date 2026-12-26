@@ -8,6 +8,12 @@
 
 namespace aige {
 
+// Adds only the default camera/light components not supplied by the approved plan.
+void addDefaultSceneRigForApprovedPlan(
+    Scene& scene,
+    const std::vector<ApprovedPlanAction>& actions
+);
+
 // Reports whether the approved plan supplies its own camera or directional light.
 // The editor uses these checks to avoid inserting conflicting default rig entities.
 bool approvedPlanDefinesCamera(const std::vector<ApprovedPlanAction>& actions);
