@@ -5,6 +5,7 @@
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
+#include "aige/scripting/LuaRuntime.hpp"
 #include "aige/terrain/Heightfield.hpp"
 
 #include <algorithm>
@@ -894,6 +895,221 @@ int main(int argc, char** argv) {
               processingPlanPath, receiptPath, error) == ApprovedPlanRecoveryResult::Recovered &&
           !fs::exists(processingPlanPath),
           "recover the completed editor claim only after its matching receipt exists");
+
+
+
+    // Apply a second, survival-focused approved plan and run its attached
+    // production Lua scripts together. Unlike ScriptSystemTests, this begins
+    // with the same serialized protocol consumed by the native editor.
+    {
+        const fs::path survivalRoot = fs::temp_directory_path() / "AIGE_ApprovedSurvivalPlan";
+        const fs::path survivalAssets = survivalRoot / "Assets";
+        const fs::path survivalScenes = survivalRoot / "Scenes";
+        std::error_code survivalError;
+        fs::remove_all(survivalRoot, survivalError);
+        survivalError.clear();
+        fs::create_directories(survivalAssets, survivalError);
+        fs::create_directories(survivalScenes, survivalError);
+        check(!survivalError, "create an isolated project for approved survival-plan execution");
+
+        const fs::path productionScripts = fs::path(AIGE_SOURCE_DIR) / "engine" / "scripts";
+        const auto readScript = [](const fs::path& path) {
+            std::ifstream input(path, std::ios::binary);
+            return std::string{std::istreambuf_iterator<char>(input),
+                               std::istreambuf_iterator<char>()};
+        };
+        auto renameCallback = [](std::string source, const std::string& oldName,
+                                 const std::string& newName) {
+            const std::string needle = "function " + oldName;
+            const std::string replacement = "function " + newName;
+            std::size_t position = 0;
+            while ((position = source.find(needle, position)) != std::string::npos) {
+                source.replace(position, needle.size(), replacement);
+                position += replacement.size();
+            }
+            return source;
+        };
+        const std::string melee = readScript(productionScripts / "melee_combat.lua");
+        const std::string controller = readScript(productionScripts / "character_controller.lua");
+        const std::string crafting = readScript(productionScripts / "crafting.lua");
+        const std::string enemy = readScript(productionScripts / "enemy_chase.lua");
+        const std::string pickup = readScript(productionScripts / "resource_pickup.lua");
+        const std::string playerSource =
+            renameCallback(renameCallback(melee, "OnStart()", "MeleeCombat_OnStart()"),
+                           "OnUpdate(dt)", "MeleeCombat_OnUpdate(dt)") + "\n\n" +
+            renameCallback(renameCallback(controller, "OnStart()", "CharacterController_OnStart()"),
+                           "OnUpdate(dt)", "CharacterController_OnUpdate(dt)") + "\n\n" +
+            crafting +
+            "\nfunction OnStart()\n"
+            "    MeleeCombat_OnStart()\n"
+            "    CharacterController_OnStart()\n"
+            "end\n"
+            "function OnUpdate(dt)\n"
+            "    CharacterController_OnUpdate(dt)\n"
+            "    MeleeCombat_OnUpdate(dt)\n"
+            "end\n";
+        check(!playerSource.empty() && !enemy.empty() && !pickup.empty() &&
+              writeFile(survivalAssets / "player_survival.lua", playerSource) &&
+              writeFile(survivalAssets / "enemy_chase.lua", enemy) &&
+              writeFile(survivalAssets / "resource_pickup.lua", pickup),
+              "stage the production player, enemy and resource Lua scripts inside Assets");
+
+        const fs::path survivalFixture = fs::path(AIGE_SOURCE_DIR) / "engine" / "tests" /
+            "fixtures" / "ai_survival_vertical_slice_v1.txt";
+        std::ifstream survivalPlanInput(survivalFixture, std::ios::binary);
+        std::string survivalPlan{
+            std::istreambuf_iterator<char>(survivalPlanInput),
+            std::istreambuf_iterator<char>()};
+        const std::string taskPlaceholder = "{{TASK_ID}}";
+        const auto taskMarker = survivalPlan.find(taskPlaceholder);
+        if (taskMarker != std::string::npos)
+            survivalPlan.replace(taskMarker, taskPlaceholder.size(),
+                "task-fedcba9876543210fedcba9876543210");
+        std::string survivalTaskId;
+        std::vector<ApprovedPlanAction> survivalActions;
+        check(survivalPlanInput.good() || survivalPlanInput.eof(),
+              "read the shared approved survival-plan fixture");
+        std::istringstream survivalDocument(survivalPlan);
+        check(readApprovedPlanDocument(survivalDocument, survivalTaskId,
+                                       survivalActions, error) &&
+              survivalActions.size() == 31,
+              "parse all 31 ordered actions from the approved survival plan");
+
+        bool survivalAssetsContained = true;
+        for (const auto& action : survivalActions) {
+            if (action.type != "ATTACH_LUA_SCRIPT") continue;
+            const fs::path relative(action.scriptPath);
+            const fs::path candidate = (survivalAssets / relative).lexically_normal();
+            const fs::path contained = candidate.lexically_relative(survivalAssets);
+            survivalAssetsContained = survivalAssetsContained && !contained.empty() &&
+                !contained.is_absolute() &&
+                std::none_of(contained.begin(), contained.end(),
+                    [](const fs::path& part) { return part == ".."; }) &&
+                fs::is_regular_file(candidate);
+        }
+        check(survivalAssetsContained,
+              "resolve every approved survival script to an existing file inside Assets");
+
+        Scene approvedSurvivalScene;
+        SceneSnapshot survivalSnapshot;
+        EntityId lastSurvivalEntity = InvalidEntity;
+        check(validateApprovedPlanTargets(approvedSurvivalScene, survivalActions, error) &&
+              applyApprovedPlanActions(approvedSurvivalScene, survivalActions,
+                                       survivalSnapshot, lastSurvivalEntity, error),
+              "apply the approved survival plan through the production native executor");
+        check(approvedSurvivalScene.entities().size() == 7,
+              "native execution creates Player, enemy and five harvestable resources");
+
+        const fs::path survivalScenePath = survivalScenes / "SurvivalDemo.aige";
+        Scene survivalRuntimeScene;
+        check(approvedSurvivalScene.saveToFile(survivalScenePath.string()) &&
+              survivalRuntimeScene.loadFromFile(survivalScenePath.string()),
+              "persist and reopen the scene produced by the approved survival plan");
+
+        const auto findSurvivalEntity = [&](const std::string& wanted) {
+            for (const EntityId id : survivalRuntimeScene.entities()) {
+                const NameComponent* name = survivalRuntimeScene.name(id);
+                if (name && name->value == wanted) return id;
+            }
+            return InvalidEntity;
+        };
+        const EntityId survivalPlayer = findSurvivalEntity("Player");
+        const EntityId survivalEnemy = findSurvivalEntity("ForestEnemy");
+        check(survivalPlayer != InvalidEntity && survivalEnemy != InvalidEntity &&
+              survivalRuntimeScene.health(survivalPlayer) &&
+              survivalRuntimeScene.health(survivalEnemy) &&
+              survivalRuntimeScene.script(survivalPlayer) &&
+              survivalRuntimeScene.script(survivalEnemy),
+              "reopened plan retains health and attached gameplay scripts for both actors");
+
+        PhysicsWorld survivalPhysics;
+        const auto addApprovedBody = [&](EntityId id) {
+            const PhysicsComponent* component = survivalRuntimeScene.physics(id);
+            if (!component) return false;
+            RigidBody body;
+            body.mass = component->body.mass;
+            body.restitution = component->body.restitution;
+            body.velocity = component->body.velocity;
+            body.useGravity = component->body.useGravity;
+            body.isStatic = component->body.isStatic;
+            return survivalPhysics.addBoxBody(
+                id, BoxCollider{component->collider.halfExtents}, body);
+        };
+        check(addApprovedBody(survivalPlayer) && addApprovedBody(survivalEnemy),
+              "create runtime physics bodies from the approved Player and enemy components");
+
+        ScriptSystem approvedSurvivalScripts;
+        check(approvedSurvivalScripts.start(survivalRuntimeScene,
+                                            survivalAssets.string(), &survivalPhysics),
+              "start all approved survival Lua scripts in one runtime session");
+        int approvedHarvestCount = 0;
+        for (int i = 0; i < 5; ++i) {
+            EntityId harvested = InvalidEntity;
+            if (approvedSurvivalScripts.interactNearest(
+                    survivalRuntimeScene, survivalPlayer, &harvested) &&
+                harvested != InvalidEntity)
+                ++approvedHarvestCount;
+        }
+        const InventoryComponent* gathered = survivalRuntimeScene.inventory(survivalPlayer);
+        const auto quantityOf = [&](const char* itemId) {
+            if (!gathered) return 0;
+            const auto found = std::find_if(gathered->stacks.begin(), gathered->stacks.end(),
+                [&](const InventoryStack& stack) { return stack.itemId == itemId; });
+            return found == gathered->stacks.end() ? 0 : found->quantity;
+        };
+        check(approvedHarvestCount == 5 && quantityOf("wood") == 3 &&
+              quantityOf("stone") == 2,
+              "approved resource entities transfer three wood and two stone into inventory");
+
+        LuaRuntime approvedCrafter;
+        check(approvedCrafter.initialize() &&
+              approvedCrafter.bindEntity(survivalRuntimeScene, survivalPlayer) &&
+              approvedCrafter.executeFile((survivalAssets / "player_survival.lua").string()) &&
+              approvedCrafter.executeString(
+                  "assert(crafting.craft({ingredients={{item_id='wood', quantity=3},"
+                  "{item_id='stone', quantity=2}},result={item_id='wooden_axe', quantity=1}}));"
+                  "assert(entity.get_item_count('wooden_axe') == 1)"),
+              "craft a wooden axe from resources collected in the approved-plan runtime");
+
+        approvedSurvivalScripts.setMouseButtonDown("Left", true);
+        approvedSurvivalScripts.update(survivalRuntimeScene, 1.0f / 60.0f);
+        check(survivalRuntimeScene.health(survivalEnemy) &&
+              std::abs(survivalRuntimeScene.health(survivalEnemy)->current - 35.0f) < 0.001f &&
+              survivalRuntimeScene.health(survivalPlayer) &&
+              survivalRuntimeScene.health(survivalPlayer)->current < 100.0f,
+              "approved Player and enemy scripts exchange damage during live runtime updates");
+        approvedSurvivalScripts.setMouseButtonDown("Left", false);
+        approvedSurvivalScripts.update(survivalRuntimeScene, 1.0f / 60.0f);
+        approvedSurvivalScripts.setMouseButtonDown("Left", true);
+        approvedSurvivalScripts.update(survivalRuntimeScene, 1.0f / 60.0f);
+        approvedSurvivalScripts.setMouseButtonDown("Left", false);
+        approvedSurvivalScripts.update(survivalRuntimeScene, 1.0f / 60.0f);
+        approvedSurvivalScripts.setMouseButtonDown("Left", true);
+        approvedSurvivalScripts.update(survivalRuntimeScene, 1.0f / 60.0f);
+        check(survivalRuntimeScene.health(survivalEnemy) &&
+              std::abs(survivalRuntimeScene.health(survivalEnemy)->current) < 0.001f,
+              "approved survival runtime can defeat its generated enemy");
+
+        const fs::path survivalProgressPath = survivalScenes / "SurvivalProgress.aige";
+        Scene persistedSurvivalProgress;
+        check(survivalRuntimeScene.saveToFile(survivalProgressPath.string()) &&
+              persistedSurvivalProgress.loadFromFile(survivalProgressPath.string()),
+              "save and reload the generated survival session after combat");
+        const EntityId persistedPlayer = [&]() {
+            for (const EntityId id : persistedSurvivalProgress.entities()) {
+                const NameComponent* name = persistedSurvivalProgress.name(id);
+                if (name && name->value == "Player") return id;
+            }
+            return InvalidEntity;
+        }();
+        const InventoryComponent* persistedGathered = persistedSurvivalProgress.inventory(persistedPlayer);
+        check(persistedGathered && persistedGathered->stacks.size() == 1 &&
+              persistedGathered->stacks[0].itemId == "wooden_axe" &&
+              persistedGathered->stacks[0].quantity == 1,
+              "approved survival save preserves the crafted axe after reload");
+        approvedSurvivalScripts.stop();
+        fs::remove_all(survivalRoot, survivalError);
+    }
 
     fs::remove_all(projectRoot, filesystemError);
     if (failures != 0) {
