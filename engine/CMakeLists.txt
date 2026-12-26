@@ -55,6 +55,7 @@ add_executable(aige_runtime
     src/ai/ApprovedPlanAction.cpp
     src/ai/ApprovedPlanExecutor.cpp
     src/ai/ApprovedPlanReceipt.cpp
+    src/ai/ApprovedPlanCoordinator.cpp
     src/ai/ApprovedPlanDocument.cpp
 
     # Dear ImGui - núcleo
@@ -159,6 +160,7 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_receipt_tests
         tests/ApprovedPlanReceiptTests.cpp
         src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
         src/ai/ApprovedPlanDocument.cpp
         src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
@@ -275,6 +277,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
         src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
         src/assets/ObjLoader.cpp
         src/scripting/ScriptSystem.cpp
         src/scripting/LuaRuntime.cpp

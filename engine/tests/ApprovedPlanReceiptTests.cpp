@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include "aige/ai/ApprovedPlanCoordinator.hpp"
 #include <filesystem>
 #include <atomic>
 #include <thread>
@@ -119,9 +120,7 @@ int main() {
     const int successfulClaims =
         (raceResults[0] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0) +
         (raceResults[1] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0);
-    if (successfulClaims != 1) { std::cerr << "[DEBUG] concurrent claim results="
-        << static_cast<int>(raceResults[0]) << "," << static_cast<int>(raceResults[1])
-        << " errors=[" << raceErrors[0] << "][" << raceErrors[1] << "]\n"; }
+
     check(successfulClaims == 1, "allow exactly one winner for concurrent plan claims");
     check(!fs::exists(raceApproved) && fs::is_regular_file(raceProcessing),
           "preserve one processing file after concurrent claims");
@@ -153,6 +152,85 @@ int main() {
               aige::ApprovedPlanRecoveryResult::InvalidProcessingPlan,
           "preserve malformed interrupted plan");
     check(fs::is_regular_file(processing), "keep malformed processing plan for diagnosis");
+
+    // Exercise the same queue coordinator used by Editor::processApprovedAiPlan.
+    const fs::path coordinatedProject = root / "coordinated_project";
+    const fs::path coordinatedAi = coordinatedProject / ".aige" / "ai";
+    fs::create_directories(coordinatedAi, ec);
+    const fs::path coordinatedApproved = coordinatedAi / "approved.plan";
+    { std::ofstream plan(coordinatedApproved, std::ios::binary); plan << fixture; }
+    const auto prepared = aige::prepareApprovedPlan(coordinatedProject);
+    check(prepared.status == aige::ApprovedPlanPrepareStatus::Ready,
+          "coordinator claims and parses an approved plan for editor execution");
+    check(prepared.taskId == taskId && prepared.actions.size() == 18 &&
+          fs::is_regular_file(prepared.processingPath) && !fs::exists(coordinatedApproved),
+          "coordinator preserves task identity, ordered actions and processing state");
+    const bool completed = aige::completeApprovedPlan(prepared, coordinatedProject, error);
+    check(completed,
+          "coordinator publishes success receipt and completes queue lifecycle");
+    check(!fs::exists(prepared.processingPath) &&
+          aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18),
+          "coordinator removes processing marker only after matching durable receipt");
+
+    const fs::path tamperedProject = root / "tampered_project";
+    const fs::path tamperedAi = tamperedProject / ".aige" / "ai";
+    fs::create_directories(tamperedAi, ec);
+    { std::ofstream plan(tamperedAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto tamperedPrepared = aige::prepareApprovedPlan(tamperedProject);
+    std::string tamperedFixture = fixture;
+    const std::string otherTaskId = "task-abcdef0123456789abcdef0123456789";
+    const auto taskPosition = tamperedFixture.find(taskId);
+    if (taskPosition != std::string::npos)
+        tamperedFixture.replace(taskPosition, taskId.size(), otherTaskId);
+    { std::ofstream plan(tamperedPrepared.processingPath, std::ios::binary | std::ios::trunc);
+      plan << tamperedFixture; }
+    check(!aige::completeApprovedPlan(tamperedPrepared, tamperedProject, error) &&
+          !fs::exists(tamperedAi / "last_result.txt") &&
+          fs::is_regular_file(tamperedPrepared.processingPath),
+          "refuse success receipt when the claimed plan changes before finalization");
+
+    const fs::path changedActionProject = root / "changed_action_project";
+    const fs::path changedActionAi = changedActionProject / ".aige" / "ai";
+    fs::create_directories(changedActionAi, ec);
+    { std::ofstream plan(changedActionAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto changedActionPrepared = aige::prepareApprovedPlan(changedActionProject);
+    std::string changedActionFixture = fixture;
+    const auto sceneNamePosition = changedActionFixture.find("PlayableDemo");
+    if (sceneNamePosition != std::string::npos)
+        changedActionFixture.replace(sceneNamePosition, std::string("PlayableDemo").size(), "PlayableDeme");
+    { std::ofstream plan(changedActionPrepared.processingPath, std::ios::binary | std::ios::trunc);
+      plan << changedActionFixture; }
+    check(!aige::completeApprovedPlan(changedActionPrepared, changedActionProject, error) &&
+          !fs::exists(changedActionAi / "last_result.txt") &&
+          fs::is_regular_file(changedActionPrepared.processingPath),
+          "reject same-task same-action-count plan tampering before receipt publication");
+
+    const fs::path recoveryProject = root / "recovery_project";
+    const fs::path recoveryAi = recoveryProject / ".aige" / "ai";
+    fs::create_directories(recoveryAi, ec);
+    const fs::path recoveryProcessing = recoveryAi / "approved.plan.processing";
+    { std::ofstream plan(recoveryProcessing, std::ios::binary); plan << fixture; }
+    check(aige::writeApprovedPlanReceipt(recoveryAi / "last_result.txt", taskId, 18, error),
+          "prepare a matching receipt for coordinator recovery");
+    const auto recovered = aige::prepareApprovedPlan(recoveryProject);
+    check(recovered.status == aige::ApprovedPlanPrepareStatus::Recovered &&
+          !fs::exists(recoveryProcessing),
+          "coordinator recovers a completed interrupted task without replaying it");
+
+    const fs::path invalidProject = root / "invalid_project";
+    const fs::path invalidAi = invalidProject / ".aige" / "ai";
+    fs::create_directories(invalidAi, ec);
+    { std::ofstream plan(invalidAi / "approved.plan", std::ios::binary); plan << "invalid"; }
+    const auto invalid = aige::prepareApprovedPlan(invalidProject);
+    check(invalid.status == aige::ApprovedPlanPrepareStatus::InvalidPlan &&
+          fs::is_regular_file(invalidAi / "approved.plan.rejected") &&
+          !fs::exists(invalidAi / "approved.plan.processing"),
+          "coordinator quarantines malformed plans instead of executing them");
+
+    const auto noWork = aige::prepareApprovedPlan(root / "empty_project");
+    check(noWork.status == aige::ApprovedPlanPrepareStatus::NoWork,
+          "coordinator treats an empty queue as no work");
+
     fs::remove_all(root, ec);
     return failures ? 1 : 0;
 }
