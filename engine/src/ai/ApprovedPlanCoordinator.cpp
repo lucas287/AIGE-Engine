@@ -11,6 +11,11 @@
 namespace aige {
 namespace {
 
+bool isMissingPathError(const std::error_code& error) {
+    return error == std::errc::no_such_file_or_directory ||
+           error == std::errc::not_a_directory;
+}
+
 bool moveToRejected(const std::filesystem::path& processingPath,
                     const std::filesystem::path& rejectedPath,
                     std::string& error) {
@@ -44,6 +49,11 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
 
     std::error_code ec;
     const bool aiDirectoryExists = std::filesystem::is_directory(aiDirectory, ec);
+    if (isMissingPathError(ec)) {
+        ec.clear();
+        result.status = ApprovedPlanPrepareStatus::NoWork;
+        return result;
+    }
     if (ec) {
         result.status = ApprovedPlanPrepareStatus::ClaimFailed;
         result.message = "nao foi possivel verificar a fila de planos aprovados: " + ec.message();
@@ -55,6 +65,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     }
 
     const bool processingExists = std::filesystem::is_regular_file(result.processingPath, ec);
+    if (isMissingPathError(ec)) ec.clear();
     if (ec) {
         result.status = ApprovedPlanPrepareStatus::RecoveryBlocked;
         result.message = "nao foi possivel verificar o marcador de processamento: " + ec.message();
