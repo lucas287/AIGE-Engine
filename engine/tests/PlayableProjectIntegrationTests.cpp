@@ -2,6 +2,7 @@
 #include "aige/project/Project.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include "aige/ai/ApprovedPlanCoordinator.hpp"
 #include "aige/assets/ObjLoader.hpp"
 #include "aige/physics/PhysicsWorld.hpp"
 #include "aige/scripting/ScriptSystem.hpp"
@@ -192,21 +193,17 @@ int main(int argc, char** argv) {
     check(!originalPlan.empty() && writeFile(approvedPlanPath, originalPlan),
           "persist the complete approved AI plan in the project queue");
 
-    std::string claimedPlan;
-    std::string claimError;
-    const auto claimResult = claimApprovedPlanFile(
-        approvedPlanPath, processingPlanPath, claimedPlan, claimError);
-    check(claimResult == ApprovedPlanClaimResult::Claimed &&
-          claimedPlan == originalPlan && !fs::exists(approvedPlanPath) &&
-          fs::is_regular_file(processingPlanPath),
-          "editor bridge claims the exact approved plan bytes before execution");
+    const ApprovedPlanPreparation prepared = prepareApprovedPlan(projectRoot);
+    check(prepared.status == ApprovedPlanPrepareStatus::Ready &&
+          prepared.claimedContents == originalPlan &&
+          !fs::exists(approvedPlanPath) && fs::is_regular_file(processingPlanPath),
+          "production coordinator claims and parses the exact approved plan before execution");
 
-    std::string taskId;
+    std::string taskId = prepared.taskId;
     std::string error;
-    std::vector<ApprovedPlanAction> actions;
-    std::istringstream planInput(claimedPlan);
-    check(readApprovedPlanDocument(planInput, taskId, actions, error),
-          "parse the claimed AI playable-project plan");
+    std::vector<ApprovedPlanAction> actions = prepared.actions;
+    check(!taskId.empty() && !actions.empty(),
+          "production coordinator returns the ordered parsed AI playable-project plan");
     check(actions.size() == 18 && taskId == "task-0123456789abcdef0123456789abcdef",
           "preserve the complete ordered build plan");
 
@@ -327,6 +324,11 @@ int main(int argc, char** argv) {
     check(reopenedAfterSceneSave &&
           projectAfterSceneSaveAndConfigUpdate.defaultScene() == "Scenes/PlayableDemo.aige",
           "reopen the project and confirm the generated scene remains the startup scene");
+
+    check(completeApprovedPlan(prepared, projectRoot, error) &&
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()) &&
+          !fs::exists(processingPlanPath),
+          "production coordinator publishes success only after scene and project persistence");
     Scene defaultSceneAfterReopen;
     const bool loadedConfiguredDefaultScene = reopenedAfterSceneSave &&
         defaultSceneAfterReopen.loadFromFile(
@@ -911,17 +913,15 @@ int main(int argc, char** argv) {
         fs::remove_all(variantRoot, copyError);
     }
 
-    // The editor publishes a receipt only after the generated project has
-    // passed its real headless runtime validation. Recovery may then clean the
-    // processing marker, but must never replay the completed plan.
-    const bool receiptWritten = writeApprovedPlanReceipt(
-        receiptPath, taskId, actions.size(), error);
-    check(receiptWritten && approvedPlanReceiptMatches(receiptPath, taskId, actions.size()),
-          "publish an exact success receipt after playable runtime validation");
-    check(recoverApprovedPlanProcessingFile(
-              processingPlanPath, receiptPath, error) == ApprovedPlanRecoveryResult::Recovered &&
-          !fs::exists(processingPlanPath),
-          "recover the completed editor claim only after its matching receipt exists");
+    // Simulate a crash after receipt publication but before processing-marker
+    // cleanup. The production coordinator must recover without replaying actions.
+    check(writeFile(processingPlanPath, originalPlan),
+          "simulate an interrupted completed claim with its original plan bytes");
+    const ApprovedPlanPreparation recovered = prepareApprovedPlan(projectRoot);
+    check(recovered.status == ApprovedPlanPrepareStatus::Recovered &&
+          !fs::exists(processingPlanPath) &&
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()),
+          "production coordinator recovers a matching receipt without replaying the plan");
 
 
 
