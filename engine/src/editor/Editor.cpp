@@ -888,7 +888,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
     }
 
     Scene initialScene;
-    addDefaultSceneRig(initialScene);
+    addDefaultSceneRigForApprovedPlan(initialScene, {});
     initialScene.createEntity("First Entity");
     const std::string scenePath = (created.rootPath() / created.defaultScene()).string();
     if (!initialScene.saveToFile(scenePath)) {
@@ -932,7 +932,7 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
             return false;
         }
     } else {
-        addDefaultSceneRig(projectScene);
+        addDefaultSceneRigForApprovedPlan(projectScene, {});
         projectScene.createEntity("First Entity");
         if (!projectScene.saveToFile(scenePath)) {
             statusMessage_ = "Nao foi possivel criar a cena inicial do projeto.";
