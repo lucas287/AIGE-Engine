@@ -8,6 +8,11 @@
 
 namespace aige {
 
+// Reports whether the approved plan supplies its own camera or directional light.
+// The editor uses these checks to avoid inserting conflicting default rig entities.
+bool approvedPlanDefinesCamera(const std::vector<ApprovedPlanAction>& actions);
+bool approvedPlanDefinesDirectionalLight(const std::vector<ApprovedPlanAction>& actions);
+
 // Performs the editor preflight without mutating the scene.
 bool validateApprovedPlanTargets(
     const Scene& scene,
