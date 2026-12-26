@@ -23,6 +23,7 @@ struct ApprovedPlanPreparation {
     std::string taskId;
     std::vector<ApprovedPlanAction> actions;
     std::filesystem::path processingPath;
+    std::string claimedContents;
     std::string message;
 };
 
