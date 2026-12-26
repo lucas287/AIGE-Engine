@@ -1056,10 +1056,10 @@ int main(int argc, char** argv) {
         }
         const InventoryComponent* gathered = survivalRuntimeScene.inventory(survivalPlayer);
         const auto quantityOf = [&](const char* itemId) {
-            if (!gathered) return 0;
+            if (!gathered) return std::uint32_t{0};
             const auto found = std::find_if(gathered->stacks.begin(), gathered->stacks.end(),
                 [&](const InventoryStack& stack) { return stack.itemId == itemId; });
-            return found == gathered->stacks.end() ? 0 : found->quantity;
+            return found == gathered->stacks.end() ? std::uint32_t{0} : found->quantity;
         };
         check(approvedHarvestCount == 5 && quantityOf("wood") == 3 &&
               quantityOf("stone") == 2,
