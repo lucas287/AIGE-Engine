@@ -618,28 +618,32 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
 }
 }
 
-static void addDefaultSceneRig(Scene& scene) {
-    const EntityId cameraId = scene.createEntity("Main Camera");
-    if (cameraId != InvalidEntity) {
-        if (TransformComponent* transform = scene.transform(cameraId)) {
-            transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
-            transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+static void addDefaultSceneRig(Scene& scene, bool includeCamera = true, bool includeLight = true) {
+    if (includeCamera) {
+        const EntityId cameraId = scene.createEntity("Main Camera");
+        if (cameraId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(cameraId)) {
+                transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
+                transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+            }
+            CameraComponent camera{};
+            camera.primary = true;
+            scene.setCamera(cameraId, camera);
         }
-        CameraComponent camera{};
-        camera.primary = true;
-        scene.setCamera(cameraId, camera);
     }
 
-    const EntityId lightId = scene.createEntity("Directional Light");
-    if (lightId != InvalidEntity) {
-        if (TransformComponent* transform = scene.transform(lightId)) {
-            transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
-                                                       glm::radians(32.0f), 0.0f);
+    if (includeLight) {
+        const EntityId lightId = scene.createEntity("Directional Light");
+        if (lightId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(lightId)) {
+                transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
+                                                           glm::radians(32.0f), 0.0f);
+            }
+            DirectionalLightComponent light{};
+            light.color = glm::vec3(1.0f, 0.95f, 0.86f);
+            light.intensity = 1.25f;
+            scene.setDirectionalLight(lightId, light);
         }
-        DirectionalLightComponent light{};
-        light.color = glm::vec3(1.0f, 0.95f, 0.86f);
-        light.intensity = 1.25f;
-        scene.setDirectionalLight(lightId, light);
     }
 }
 
@@ -3115,7 +3119,9 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         if (std::filesystem::exists(generatedScenePath, sceneError) || sceneError) {
             rejectPlan("a cena de destino ja existe ou nao pode ser verificada."); return;
         }
-        addDefaultSceneRig(generatedScene);
+        addDefaultSceneRig(generatedScene,
+            !approvedPlanDefinesCamera(actions),
+            !approvedPlanDefinesDirectionalLight(actions));
         workingScene = &generatedScene;
     }
     Scene& activeScene = *workingScene;
