@@ -110,3 +110,21 @@ Commit `aa5e1d7295af18666e4258834348616579bdbb14`:
 - Windows Build: passed (workflow run #1326), including CMake configure, compile, automated tests, and Windows package artifact.
 
 These results validate the tested branch revision only. They do not merge it into `main` and do not substitute for live-provider or GUI playtesting.
+
+
+## Follow-up audit — 2026-12-26
+
+The implementation progressed beyond the original audit snapshot:
+
+- PR #199 adds a combined production-Lua survival loop test: gathering wood/stone, crafting an axe, melee combat, enemy chase/attack, enemy defeat, player defeat protections, and save/reload persistence.
+- PR #200 adds a serialized 33-action survival plan and exercises the native approved-plan executor, scene save/reload, production Lua runtime, resource collection, crafting, combat and persistence.
+- PR #201 adds editor default camera/light rig handling. The editor now inserts only missing defaults when a generated scene plan does not provide its own camera or directional light. The production helper is exercised by integration tests for both supplied and missing rig elements.
+- Windows Build workflow #1355 passed on PR #201 head `8035fad1592e3031b3ff3b259929dfbfb95e9364`, including CMake configuration, editor compilation, automated C++ tests and Windows package creation. PR #201 remains open and unmerged.
+
+### Remaining evidence gap — actual GUI editor consumption
+
+The new tests still do not instantiate the graphical editor and drive its private `processApprovedAiPlan` method through a real SDL/ImGui session. They prove the production native executor and runtime, and PR #201 tests the production default-rig helper, but they do not prove the complete GUI handoff, visual result, or a real OpenAI-generated arbitrary game.
+
+### Next engineering priority
+
+Avoid adding more isolated prefab/action types. The next milestone should make the editor handoff observable and testable: extract the approved-plan processing lifecycle behind a testable coordinator used by `Editor::processApprovedAiPlan`, then test claim → validation → native apply → scene/project persistence → receipt → recovery using the same production coordinator. Keep GUI rendering as a separate visual acceptance test. The opt-in live-provider test remains a distinct final proof step and must never run in ordinary CI or require secrets in the repository.
