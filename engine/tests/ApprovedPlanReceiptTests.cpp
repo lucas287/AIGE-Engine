@@ -172,6 +172,22 @@ int main() {
           aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18),
           "coordinator removes processing marker only after matching durable receipt");
 
+    const fs::path wrongRoot = root / "wrong_project_root";
+    fs::create_directories(wrongRoot, ec);
+    const fs::path boundaryProject = root / "boundary_project";
+    const fs::path boundaryAi = boundaryProject / ".aige" / "ai";
+    fs::create_directories(boundaryAi, ec);
+    { std::ofstream plan(boundaryAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto boundaryPrepared = aige::prepareApprovedPlan(boundaryProject);
+    check(boundaryPrepared.status == aige::ApprovedPlanPrepareStatus::Ready,
+          "prepare plan for project-bound completion check");
+    check(!aige::completeApprovedPlan(boundaryPrepared, wrongRoot, error) &&
+          fs::is_regular_file(boundaryPrepared.processingPath) &&
+          !fs::exists(boundaryAi / "last_result.txt"),
+          "refuse to finalize a claimed plan against a different project root");
+    check(aige::completeApprovedPlan(boundaryPrepared, boundaryProject, error),
+          "allow finalization against the original project after rejected cross-project attempt");
+
     const fs::path tamperedProject = root / "tampered_project";
     const fs::path tamperedAi = tamperedProject / ".aige" / "ai";
     fs::create_directories(tamperedAi, ec);
