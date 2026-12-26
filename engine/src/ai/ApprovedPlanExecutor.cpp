@@ -80,6 +80,20 @@ bool overlapsStaticCollider(const Scene& scene, EntityId candidateId,
 }
 }
 
+bool approvedPlanDefinesCamera(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_CAMERA" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Main Camera");
+    });
+}
+
+bool approvedPlanDefinesDirectionalLight(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_DIRECTIONAL_LIGHT" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Directional Light");
+    });
+}
+
 bool validateApprovedPlanTargets(const Scene& scene,
                                  const std::vector<ApprovedPlanAction>& actions,
                                  std::string& error) {
