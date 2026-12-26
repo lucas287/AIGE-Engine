@@ -905,10 +905,12 @@ int main(int argc, char** argv) {
         const fs::path survivalRoot = fs::temp_directory_path() / "AIGE_ApprovedSurvivalPlan";
         const fs::path survivalAssets = survivalRoot / "Assets";
         const fs::path survivalScenes = survivalRoot / "Scenes";
+        const fs::path survivalModels = survivalAssets / "Models";
         std::error_code survivalError;
         fs::remove_all(survivalRoot, survivalError);
         survivalError.clear();
         fs::create_directories(survivalAssets, survivalError);
+        fs::create_directories(survivalModels, survivalError);
         fs::create_directories(survivalScenes, survivalError);
         check(!survivalError, "create an isolated project for approved survival-plan execution");
 
@@ -949,6 +951,8 @@ int main(int argc, char** argv) {
             "    MeleeCombat_OnUpdate(dt)\n"
             "end\n";
         check(!playerSource.empty() && !enemy.empty() && !pickup.empty() &&
+              writeFile(survivalModels / "player.obj", cubeObj) &&
+              writeFile(survivalModels / "enemy.obj", cubeObj) &&
               writeFile(survivalAssets / "player_survival.lua", playerSource) &&
               writeFile(survivalAssets / "enemy_chase.lua", enemy) &&
               writeFile(survivalAssets / "resource_pickup.lua", pickup),
@@ -972,12 +976,12 @@ int main(int argc, char** argv) {
         std::istringstream survivalDocument(survivalPlan);
         check(readApprovedPlanDocument(survivalDocument, survivalTaskId,
                                        survivalActions, error) &&
-              survivalActions.size() == 31,
-              "parse all 31 ordered actions from the approved survival plan");
+              survivalActions.size() == 33,
+              "parse all 33 ordered actions from the approved survival plan");
 
         bool survivalAssetsContained = true;
         for (const auto& action : survivalActions) {
-            if (action.type != "ATTACH_LUA_SCRIPT") continue;
+            if (action.type != "ATTACH_LUA_SCRIPT" && action.type != "SET_MESH") continue;
             const fs::path relative(action.scriptPath);
             const fs::path candidate = (survivalAssets / relative).lexically_normal();
             const fs::path contained = candidate.lexically_relative(survivalAssets);
@@ -988,7 +992,7 @@ int main(int argc, char** argv) {
                 fs::is_regular_file(candidate);
         }
         check(survivalAssetsContained,
-              "resolve every approved survival script to an existing file inside Assets");
+              "resolve every approved mesh and script to an existing file inside Assets");
 
         Scene approvedSurvivalScene;
         SceneSnapshot survivalSnapshot;
