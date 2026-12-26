@@ -125,6 +125,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
         return result;
     }
 
+    result.claimedContents = std::move(contents);
     result.status = ApprovedPlanPrepareStatus::Ready;
     return result;
 }
@@ -135,7 +136,8 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
     error.clear();
     if (prepared.status != ApprovedPlanPrepareStatus::Ready ||
         prepared.taskId.empty() || prepared.actions.empty() ||
-        prepared.processingPath.empty() || projectRoot.empty()) {
+        prepared.processingPath.empty() || prepared.claimedContents.empty() ||
+        projectRoot.empty()) {
         error = "estado invalido para concluir o plano aprovado.";
         return false;
     }
@@ -154,14 +156,11 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
         return false;
     }
     std::ifstream processingInput(prepared.processingPath, std::ios::binary);
-    std::string claimedTaskId;
-    std::vector<ApprovedPlanAction> claimedActions;
-    if (!processingInput ||
-        !readApprovedPlanDocument(processingInput, claimedTaskId, claimedActions, error) ||
-        claimedTaskId != prepared.taskId ||
-        claimedActions.size() != prepared.actions.size()) {
-        processingInput.close();
-        if (error.empty()) error = "plano reservado mudou durante a execucao.";
+    const std::string currentContents((std::istreambuf_iterator<char>(processingInput)),
+                                      std::istreambuf_iterator<char>());
+    if (!processingInput.eof() || processingInput.bad() ||
+        currentContents != prepared.claimedContents) {
+        error = "plano reservado mudou depois da aprovacao ou nao pode ser lido integralmente.";
         return false;
     }
     processingInput.close();
