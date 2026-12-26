@@ -1,5 +1,6 @@
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include "aige/ai/ApprovedPlanCoordinator.hpp"
+#include "aige/ai/ApprovedPlanExecutor.hpp"
 #include <filesystem>
 #include <atomic>
 #include <thread>
@@ -246,6 +247,53 @@ int main() {
     const auto noWork = aige::prepareApprovedPlan(root / "empty_project");
     check(noWork.status == aige::ApprovedPlanPrepareStatus::NoWork,
           "coordinator treats an empty queue as no work");
+
+    // A late native execution failure must roll back all earlier mutations.
+    // The claimed plan must not receive a success receipt, and startup recovery
+    // must not replay it automatically.
+    const fs::path failedExecutionProject = root / "failed_execution_project";
+    const fs::path failedExecutionAi = failedExecutionProject / ".aige" / "ai";
+    fs::create_directories(failedExecutionAi, ec);
+    { std::ofstream plan(failedExecutionAi / "approved.plan", std::ios::binary); plan << fixture; }
+    const auto failedExecutionPrepared = aige::prepareApprovedPlan(failedExecutionProject);
+    Scene rollbackScene;
+    const aige::EntityId preservedEntity = rollbackScene.createEntity("PreservedEntity");
+    if (auto* transform = rollbackScene.transform(preservedEntity))
+        transform->value.position = glm::vec3(3.0f, 4.0f, 5.0f);
+    const std::size_t originalEntityCount = rollbackScene.entities().size();
+    std::vector<aige::ApprovedPlanAction> failingActions(2);
+    failingActions[0].type = "CREATE_ENTITY";
+    failingActions[0].name = "TransientEntity";
+    failingActions[1].type = "CREATE_TERRAIN";
+    failingActions[1].name = "InvalidTerrain";
+    failingActions[1].terrainWidth = 1; // Heightfields require at least two samples per axis.
+    failingActions[1].terrainDepth = 2;
+    aige::SceneSnapshot rollbackSnapshot;
+    aige::EntityId rollbackLastCreated = aige::InvalidEntity;
+    const bool failedAsExpected = failedExecutionPrepared.status ==
+            aige::ApprovedPlanPrepareStatus::Ready &&
+        !aige::applyApprovedPlanActions(rollbackScene, failingActions,
+                                        rollbackSnapshot, rollbackLastCreated, error);
+    bool transientEntityExists = false;
+    bool invalidTerrainExists = false;
+    for (const aige::EntityId id : rollbackScene.entities()) {
+        const auto* name = rollbackScene.name(id);
+        if (!name) continue;
+        transientEntityExists = transientEntityExists || name->value == "TransientEntity";
+        invalidTerrainExists = invalidTerrainExists || name->value == "InvalidTerrain";
+    }
+    const auto* preservedTransform = rollbackScene.transform(preservedEntity);
+    check(failedAsExpected && rollbackScene.entities().size() == originalEntityCount &&
+          !transientEntityExists && !invalidTerrainExists && preservedTransform &&
+          preservedTransform->value.position == glm::vec3(3.0f, 4.0f, 5.0f),
+          "late terrain-generation failure restores the complete pre-execution scene snapshot");
+    check(fs::is_regular_file(failedExecutionPrepared.processingPath) &&
+          !fs::exists(failedExecutionAi / "last_result.txt"),
+          "failed native execution leaves the claimed plan without a success receipt");
+    const auto blockedAfterFailure = aige::prepareApprovedPlan(failedExecutionProject);
+    check(blockedAfterFailure.status == aige::ApprovedPlanPrepareStatus::RecoveryBlocked &&
+          fs::is_regular_file(failedExecutionPrepared.processingPath),
+          "restart blocks automatic replay after an execution failure without a receipt");
 
     fs::remove_all(root, ec);
     return failures ? 1 : 0;
