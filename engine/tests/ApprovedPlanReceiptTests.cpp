@@ -120,8 +120,7 @@ int main() {
     const int successfulClaims =
         (raceResults[0] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0) +
         (raceResults[1] == aige::ApprovedPlanClaimResult::Claimed ? 1 : 0);
-        << static_cast<int>(raceResults[0]) << "," << static_cast<int>(raceResults[1])
-        << " errors=[" << raceErrors[0] << "][" << raceErrors[1] << "]\n"; }
+
     check(successfulClaims == 1, "allow exactly one winner for concurrent plan claims");
     check(!fs::exists(raceApproved) && fs::is_regular_file(raceProcessing),
           "preserve one processing file after concurrent claims");
