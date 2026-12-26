@@ -4,6 +4,7 @@
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include "aige/ai/ApprovedPlanCoordinator.hpp"
 #include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
@@ -2925,48 +2926,31 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     const std::filesystem::path planPath =
         currentProject_.rootPath() / ".aige" / "ai" / "approved.plan";
-    std::filesystem::path processingPath = planPath;
-    processingPath += ".processing";
-    std::error_code filesystemError;
+    const ApprovedPlanPreparation prepared =
+        prepareApprovedPlan(currentProject_.rootPath());
+    if (prepared.status == ApprovedPlanPrepareStatus::NoWork) return;
+    if (prepared.status == ApprovedPlanPrepareStatus::Recovered) {
+        statusMessage_ = "Recuperacao concluida: recibo confirmado e marcador temporario removido.";
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::RecoveryBlocked) {
+        statusMessage_ = "Existe uma tarefa interrompida da IA sem confirmacao segura. " +
+            prepared.message + " O plano foi preservado e nao sera executado novamente automaticamente.";
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::InvalidPlan) {
+        statusMessage_ = "Plano da IA recusado: " + prepared.message;
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::ClaimFailed) {
+        statusMessage_ = "Nao foi possivel reservar o plano aprovado da IA: " + prepared.message;
+        return;
+    }
 
-    // A leftover processing plan is never replayed blindly. If its exact receipt
-    // exists, the previous run completed and only cleanup was interrupted.
-    if (std::filesystem::is_regular_file(processingPath, filesystemError) && !filesystemError) {
-        std::string recoveryError;
-        const auto recovery = recoverApprovedPlanProcessingFile(
-            processingPath,
-            currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt",
-            recoveryError);
-        if (recovery == ApprovedPlanRecoveryResult::Recovered) {
-            statusMessage_ = "Recuperacao concluida: recibo confirmado e marcador temporario removido.";
-        } else if (recovery == ApprovedPlanRecoveryResult::CleanupFailed) {
-            statusMessage_ = "Tarefa da IA ja estava concluida; nao foi possivel limpar o marcador de recuperacao.";
-        } else {
-            statusMessage_ = "Existe uma tarefa interrompida da IA sem recibo correspondente. "
-                             "Ela foi preservada e nao sera executada novamente automaticamente.";
-        }
-        return;
-    }
-    std::string contents;
-    std::string claimError;
-    const auto claim = claimApprovedPlanFile(planPath, processingPath, contents, claimError);
-    if (claim == ApprovedPlanClaimResult::NoApprovedPlan ||
-        claim == ApprovedPlanClaimResult::ProcessingAlreadyExists) return;
-    if (claim == ApprovedPlanClaimResult::InvalidApprovedPlan) {
-        statusMessage_ = "Plano da IA recusado: " + claimError;
-        std::filesystem::path rejectedPath = planPath;
-        rejectedPath += ".rejected";
-        std::error_code ignored;
-        std::filesystem::remove(rejectedPath, ignored);
-        ignored.clear();
-        // Invalid files have already been atomically moved into the processing slot.
-        std::filesystem::rename(processingPath, rejectedPath, ignored);
-        return;
-    }
-    if (claim != ApprovedPlanClaimResult::Claimed) {
-        statusMessage_ = "Nao foi possivel reservar o plano aprovado da IA: " + claimError;
-        return;
-    }
+    const std::filesystem::path processingPath = prepared.processingPath;
+    const std::string taskId = prepared.taskId;
+    const std::vector<ApprovedPlanAction>& actions = prepared.actions;
+    std::error_code filesystemError;
 
     const auto rejectPlan = [&](const std::string& reason) {
         std::filesystem::path rejectedPath = planPath;
@@ -3264,15 +3248,12 @@ void Editor::processApprovedAiPlan(Scene& scene) {
             std::to_string(actions.size() - 1) + " acao(oes) de construcao. Tarefa: " + taskId
         : "IA aplicou " + std::to_string(actions.size()) +
             " acao(oes) aprovadas na cena. Tarefa: " + taskId;
-    const std::filesystem::path resultPath =
-        currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt";
     std::string receiptError;
-    if (!writeApprovedPlanReceipt(resultPath, taskId, actions.size(), receiptError)) {
+    if (!completeApprovedPlan(prepared, currentProject_.rootPath(), receiptError)) {
         statusMessage_ = "Cena aplicada, mas a confirmacao da IA falhou: " +
                          receiptError + " O plano foi preservado em .processing.";
         return;
     }
-    std::filesystem::remove(processingPath, filesystemError);
 }
 
 void Editor::render(Scene& scene) {
