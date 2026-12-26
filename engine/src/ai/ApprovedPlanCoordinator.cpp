@@ -1,0 +1,144 @@
+#include "aige/ai/ApprovedPlanCoordinator.hpp"
+
+#include "aige/ai/ApprovedPlanDocument.hpp"
+#include "aige/ai/ApprovedPlanReceipt.hpp"
+
+#include <fstream>
+#include <iterator>
+#include <system_error>
+
+namespace aige {
+namespace {
+
+bool moveToRejected(const std::filesystem::path& processingPath,
+                    const std::filesystem::path& rejectedPath,
+                    std::string& error) {
+    std::error_code ec;
+    std::filesystem::remove(rejectedPath, ec);
+    ec.clear();
+    std::filesystem::rename(processingPath, rejectedPath, ec);
+    if (ec) {
+        error += " Nao foi possivel mover o plano invalido para .rejected: " + ec.message();
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& projectRoot) {
+    ApprovedPlanPreparation result;
+    if (projectRoot.empty()) {
+        result.status = ApprovedPlanPrepareStatus::ClaimFailed;
+        result.message = "caminho do projeto vazio.";
+        return result;
+    }
+
+    const auto aiDirectory = projectRoot / ".aige" / "ai";
+    const auto approvedPath = aiDirectory / "approved.plan";
+    result.processingPath = approvedPath;
+    result.processingPath += ".processing";
+    const auto rejectedPath = approvedPath.string() + ".rejected";
+    const auto receiptPath = aiDirectory / "last_result.txt";
+
+    std::error_code ec;
+    const bool processingExists = std::filesystem::is_regular_file(result.processingPath, ec);
+    if (ec) {
+        result.status = ApprovedPlanPrepareStatus::RecoveryBlocked;
+        result.message = "nao foi possivel verificar o marcador de processamento: " + ec.message();
+        return result;
+    }
+    if (processingExists) {
+        std::string recoveryError;
+        const auto recovery = recoverApprovedPlanProcessingFile(
+            result.processingPath, receiptPath, recoveryError);
+        if (recovery == ApprovedPlanRecoveryResult::Recovered) {
+            result.status = ApprovedPlanPrepareStatus::Recovered;
+            result.message = "recibo confirmado; marcador temporario removido.";
+        } else {
+            result.status = ApprovedPlanPrepareStatus::RecoveryBlocked;
+            result.message = recoveryError.empty()
+                ? "existe um plano interrompido que exige verificacao."
+                : recoveryError;
+        }
+        return result;
+    }
+
+    std::string contents;
+    std::string claimError;
+    const auto claim = claimApprovedPlanFile(
+        approvedPath, result.processingPath, contents, claimError);
+    if (claim == ApprovedPlanClaimResult::NoApprovedPlan) {
+        result.status = ApprovedPlanPrepareStatus::NoWork;
+        return result;
+    }
+    if (claim == ApprovedPlanClaimResult::ProcessingAlreadyExists) {
+        result.status = ApprovedPlanPrepareStatus::RecoveryBlocked;
+        result.message = "outro processamento ja reservou o plano.";
+        return result;
+    }
+    if (claim == ApprovedPlanClaimResult::InvalidApprovedPlan) {
+        result.status = ApprovedPlanPrepareStatus::InvalidPlan;
+        result.message = claimError;
+        moveToRejected(result.processingPath, rejectedPath, result.message);
+        return result;
+    }
+    if (claim != ApprovedPlanClaimResult::Claimed) {
+        result.status = ApprovedPlanPrepareStatus::ClaimFailed;
+        result.message = claimError.empty()
+            ? "nao foi possivel reservar o plano aprovado."
+            : claimError;
+        return result;
+    }
+
+    std::istringstream input(contents);
+    std::string parseError;
+    if (!readApprovedPlanDocument(input, result.taskId, result.actions, parseError)) {
+        result.status = ApprovedPlanPrepareStatus::InvalidPlan;
+        result.message = parseError;
+        moveToRejected(result.processingPath, rejectedPath, result.message);
+        result.taskId.clear();
+        result.actions.clear();
+        return result;
+    }
+
+    result.status = ApprovedPlanPrepareStatus::Ready;
+    return result;
+}
+
+bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
+                          const std::filesystem::path& projectRoot,
+                          std::string& error) {
+    error.clear();
+    if (prepared.status != ApprovedPlanPrepareStatus::Ready ||
+        prepared.taskId.empty() || prepared.actions.empty() ||
+        prepared.processingPath.empty() || projectRoot.empty()) {
+        error = "estado invalido para concluir o plano aprovado.";
+        return false;
+    }
+
+    const auto expectedProcessingPath =
+        projectRoot / ".aige" / "ai" / "approved.plan.processing";
+    if (prepared.processingPath.lexically_normal() !=
+        expectedProcessingPath.lexically_normal()) {
+        error = "marcador de processamento nao pertence ao projeto informado.";
+        return false;
+    }
+
+    const auto receiptPath = projectRoot / ".aige" / "ai" / "last_result.txt";
+    if (!writeApprovedPlanReceipt(receiptPath, prepared.taskId,
+                                  prepared.actions.size(), error)) {
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(prepared.processingPath, ec);
+    if (ec || std::filesystem::exists(prepared.processingPath)) {
+        error = "recibo publicado, mas nao foi possivel remover o marcador: " +
+            (ec ? ec.message() : std::string("arquivo ainda existe"));
+        return false;
+    }
+    return true;
+}
+
+} // namespace aige
