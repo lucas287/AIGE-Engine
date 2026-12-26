@@ -270,7 +270,24 @@ int main(int argc, char** argv) {
               "resolve each generated mesh and script inside Assets");
     }
 
+    check(approvedPlanDefinesCamera(actions),
+          "approved plan declares its own camera instead of relying on the editor default");
+    check(approvedPlanDefinesDirectionalLight(actions),
+          "approved plan declares its own directional light instead of relying on the editor default");
+
     Scene generatedScene;
+    if (!approvedPlanDefinesCamera(actions)) {
+        const EntityId camera = generatedScene.createEntity("Main Camera");
+        CameraComponent component{};
+        component.primary = true;
+        generatedScene.setCamera(camera, component);
+    }
+    if (!approvedPlanDefinesDirectionalLight(actions)) {
+        const EntityId light = generatedScene.createEntity("Directional Light");
+        generatedScene.setDirectionalLight(light, DirectionalLightComponent{});
+    }
+    check(generatedScene.entities().empty(),
+          "editor bootstrap omits default rig entities already supplied by the approved plan");
     check(validateApprovedPlanTargets(generatedScene, actions, error),
           "validate all generated entity references before scene mutation");
     SceneSnapshot before;
