@@ -2926,7 +2926,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     const std::filesystem::path planPath =
         currentProject_.rootPath() / ".aige" / "ai" / "approved.plan";
-    const ApprovedPlanPreparation prepared =
+    ApprovedPlanPreparation prepared =
         prepareApprovedPlan(currentProject_.rootPath());
     if (prepared.status == ApprovedPlanPrepareStatus::NoWork) return;
     if (prepared.status == ApprovedPlanPrepareStatus::Recovered) {
@@ -2949,7 +2949,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     const std::filesystem::path processingPath = prepared.processingPath;
     const std::string taskId = prepared.taskId;
-    const std::vector<ApprovedPlanAction>& actions = prepared.actions;
+    std::vector<ApprovedPlanAction>& actions = prepared.actions;
     std::error_code filesystemError;
 
     const auto rejectPlan = [&](const std::string& reason) {
