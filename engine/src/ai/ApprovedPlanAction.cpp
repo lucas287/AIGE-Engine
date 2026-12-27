@@ -95,12 +95,12 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         }
         if (!action.hasPosition && !action.hasRotation && !action.hasScale)
             return bad("transformacao vazia.");
-        if ((fields.size() == 12 || fields.size() == 16) && !fields[11].empty()) {
+        if ((fields.size() == 12 || fields.size() == 16 || fields.size() == 21) && !fields[11].empty()) {
             if (!isValidApprovedPlanLabel(fields[11]) || !action.hasPosition)
                 return bad("alvo de terreno invalido ou sem posicao.");
             action.terrainTarget = fields[11];
         }
-        if (fields.size() == 16) {
+        if (fields.size() == 16 || fields.size() == 21) {
             if (action.terrainTarget.empty() ||
                 !parseApprovedPlanFloat(fields[12], action.terrainFootprintHalfWidth) ||
                 !parseApprovedPlanFloat(fields[13], action.terrainFootprintHalfDepth) ||
