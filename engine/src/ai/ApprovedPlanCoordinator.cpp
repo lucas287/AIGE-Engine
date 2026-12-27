@@ -47,7 +47,8 @@ bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
     // .rejected and add a numeric suffix for subsequent rejected plans.
     for (std::size_t index = 0; index < 10000; ++index) {
         std::filesystem::path candidate = approvedPath;
-        candidate += index == 0 ? ".rejected" : ".rejected." + std::to_string(index);
+        if (index == 0) candidate += ".rejected";
+        else candidate += ".rejected." + std::to_string(index);
 
         std::error_code ec;
         const bool candidateExists = std::filesystem::exists(candidate, ec);
