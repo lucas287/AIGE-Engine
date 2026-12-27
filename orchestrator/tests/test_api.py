@@ -925,7 +925,7 @@ def test_terrain_auto_placement_serializes_native_solver_settings(tmp_path, monk
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[5].split("\\t")[-10:] == [
+    assert lines[5].split(chr(9))[-10:] == [
         "WorldTerrain", "3.0", "2.0", "12.0", "0.5",
         "AUTO", "12.0", "1.5", "0.25", "128",
     ]
