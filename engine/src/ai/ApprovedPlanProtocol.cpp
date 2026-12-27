@@ -4,6 +4,11 @@
 #include <stdexcept>
 
 namespace aige {
+namespace {
+void removeCarriageReturn(std::string& line) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+}
+}
 
 bool readApprovedPlanHeader(
     std::istream& input,
@@ -17,12 +22,23 @@ bool readApprovedPlanHeader(
     actionCount = 0;
     error.clear();
 
-    if (!std::getline(input, header) || header != "AIGE_APPROVED_PLAN_V1" ||
-        !std::getline(input, taskId) || taskId.size() != 37 ||
+    if (!std::getline(input, header) ||
+        !std::getline(input, taskId) ||
+        !std::getline(input, countLine)) {
+        error = "cabecalho ou identificador incorreto.";
+        return false;
+    }
+    // Approved-plan files are exchanged between Python and native Windows
+    // builds. Accept both LF and CRLF without treating '\r' as field data.
+    removeCarriageReturn(header);
+    removeCarriageReturn(taskId);
+    removeCarriageReturn(countLine);
+
+    if (header != "AIGE_APPROVED_PLAN_V1" || taskId.size() != 37 ||
         taskId.rfind("task-", 0) != 0 ||
         !std::all_of(taskId.begin() + 5, taskId.end(), [](unsigned char ch) {
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
-        }) || !std::getline(input, countLine)) {
+        })) {
         error = "cabecalho ou identificador incorreto.";
         return false;
     }

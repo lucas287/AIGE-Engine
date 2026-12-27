@@ -23,6 +23,11 @@ struct ApprovedPlanAction {
     bool hasScale{false};
     std::string terrainTarget;
     bool hasTerrainFootprint{false};
+    bool autoPlaceOnTerrain{false};
+    float placementSearchRadius{8.0f};
+    float placementGridSpacing{1.0f};
+    float placementClearance{0.15f};
+    std::uint32_t placementCandidateBudget{256};
     float terrainFootprintHalfWidth{0.0f};
     float terrainFootprintHalfDepth{0.0f};
     float terrainMaxSlopeDegrees{0.0f};
@@ -39,6 +44,8 @@ struct ApprovedPlanAction {
     bool interactableEnabled{true};
     std::string interactablePrompt{"Interact"};
     float interactableMaxDistance{3.0f};
+    float healthCurrent{100.0f};
+    float healthMaximum{100.0f};
     glm::vec3 physicsHalfExtents{0.5f};
     float physicsMass{1.0f};
     float physicsRestitution{0.0f};

@@ -68,3 +68,52 @@ No result may be reported as successful if the candidate budget is exhausted or 
 ## Delivery gate
 
 Implement the pure deterministic solver first, then integrate it into plan validation behind an explicit opt-in field. Add schema and C++ validation only after the solver contract and tests are stable. The existing executor collision check remains as a final defense. Merge only when both Windows Build and Orchestrator Tests pass on the exact PR head SHA.
+
+
+## Implemented engine core (2026-12-26)
+
+The first native C++ stage is implemented in `aige/ai/ConstructionPlacement.hpp` and
+`src/ai/ConstructionPlacement.cpp` as the pure function
+`solveConstructionPlacement`. It reuses the existing `Heightfield` sampling and
+footprint analysis and accepts a snapshot of static collider AABBs. It does not
+mutate a scene and is not yet wired into the approved-plan protocol.
+
+The native solver checks the requested anchor first, then deterministic clockwise
+square rings. It returns the chosen position, grid offset/index, sampled height,
+footprint measurements, candidate count, nearest static-collider distance, or a
+stable failure code. Search radius, grid spacing, numeric coordinates, obstacle
+extents, and candidate budget are bounded. Dynamic colliders are ignored, strict
+boundary touching is permitted, and clearance expands the candidate bounds.
+
+A dedicated CTest target covers unchanged placement, blocked-anchor fallback,
+stable ordering, terrain bounds, slope and height-variation rejection, dynamic
+collider filtering, touching/clearance semantics, budget exhaustion, invalid
+input, and repeatability.
+
+**Next stage:** connect this solver to the AI Creator's explicit opt-in placement
+request using inspected scene terrain and collider data. Preserve the existing
+explicit-coordinate path when auto-placement is not requested, and retain native
+executor collision validation as the final defense.
+
+
+## Native approved-plan integration (2026-12-27)
+
+The opt-in path is now carried end-to-end for a terrain-aware `set_transform`:
+the orchestrator accepts `auto_place=true` together with
+`terrain_entity_id`, `position`, `terrain_footprint_half_extents`,
+`terrain_max_slope_degrees`, and `terrain_max_height_variation`. It serializes
+the bounded search settings into the approved-plan record. For this terrain-aware
+case, the orchestrator deliberately does not pre-shift the requested position;
+the native editor has the authoritative live scene and performs the search.
+
+The native action parser accepts the explicit `AUTO` extension only when the
+terrain footprint contract is complete. The approved-plan executor reconstructs
+the referenced heightfield, snapshots static scene colliders, invokes
+`solveConstructionPlacement`, and applies the chosen world position. Existing
+explicit terrain snapping remains unchanged when `auto_place` is omitted or
+false. The executor's footprint/collider overlap check remains as a final
+defense, and any failure rolls back the scene snapshot.
+
+The dedicated native tests cover parser bounds, deterministic obstacle avoidance,
+and rollback when no candidate is available. Orchestrator tests cover serialization
+of the opt-in fields and rejection of incomplete terrain-auto-placement requests.

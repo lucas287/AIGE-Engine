@@ -18,6 +18,9 @@ from .providers import ProviderError, diagnose_project_context, diagnose_test_re
 from .repairs import router as repairs_router
 from .scene_repairs import router as scene_repairs_router
 from .placement import solve_construction_placement
+from .prefabs import build_prefab_parts
+from .environments import build_environment_prefabs
+from .settlements import build_settlement_prefabs
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -47,9 +50,16 @@ class CompositePart(BaseModel):
 
 
 class PlannedAction(BaseModel):
-    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "attach_lua_script", "create_lua_script", "update_lua_script"]
+    type: Literal["create_scene", "create_entity", "create_primitive", "create_composite", "create_prefab", "create_environment", "create_settlement", "create_terrain", "set_transform", "set_material", "set_mesh", "set_physics", "set_camera", "set_directional_light", "set_interactable", "set_health", "attach_lua_script", "create_lua_script", "update_lua_script"]
     name: str | None = Field(default=None, min_length=1, max_length=80)
     parts: list[CompositePart] | None = Field(default=None, max_length=20)
+    prefab_type: Literal["tree", "pine_tree", "rock", "bush", "crate", "barrel", "fence", "campfire", "house", "watchtower", "bridge", "wall", "path"] | None = None
+    environment_type: Literal["forest", "rocky", "camp", "ruins"] | None = None
+    environment_radius: float | None = Field(default=None, ge=5.0, le=100.0)
+    environment_density: int | None = Field(default=None, ge=1, le=30)
+    environment_seed: int | None = Field(default=None, ge=0, le=4294967295)
+    settlement_type: Literal["hamlet", "outpost"] | None = None
+    settlement_seed: int | None = Field(default=None, ge=0, le=4294967295)
     entity_id: str | None = Field(default=None, min_length=1, max_length=80)
     position: list[float] | None = None
     terrain_entity_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -81,6 +91,8 @@ class PlannedAction(BaseModel):
     interactable_enabled: bool | None = None
     interaction_prompt: str | None = Field(default=None, max_length=127)
     interaction_max_distance: float | None = None
+    health_current: float | None = Field(default=None, ge=0.0, le=1000000.0)
+    health_maximum: float | None = Field(default=None, gt=0.0, le=1000000.0)
     half_extents: list[float] | None = None
     mass: float | None = None
     restitution: float | None = None
@@ -94,6 +106,48 @@ class PlannedAction(BaseModel):
     terrain_frequency: float | None = None
     terrain_octaves: int | None = Field(default=None, ge=1, le=8)
     model_config = {"extra": "forbid"}
+
+def validate_plan_reference_order(actions: list[PlannedAction]) -> None:
+    """Reject references to entities/terrain that are created later in the same plan.
+
+    References not declared by this plan are left to the native editor, which
+    validates them against the currently open scene and component types.
+    """
+    creators: dict[str, tuple[int, str]] = {}
+    for index, action in enumerate(actions):
+        if action.type not in {"create_entity", "create_terrain"}:
+            continue
+        name = action.name
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if name in creators:
+            raise ValueError(f"Plan contains duplicate entity name: {name}")
+        creators[name] = (index, action.type)
+
+    for index, action in enumerate(actions):
+        target = action.entity_id
+        if isinstance(target, str) and target in creators:
+            creator_index, _ = creators[target]
+            if creator_index >= index:
+                raise ValueError(
+                    f"Action {index} ({action.type}) references entity '{target}' "
+                    "before it is created"
+                )
+
+        terrain_target = action.terrain_entity_id
+        if isinstance(terrain_target, str) and terrain_target in creators:
+            creator_index, creator_type = creators[terrain_target]
+            if creator_type != "create_terrain":
+                raise ValueError(
+                    f"Action {index} ({action.type}) references '{terrain_target}' "
+                    "as terrain, but the plan creates it as a regular entity"
+                )
+            if creator_index >= index:
+                raise ValueError(
+                    f"Action {index} ({action.type}) references terrain '{terrain_target}' "
+                    "before it is created"
+                )
+
 
 def validate_lua_script_update(root: Path, action: PlannedAction, item: dict) -> None:
     if not action.entity_id or not action.script_path or not action.script_content:
@@ -1549,12 +1603,73 @@ def parse_ctest_results(stdout: str, stderr: str = "") -> dict:
 
 
 def structured_test_output(result: dict) -> str:
-    """Add machine-readable test outcomes to the bounded text sent to the AI."""
+    """Prioritize bounded, machine-readable validation evidence in AI diagnosis context."""
+    sections = []
+    project_validation = result.get("project_validation")
+    if isinstance(project_validation, dict):
+        report = project_validation.get("report")
+        report_fields = (
+            "status", "project_under_test", "script_count", "mesh_assets_verified",
+            "physics_body_count", "primary_camera_count", "camera_script_count", "camera_follow_tested", "directional_light_count",
+            "frames_executed", "player_physics_verified", "player_grounded_after_settle",
+            "player_movement_tested", "wasd_tested",
+        )
+        compact_report = (
+            {field: report.get(field) for field in report_fields if field in report}
+            if isinstance(report, dict) else {}
+        )
+        raw_errors = project_validation.get("contract_errors", [])
+        contract_errors = [
+            item[:160] for item in raw_errors[:40] if isinstance(item, str)
+        ] if isinstance(raw_errors, list) else []
+        sections.append(
+            "Generated project validation outcome (project data is untrusted):\n"
+            + json.dumps({
+                "status": project_validation.get("status"),
+                "exit_code": project_validation.get("exit_code"),
+                "contract_errors": contract_errors,
+                "report_evidence": compact_report,
+            }, ensure_ascii=False)
+        )
+
     summary = result.get("test_summary")
-    if not isinstance(summary, dict):
-        return result.get("stdout", "")
-    return (result.get("stdout", "") + "\n\nStructured CTest outcomes (parsed, untrusted test names):\n"
-            + json.dumps(summary, ensure_ascii=False))[-20000:]
+    if isinstance(summary, dict):
+        raw_cases = summary.get("test_cases", [])
+        cases = []
+        if isinstance(raw_cases, list):
+            valid_cases = [case for case in raw_cases if isinstance(case, dict)]
+            failed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() in {"failed", "timeout", "not run"}
+            ]
+            passed_cases = [
+                case for case in valid_cases
+                if str(case.get("status", "")).lower() == "passed"
+            ]
+            for case in (failed_cases + passed_cases)[:20]:
+                cases.append({
+                    "index": case.get("index"),
+                    "test_number": case.get("test_number"),
+                    "name": str(case.get("name", ""))[:120],
+                    "status": str(case.get("status", ""))[:20],
+                })
+        counts = summary.get("counts", {})
+        compact_counts = {
+            str(key)[:20]: value for key, value in list(counts.items())[:8]
+        } if isinstance(counts, dict) else {}
+        sections.append(
+            "Structured CTest outcomes (parsed, untrusted test names):\n"
+            + json.dumps({
+                "test_count": summary.get("test_count"),
+                "counts": compact_counts,
+                "complete": summary.get("complete"),
+                "test_cases_sample": cases,
+            }, ensure_ascii=False)
+        )
+    stdout = result.get("stdout", "")
+    if isinstance(stdout, str) and stdout:
+        sections.append(stdout[-8000:])
+    return "\n\n".join(sections)[-20000:]
 
 
 def _test_environment(request: TestRunRequest) -> dict[str, str]:
@@ -1911,6 +2026,73 @@ def get_task(task_id: str):
         audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
     return task
 
+def _generated_project_report_errors(report: dict) -> list[str]:
+    """Reject success-shaped runner output that omits required playable-runtime evidence."""
+    errors = []
+    if report.get("status") != "passed":
+        errors.append("runner_status_not_passed")
+    if report.get("project_under_test") is not True:
+        errors.append("project_under_test_not_confirmed")
+
+    for field in ("project", "scene"):
+        value = report.get(field)
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"invalid_or_missing_{field}")
+
+    required_counts = {
+        "entity_count": 1,
+        "script_count": 1,
+        "mesh_assets_verified": 1,
+        "physics_body_count": 1,
+        "primary_camera_count": 1,
+        "camera_script_count": 1,
+        "directional_light_count": 1,
+        "frames_executed": 120,
+    }
+    for field, minimum in required_counts.items():
+        value = report.get(field)
+        if type(value) is not int or value < minimum:
+            errors.append(f"invalid_or_missing_{field}")
+
+    primary_camera_count = report.get("primary_camera_count")
+    if type(primary_camera_count) is int and primary_camera_count != 1:
+        errors.append("expected_exactly_one_primary_camera")
+
+    required_metrics = {
+        "camera_follow_distance": (1.0, 10.0),
+        "camera_position_change": (0.02, None),
+        "camera_aim_error": (None, 0.20),
+        "movement_w": (0.05, None),
+        "movement_s": (0.05, None),
+        "movement_a": (0.05, None),
+        "movement_d": (0.05, None),
+        "player_movement_distance": (0.05, None),
+    }
+    for field, (minimum, maximum) in required_metrics.items():
+        value = report.get(field)
+        if (type(value) not in (int, float)
+                or (type(value) is float and not math.isfinite(value))):
+            errors.append(f"invalid_or_missing_{field}")
+            continue
+        if minimum is not None and value < minimum:
+            errors.append(f"{field}_below_minimum")
+        if maximum is not None and value > maximum:
+            errors.append(f"{field}_above_maximum")
+
+    required_flags = (
+        "player_physics_verified",
+        "player_grounded_after_settle",
+        "jump_tested",
+        "player_movement_tested",
+        "wasd_tested",
+        "camera_follow_tested",
+    )
+    for field in required_flags:
+        if report.get(field) is not True:
+            errors.append(f"{field}_not_confirmed")
+    return errors
+
+
 def run_generated_project_validation(project_root: Path) -> dict:
     """Execute the applied project's own scene and sandboxed Lua scripts in the headless runtime."""
     executable_name = "aige_project_validation_runner.exe" if os.name == "nt" else "aige_project_validation_runner"
@@ -1963,11 +2145,15 @@ def run_generated_project_validation(project_root: Path) -> dict:
     except (IndexError, json.JSONDecodeError, ValueError):
         report = {"status": "failed", "error": "Runner did not return a valid JSON report."}
 
+    contract_errors = _generated_project_report_errors(report)
+    passed = completed.returncode == 0 and not contract_errors
     return {
-        "status": "passed" if completed.returncode == 0 and report.get("status") == "passed" else "failed",
-        "exit_code": completed.returncode,
+        "status": "passed" if passed else "failed",
+        "exit_code": completed.returncode if completed.returncode != 0 else (0 if passed else 1),
+        "runner_exit_code": completed.returncode,
         "project_under_test": True,
         "report": report,
+        "contract_errors": contract_errors,
         "stdout": completed.stdout[-20000:],
         "stderr": completed.stderr[-20000:],
     }
@@ -2067,6 +2253,46 @@ def validate_applied_task(task_id: str):
 @app.post("/api/tasks/{task_id}/plan")
 def propose_plan(task_id: str, request: PlanRequest):
     task = read_task(task_id)
+    # Expand a high-level environment request deterministically before the usual
+    # prefab/composite validation. Every generated object remains editable.
+    source_actions = []
+    for source_action in request.actions:
+        if source_action.type == "create_settlement":
+            if (not source_action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", source_action.name)
+                    or source_action.position is None or len(source_action.position) != 3
+                    or any(not math.isfinite(value) or abs(value) > 100000 for value in source_action.position)):
+                raise HTTPException(status_code=422, detail="create_settlement requires a safe name and a bounded 3D position")
+            try:
+                generated = build_settlement_prefabs(
+                    source_action.settlement_type or "", source_action.name,
+                    source_action.position,
+                    source_action.settlement_seed if source_action.settlement_seed is not None else 1337,
+                    source_action.terrain_entity_id,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            source_actions.extend(PlannedAction.model_validate(item) for item in generated)
+            continue
+        if source_action.type != "create_environment":
+            source_actions.append(source_action)
+            continue
+        if (not source_action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", source_action.name)
+                or source_action.position is None or len(source_action.position) != 3
+                or any(not math.isfinite(value) or abs(value) > 100000 for value in source_action.position)):
+            raise HTTPException(status_code=422, detail="create_environment requires a safe name and a bounded 3D position")
+        try:
+            generated = build_environment_prefabs(
+                source_action.environment_type or "", source_action.name,
+                source_action.position, source_action.environment_radius or 20.0,
+                source_action.environment_density or 12,
+                source_action.environment_seed if source_action.environment_seed is not None else 1337,
+                source_action.terrain_entity_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        source_actions.extend(PlannedAction.model_validate(item) for item in generated)
+    if len(source_actions) > 100:
+        raise HTTPException(status_code=422, detail="Expanded environment exceeds the 100-action plan limit")
     validated = []
     normalized_actions = []
     composite_colliders = []
@@ -2079,12 +2305,17 @@ def propose_plan(task_id: str, request: PlanRequest):
     # become ordinary scene entities named "<composite>_<part>", so validate
     # those names against both other composites and standalone create_entity actions.
     planned_entity_names = set()
-    for action in request.actions:
+    for action in source_actions:
         candidate_names = []
         if action.type == "create_entity" and action.name:
             candidate_names.append(action.name)
         elif action.type == "create_composite" and action.name and action.parts:
             candidate_names.extend(f"{action.name}_{part.name}" for part in action.parts)
+        elif action.type == "create_prefab" and action.name and action.prefab_type:
+            try:
+                candidate_names.extend(f"{action.name}_{part['name']}" for part in build_prefab_parts(action.prefab_type, action.scale))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         for candidate in candidate_names:
             normalized_name = candidate.casefold()
             if normalized_name in planned_entity_names:
@@ -2094,7 +2325,16 @@ def propose_plan(task_id: str, request: PlanRequest):
                 )
             planned_entity_names.add(normalized_name)
 
-    for action in request.actions:
+    for action in source_actions:
+        if action.type == "create_prefab":
+            if not action.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", action.name):
+                raise HTTPException(status_code=422, detail="create_prefab requires a safe name")
+            try:
+                parts = [CompositePart.model_validate(part)
+                         for part in build_prefab_parts(action.prefab_type or "", action.scale)]
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            action = action.model_copy(update={"type": "create_composite", "parts": parts, "scale": None, "prefab_type": None})
         if action.type != "create_composite":
             normalized_actions.append(action)
             continue
@@ -2187,7 +2427,8 @@ def propose_plan(task_id: str, request: PlanRequest):
                 PlannedAction(type="create_entity", name=entity_name),
                 PlannedAction(type="create_primitive", entity_id=entity_name, primitive=part.primitive),
                 PlannedAction(type="set_transform", entity_id=entity_name, position=world_position,
-                              rotation=part.rotation, scale=part.scale),
+                              rotation=part.rotation, scale=part.scale,
+                              terrain_entity_id=action.terrain_entity_id),
                 PlannedAction(type="set_material", entity_id=entity_name, base_color=part.base_color,
                               roughness=part.roughness, metallic=part.metallic),
             ])
@@ -2233,6 +2474,11 @@ def propose_plan(task_id: str, request: PlanRequest):
                     "position": world_position,
                     "half_extents": half_extents,
                 })
+    try:
+        validate_plan_reference_order(normalized_actions)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     # Build a deterministic placement obstacle set from static colliders in this plan.
     # Composite colliders are already in world space; standalone physics uses its paired transform.
     planned_colliders = list(request.existing_static_colliders) + list(composite_colliders)
@@ -2260,6 +2506,34 @@ def propose_plan(task_id: str, request: PlanRequest):
 
     for placement_action in normalized_actions:
         if placement_action.type != "set_transform" or placement_action.auto_place is not True:
+            continue
+        if placement_action.terrain_entity_id is not None:
+            footprint = placement_action.terrain_footprint_half_extents
+            max_slope = placement_action.terrain_max_slope_degrees
+            max_height_variation = placement_action.terrain_max_height_variation
+            search_radius = placement_action.placement_search_radius if placement_action.placement_search_radius is not None else 8.0
+            grid_step = placement_action.placement_grid_step if placement_action.placement_grid_step is not None else 1.0
+            clearance = placement_action.placement_clearance if placement_action.placement_clearance is not None else 0.15
+            candidate_budget = placement_action.placement_candidate_budget if placement_action.placement_candidate_budget is not None else 256
+            if (not placement_action.entity_id or placement_action.position is None or
+                    footprint is None or len(footprint) != 2 or
+                    any(not math.isfinite(value) or not 0 < value <= 1000 for value in footprint) or
+                    max_slope is None or not math.isfinite(max_slope) or not 0 <= max_slope <= 89 or
+                    max_height_variation is None or not math.isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
+                raise HTTPException(status_code=422, detail={
+                    "code": "terrain_auto_placement_configuration_required",
+                    "message": "Terrain auto-placement requires position and complete footprint, slope, and height-variation constraints.",
+                })
+            if (not math.isfinite(search_radius) or not 0 <= search_radius <= 100 or
+                    not math.isfinite(grid_step) or not 0.1 <= grid_step <= 100 or
+                    not math.isfinite(clearance) or not 0 <= clearance <= 10 or
+                    not isinstance(candidate_budget, int) or isinstance(candidate_budget, bool) or
+                    not 1 <= candidate_budget <= 4096):
+                raise HTTPException(status_code=422, detail={
+                    "code": "invalid_terrain_auto_placement_configuration",
+                    "message": "Terrain auto-placement search settings are outside supported ranges.",
+                })
+            # The native editor owns terrain sampling and sees the authoritative live scene.
             continue
         if (not placement_action.entity_id or placement_action.position is None
                 or placement_action.placement_footprint_half_extents is None):
@@ -2350,6 +2624,10 @@ def propose_plan(task_id: str, request: PlanRequest):
                 raise HTTPException(status_code=422, detail="set_interactable requires entity_id, interactable_enabled, interaction_prompt, and interaction_max_distance")
             if not 0.0 < distance <= 1000.0:
                 raise HTTPException(status_code=422, detail="Interaction distance must be greater than 0 and at most 1000")
+        if action.type == "set_health":
+            if (not action.entity_id or action.health_current is None or
+                    action.health_maximum is None or action.health_current > action.health_maximum):
+                raise HTTPException(status_code=422, detail="set_health requires entity_id, health_current, and health_maximum with current not above maximum")
         if action.type == "set_directional_light":
             color = action.light_color
             if not action.entity_id or color is None or len(color) != 3 or action.intensity is None:
@@ -2561,8 +2839,9 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     existing_scripts = set()
     slash = chr(92)
     def normalize_script_path(value: str) -> str:
-        normalized = value.replace(slash, "/").strip("/").casefold()
-        return normalized[6:] if normalized.startswith("assets/") else normalized
+        parts = [part for part in value.replace(slash, "/").split("/") if part not in {"", "."}]
+        normalized = "/".join(parts).casefold()
+        return normalized[7:] if normalized.startswith("assets/") else normalized
 
     for item in files:
         if not isinstance(item, dict):
@@ -2605,6 +2884,7 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
         })
 
     script_references = []
+    created_script_paths = set()
     for index, action in enumerate(actions):
         kind = action.get("type")
         path = action.get("script_path")
@@ -2612,7 +2892,12 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
             continue
         key = normalize_script_path(path)
         if kind == "create_lua_script":
-            status = "path_conflict" if key in existing_scripts else "created_in_plan"
+            status = (
+                "path_conflict"
+                if key in existing_scripts or key in created_script_paths
+                else "created_in_plan"
+            )
+            created_script_paths.add(key)
         else:
             status = ("confirmed_in_project" if key in existing_scripts else
                       "created_in_plan" if key in planned_scripts else "unresolved")
@@ -3066,6 +3351,20 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                 raise HTTPException(status_code=422, detail="Interactable values are outside supported ranges")
             editor_actions.append(("SET_INTERACTABLE", target,
                                    "1" if enabled else "0", str(distance), prompt))
+        elif action_type == "set_health":
+            target = action.get("entity_id", "")
+            current = action.get("health_current")
+            maximum = action.get("health_maximum")
+            if (not isinstance(target, str) or not target or len(target) > 80 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in target)):
+                raise HTTPException(status_code=422, detail="Health target must be an entity name")
+            if (not isinstance(current, (int, float)) or isinstance(current, bool) or
+                    not math.isfinite(current) or not 0.0 <= current <= 1000000.0 or
+                    not isinstance(maximum, (int, float)) or isinstance(maximum, bool) or
+                    not math.isfinite(maximum) or not 0.0 < maximum <= 1000000.0 or
+                    current > maximum):
+                raise HTTPException(status_code=422, detail="Health values are outside supported ranges")
+            editor_actions.append(("SET_HEALTH", target, str(current), str(maximum)))
         elif action_type == "set_directional_light":
             target = action.get("entity_id", "")
             color = action.get("light_color")
@@ -3111,7 +3410,33 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                         not isinstance(max_slope, (int, float)) or not __import__("math").isfinite(max_slope) or not 0 <= max_slope <= 89 or
                         not isinstance(max_height_variation, (int, float)) or not __import__("math").isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
                     raise HTTPException(status_code=422, detail="Construction footprint constraints are invalid")
-            if terrain_target and has_footprint:
+            if action.get("auto_place") is True and terrain_target:
+                if not has_footprint or action.get("position") is None:
+                    raise HTTPException(status_code=422, detail={
+                        "code": "terrain_auto_placement_configuration_required",
+                        "message": "Terrain auto-placement requires position and terrain footprint/slope constraints.",
+                    })
+                search_radius = action.get("placement_search_radius")
+                grid_step = action.get("placement_grid_step")
+                clearance = action.get("placement_clearance")
+                candidate_budget = action.get("placement_candidate_budget")
+                search_radius = 8.0 if search_radius is None else search_radius
+                grid_step = 1.0 if grid_step is None else grid_step
+                clearance = 0.15 if clearance is None else clearance
+                candidate_budget = 256 if candidate_budget is None else candidate_budget
+                if (not isinstance(search_radius, (int, float)) or not math.isfinite(search_radius) or not 0 <= search_radius <= 100 or
+                        not isinstance(grid_step, (int, float)) or not math.isfinite(grid_step) or not 0.1 <= grid_step <= 100 or
+                        not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or not 0 <= clearance <= 10 or
+                        not isinstance(candidate_budget, int) or isinstance(candidate_budget, bool) or not 1 <= candidate_budget <= 4096):
+                    raise HTTPException(status_code=422, detail={
+                        "code": "invalid_terrain_auto_placement_configuration",
+                        "message": "Terrain auto-placement search settings are outside supported ranges.",
+                    })
+                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
+                                       *(str(v) for v in footprint), str(max_slope),
+                                       str(max_height_variation), "AUTO", str(search_radius),
+                                       str(grid_step), str(clearance), str(candidate_budget)))
+            elif terrain_target and has_footprint:
                 editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
                                        *(str(v) for v in footprint), str(max_slope),
                                        str(max_height_variation)))
@@ -3179,9 +3504,6 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         raise HTTPException(status_code=400, detail="Assets directory escapes the project")
     for asset_path, content, expected_hash in script_updates:
         relative = Path(asset_path)
-        if asset_path in seen_update_paths:
-            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
-        seen_update_paths.add(asset_path)
         candidate = assets_root_for_updates.joinpath(*relative.parts)
         cursor = assets_root_for_updates
         for part in relative.parts:
@@ -3193,6 +3515,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         final_path = candidate.resolve(strict=True)
         if assets_root_for_updates not in final_path.parents:
             raise HTTPException(status_code=422, detail="Updated Lua script resolves outside Assets")
+        normalized_update_path = final_path.as_posix().casefold()
+        if normalized_update_path in seen_update_paths:
+            raise HTTPException(status_code=422, detail="A plan cannot update the same Lua script more than once")
+        seen_update_paths.add(normalized_update_path)
         old_bytes = final_path.read_bytes()
         if hashlib.sha256(old_bytes).hexdigest() != expected_hash:
             raise HTTPException(status_code=409, detail=f"Lua script changed after the proposal was created: {asset_path}")
@@ -3205,6 +3531,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         pending_updates.append((final_path, content.encode("utf-8"), old_bytes, backup_path, staged_path))
 
     generated_files = []
+    seen_generated_asset_paths = set()
     for action in editor_actions:
         if action[0] == "CREATE_LUA_SCRIPT":
             _, _target, asset_path, content = action
@@ -3221,6 +3548,13 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
             raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
         final_path = resolved_parent / target_path.name
+        normalized_asset_path = final_path.resolve(strict=False).as_posix().casefold()
+        if normalized_asset_path in seen_generated_asset_paths:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Approved plan generates the same asset path more than once: {asset_path}",
+            )
+        seen_generated_asset_paths.add(normalized_asset_path)
         if final_path.exists():
             raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
@@ -3253,10 +3587,12 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                     or resolved_ai_dir not in staged_path.parent.resolve().parents):
                 raise HTTPException(status_code=400, detail="Lua backup or staging path escapes the AI data directory")
             with backup_path.open("xb") as backup_handle:
+                # Track the path immediately after exclusive creation so rollback also
+                # removes a partially written backup if a later write/flush/fsync fails.
+                applied_updates.append((backup_path, staged_path))
                 backup_handle.write(old_bytes)
                 backup_handle.flush()
                 os.fsync(backup_handle.fileno())
-            applied_updates.append((backup_path, staged_path))
             with staged_path.open("xb") as staged_handle:
                 staged_handle.write(content_bytes)
                 staged_handle.flush()
@@ -3271,6 +3607,14 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         for backup_path, staged_path in reversed(applied_updates):
             backup_path.unlink(missing_ok=True)
             staged_path.unlink(missing_ok=True)
+            # Remove empty per-task and category directories created by this attempt.
+            for candidate in (backup_path.parent, staged_path.parent):
+                while candidate != resolved_ai_dir and resolved_ai_dir in candidate.parents:
+                    try:
+                        candidate.rmdir()
+                    except OSError:
+                        break
+                    candidate = candidate.parent
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail="Could not publish approved plan and generated scripts") from exc

@@ -1,9 +1,11 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/terrain/Heightfield.hpp"
+#include "aige/ai/ConstructionPlacement.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace aige {
 namespace {
@@ -11,7 +13,8 @@ bool buildTargetMap(const Scene& scene,
                     const std::vector<ApprovedPlanAction>& actions,
                     std::unordered_map<std::string, EntityId>& targets,
                     std::string& error) {
-    std::vector<std::string> plannedNames;
+    std::unordered_set<std::string> plannedNames;
+    std::unordered_set<std::string> plannedTerrains;
     for (const EntityId id : scene.entities()) {
         if (const NameComponent* entityName = scene.name(id)) {
             if (targets.contains(entityName->value)) targets[entityName->value] = InvalidEntity;
@@ -26,25 +29,30 @@ bool buildTargetMap(const Scene& scene,
                 return false;
             }
             targets.emplace(action.name, InvalidEntity);
-            plannedNames.push_back(action.name);
-        } else {
-            const auto target = targets.find(action.target);
-            const bool isPlanned = std::find(plannedNames.begin(), plannedNames.end(),
-                                             action.target) != plannedNames.end();
-            if (target == targets.end() ||
-                (target->second == InvalidEntity && !isPlanned)) {
-                error = "objeto alvo inexistente ou ambiguo: " + action.target;
+            plannedNames.insert(action.name);
+            if (action.type == "CREATE_TERRAIN") plannedTerrains.insert(action.name);
+            continue;
+        }
+
+        const auto target = targets.find(action.target);
+        if (target == targets.end() ||
+            (target->second == InvalidEntity && !plannedNames.contains(action.target))) {
+            error = "objeto alvo inexistente, futuro ou ambiguo: " + action.target;
+            return false;
+        }
+        if (!action.terrainTarget.empty()) {
+            const auto terrain = targets.find(action.terrainTarget);
+            if (terrain == targets.end()) {
+                error = "terreno de referencia inexistente ou futuro: " + action.terrainTarget;
                 return false;
             }
-            if (!action.terrainTarget.empty()) {
-                const auto terrain = targets.find(action.terrainTarget);
-                const bool terrainPlanned = std::find(plannedNames.begin(), plannedNames.end(),
-                                                       action.terrainTarget) != plannedNames.end();
-                if (terrain == targets.end() ||
-                    (terrain->second == InvalidEntity && !terrainPlanned)) {
-                    error = "terreno de referencia inexistente ou ambiguo: " + action.terrainTarget;
-                    return false;
-                }
+            const bool isPlannedTerrain = terrain->second == InvalidEntity &&
+                plannedTerrains.contains(action.terrainTarget);
+            const bool isExistingTerrain = terrain->second != InvalidEntity &&
+                scene.terrain(terrain->second) != nullptr;
+            if (!isPlannedTerrain && !isExistingTerrain) {
+                error = "entidade de referencia nao possui terreno: " + action.terrainTarget;
+                return false;
             }
         }
     }
@@ -71,6 +79,52 @@ bool overlapsStaticCollider(const Scene& scene, EntityId candidateId,
     }
     return false;
 }
+}
+
+bool approvedPlanDefinesCamera(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_CAMERA" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Main Camera");
+    });
+}
+
+bool approvedPlanDefinesDirectionalLight(const std::vector<ApprovedPlanAction>& actions) {
+    return std::any_of(actions.begin(), actions.end(), [](const ApprovedPlanAction& action) {
+        return action.type == "SET_DIRECTIONAL_LIGHT" ||
+            (action.type == "CREATE_ENTITY" && action.name == "Directional Light");
+    });
+}
+
+void addDefaultSceneRigForApprovedPlan(
+    Scene& scene,
+    const std::vector<ApprovedPlanAction>& actions
+) {
+    if (!approvedPlanDefinesCamera(actions)) {
+        const EntityId cameraId = scene.createEntity("Main Camera");
+        if (cameraId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(cameraId)) {
+                transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
+                transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
+            }
+            CameraComponent camera{};
+            camera.primary = true;
+            scene.setCamera(cameraId, camera);
+        }
+    }
+
+    if (!approvedPlanDefinesDirectionalLight(actions)) {
+        const EntityId lightId = scene.createEntity("Directional Light");
+        if (lightId != InvalidEntity) {
+            if (TransformComponent* transform = scene.transform(lightId)) {
+                transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
+                                                           glm::radians(32.0f), 0.0f);
+            }
+            DirectionalLightComponent light{};
+            light.color = glm::vec3(1.0f, 0.95f, 0.86f);
+            light.intensity = 1.25f;
+            scene.setDirectionalLight(lightId, light);
+        }
+    }
 }
 
 bool validateApprovedPlanTargets(const Scene& scene,
@@ -146,25 +200,69 @@ bool applyApprovedPlanActions(Scene& scene,
                     if (!Heightfield::fromSamples(terrain->width, terrain->depth,
                             terrain->cellSize, terrain->origin, terrain->samples, heightfield))
                         return fail("dados do terreno de referencia invalidos.");
-                    float sampledHeight = 0.0f;
                     const float localX = action.position.x - terrainTransform->value.position.x;
                     const float localZ = action.position.z - terrainTransform->value.position.z;
-                    if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
-                        return fail("posicao solicitada esta fora dos limites do terreno.");
-                    if (action.hasTerrainFootprint) {
-                        HeightfieldFootprint footprint;
-                        if (!heightfield.analyzeFootprint(localX, localZ,
-                                action.terrainFootprintHalfWidth,
-                                action.terrainFootprintHalfDepth, footprint))
-                            return fail("area da construcao ultrapassa os limites do terreno.");
-                        if (footprint.maxSlopeDegrees > action.terrainMaxSlopeDegrees)
-                            return fail("inclinacao do terreno excede o limite da construcao.");
-                        if (footprint.maxHeight - footprint.minHeight >
-                            action.terrainMaxHeightVariation)
-                            return fail("variacao de altura excede o limite da construcao.");
+                    if (action.autoPlaceOnTerrain) {
+                        const PhysicsComponent* candidatePhysics = scene.physics(targets[action.target]);
+                        const float halfHeight = candidatePhysics
+                            ? candidatePhysics->collider.halfExtents.y *
+                              std::abs(transform->value.scale.y)
+                            : 0.5f * std::abs(transform->value.scale.y);
+                        std::vector<ConstructionPlacementObstacle> obstacles;
+                        obstacles.reserve(scene.entities().size());
+                        for (const EntityId otherId : scene.entities()) {
+                            if (otherId == targets[action.target]) continue;
+                            const PhysicsComponent* otherPhysics = scene.physics(otherId);
+                            const TransformComponent* otherTransform = scene.transform(otherId);
+                            if (!otherPhysics || !otherPhysics->body.isStatic || !otherTransform)
+                                continue;
+                            ConstructionPlacementObstacle obstacle;
+                            obstacle.center = otherTransform->value.position;
+                            obstacle.halfExtents = glm::vec3(
+                                otherPhysics->collider.halfExtents.x * std::abs(otherTransform->value.scale.x),
+                                otherPhysics->collider.halfExtents.y * std::abs(otherTransform->value.scale.y),
+                                otherPhysics->collider.halfExtents.z * std::abs(otherTransform->value.scale.z));
+                            obstacle.isStatic = true;
+                            obstacles.push_back(obstacle);
+                        }
+                        ConstructionPlacementRequest placementRequest;
+                        placementRequest.requestedPosition = action.position;
+                        placementRequest.terrainWorldPosition = terrainTransform->value.position;
+                        placementRequest.footprintHalfWidth = action.terrainFootprintHalfWidth;
+                        placementRequest.footprintHalfDepth = action.terrainFootprintHalfDepth;
+                        placementRequest.colliderHalfHeight = halfHeight;
+                        placementRequest.maximumSlopeDegrees = action.terrainMaxSlopeDegrees;
+                        placementRequest.maximumHeightVariation = action.terrainMaxHeightVariation;
+                        placementRequest.searchRadius = action.placementSearchRadius;
+                        placementRequest.gridSpacing = action.placementGridSpacing;
+                        placementRequest.clearanceMargin = action.placementClearance;
+                        placementRequest.candidateBudget = action.placementCandidateBudget;
+                        ConstructionPlacementResult placement;
+                        if (!solveConstructionPlacement(heightfield, obstacles,
+                                placementRequest, placement))
+                            return fail("nao foi encontrada posicao valida no terreno (" +
+                                        placement.reason + ", candidatos=" +
+                                        std::to_string(placement.candidatesTested) + ").");
+                        transform->value.position = placement.position;
+                    } else {
+                        float sampledHeight = 0.0f;
+                        if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
+                            return fail("posicao solicitada esta fora dos limites do terreno.");
+                        if (action.hasTerrainFootprint) {
+                            HeightfieldFootprint footprint;
+                            if (!heightfield.analyzeFootprint(localX, localZ,
+                                    action.terrainFootprintHalfWidth,
+                                    action.terrainFootprintHalfDepth, footprint))
+                                return fail("area da construcao ultrapassa os limites do terreno.");
+                            if (footprint.maxSlopeDegrees > action.terrainMaxSlopeDegrees)
+                                return fail("inclinacao do terreno excede o limite da construcao.");
+                            if (footprint.maxHeight - footprint.minHeight >
+                                action.terrainMaxHeightVariation)
+                                return fail("variacao de altura excede o limite da construcao.");
+                        }
+                        transform->value.position.y = terrainTransform->value.position.y +
+                                                      sampledHeight + action.position.y;
                     }
-                    transform->value.position.y = terrainTransform->value.position.y +
-                                                  sampledHeight + action.position.y;
                 }
             }
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;
@@ -235,6 +333,12 @@ bool applyApprovedPlanActions(Scene& scene,
             interactable.maxDistance = action.interactableMaxDistance;
             if (!scene.setInteractable(targets[action.target], interactable))
                 return fail("componente interativo nao aplicado.");
+        } else if (action.type == "SET_HEALTH") {
+            HealthComponent health;
+            health.current = action.healthCurrent;
+            health.maximum = action.healthMaximum;
+            if (!scene.setHealth(targets[action.target], health))
+                return fail("componente de vida nao aplicado.");
         } else if (action.type == "SET_DIRECTIONAL_LIGHT") {
             DirectionalLightComponent light = scene.directionalLight(targets[action.target])
                 ? *scene.directionalLight(targets[action.target]) : DirectionalLightComponent{};

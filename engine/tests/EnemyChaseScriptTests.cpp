@@ -23,6 +23,8 @@ int main() {
     aige::Scene scene;
     const aige::EntityId enemy = scene.createEntity("Enemy");
     const aige::EntityId player = scene.createEntity("Player");
+    check(scene.setHealth(enemy, {60.0f, 60.0f}),
+          "give the enemy health so its controller recognizes it as alive");
     check(scene.setMesh(player, "Assets/player.obj"),
           "mark the player as a detectable mesh");
     check(scene.setHealth(player, {100.0f, 100.0f}),

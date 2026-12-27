@@ -4,6 +4,7 @@
 #include "aige/ai/ApprovedPlanAction.hpp"
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/ai/ApprovedPlanReceipt.hpp"
+#include "aige/ai/ApprovedPlanCoordinator.hpp"
 #include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
@@ -618,32 +619,6 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
 }
 }
 
-static void addDefaultSceneRig(Scene& scene) {
-    const EntityId cameraId = scene.createEntity("Main Camera");
-    if (cameraId != InvalidEntity) {
-        if (TransformComponent* transform = scene.transform(cameraId)) {
-            transform->value.position = glm::vec3(0.0f, 2.0f, 6.0f);
-            transform->value.rotationEuler = glm::vec3(glm::radians(-18.0f), 0.0f, 0.0f);
-        }
-        CameraComponent camera{};
-        camera.primary = true;
-        scene.setCamera(cameraId, camera);
-    }
-
-    const EntityId lightId = scene.createEntity("Directional Light");
-    if (lightId != InvalidEntity) {
-        if (TransformComponent* transform = scene.transform(lightId)) {
-            transform->value.rotationEuler = glm::vec3(glm::radians(-48.0f),
-                                                       glm::radians(32.0f), 0.0f);
-        }
-        DirectionalLightComponent light{};
-        light.color = glm::vec3(1.0f, 0.95f, 0.86f);
-        light.intensity = 1.25f;
-        scene.setDirectionalLight(lightId, light);
-    }
-}
-
-
 bool Editor::initialize(Window& window) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -914,7 +889,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
     }
 
     Scene initialScene;
-    addDefaultSceneRig(initialScene);
+    addDefaultSceneRigForApprovedPlan(initialScene, {});
     initialScene.createEntity("First Entity");
     const std::string scenePath = (created.rootPath() / created.defaultScene()).string();
     if (!initialScene.saveToFile(scenePath)) {
@@ -958,7 +933,7 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
             return false;
         }
     } else {
-        addDefaultSceneRig(projectScene);
+        addDefaultSceneRigForApprovedPlan(projectScene, {});
         projectScene.createEntity("First Entity");
         if (!projectScene.saveToFile(scenePath)) {
             statusMessage_ = "Nao foi possivel criar a cena inicial do projeto.";
@@ -2951,71 +2926,44 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     const std::filesystem::path planPath =
         currentProject_.rootPath() / ".aige" / "ai" / "approved.plan";
-    std::filesystem::path processingPath = planPath;
-    processingPath += ".processing";
+    ApprovedPlanPreparation prepared =
+        prepareApprovedPlan(currentProject_.rootPath());
+    if (prepared.status == ApprovedPlanPrepareStatus::NoWork) return;
+    if (prepared.status == ApprovedPlanPrepareStatus::Recovered) {
+        statusMessage_ = "Recuperacao concluida: recibo confirmado e marcador temporario removido.";
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::RecoveryBlocked) {
+        statusMessage_ = "Existe uma tarefa interrompida da IA sem confirmacao segura. " +
+            prepared.message + " O plano foi preservado e nao sera executado novamente automaticamente.";
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::InvalidPlan) {
+        statusMessage_ = "Plano da IA recusado: " + prepared.message;
+        return;
+    }
+    if (prepared.status == ApprovedPlanPrepareStatus::ClaimFailed) {
+        statusMessage_ = "Nao foi possivel reservar o plano aprovado da IA: " + prepared.message;
+        return;
+    }
+
+    const std::filesystem::path processingPath = prepared.processingPath;
+    const std::string taskId = prepared.taskId;
+    std::vector<ApprovedPlanAction>& actions = prepared.actions;
     std::error_code filesystemError;
 
-    // A leftover processing plan is never replayed blindly. If its exact receipt
-    // exists, the previous run completed and only cleanup was interrupted.
-    if (std::filesystem::is_regular_file(processingPath, filesystemError) && !filesystemError) {
-        std::ifstream recoveryInput(processingPath, std::ios::binary);
-        std::string recoveryTaskId;
-        std::vector<ApprovedPlanAction> recoveryActions;
-        std::string recoveryError;
-        if (recoveryInput && readApprovedPlanDocument(
-                recoveryInput, recoveryTaskId, recoveryActions, recoveryError) &&
-            approvedPlanReceiptMatches(
-                currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt",
-                recoveryTaskId, recoveryActions.size())) {
-            recoveryInput.close();
-            std::filesystem::remove(processingPath, filesystemError);
-            statusMessage_ = filesystemError
-                ? "Tarefa da IA ja estava concluida; nao foi possivel limpar o marcador de recuperacao."
-                : "Recuperacao concluida: recibo confirmado e marcador temporario removido.";
-        } else {
-            statusMessage_ = "Existe uma tarefa interrompida da IA sem recibo correspondente. "
-                             "Ela foi preservada e nao sera executada novamente automaticamente.";
-        }
-        return;
-    }
-    filesystemError.clear();
-    if (!std::filesystem::is_regular_file(planPath, filesystemError) || filesystemError) return;
-
-    const auto fileSize = std::filesystem::file_size(planPath, filesystemError);
-    if (filesystemError || fileSize == 0 || fileSize > 32 * 1024) {
-        statusMessage_ = "Plano da IA recusado: arquivo invalido ou grande demais.";
-        std::filesystem::remove(planPath, filesystemError);
-        return;
-    }
-
-    std::ifstream file(planPath, std::ios::binary);
-    if (!file) return;
-    const std::string contents((std::istreambuf_iterator<char>(file)),
-                               std::istreambuf_iterator<char>());
-    file.close();
-
-    std::filesystem::remove(processingPath, filesystemError);
-    filesystemError.clear();
-    std::filesystem::rename(planPath, processingPath, filesystemError);
-    if (filesystemError) return;
-
     const auto rejectPlan = [&](const std::string& reason) {
-        std::filesystem::path rejectedPath = planPath;
-        rejectedPath += ".rejected";
-        std::error_code ignored;
-        std::filesystem::remove(rejectedPath, ignored);
-        std::filesystem::rename(processingPath, rejectedPath, ignored);
-        statusMessage_ = "Plano da IA recusado: " + reason;
+        std::filesystem::path rejectedPath;
+        std::string quarantineError;
+        if (quarantineApprovedPlanFile(processingPath, planPath,
+                                       rejectedPath, quarantineError)) {
+            statusMessage_ = "Plano da IA recusado: " + reason +
+                " Arquivo preservado em " + rejectedPath.filename().string() + ".";
+        } else {
+            statusMessage_ = "Plano da IA recusado: " + reason +
+                " O plano permanece em .processing: " + quarantineError;
+        }
     };
-
-    std::istringstream input(contents);
-    std::string taskId;
-    std::vector<ApprovedPlanAction> actions;
-    std::string documentError;
-    if (!readApprovedPlanDocument(input, taskId, actions, documentError)) {
-        rejectPlan(documentError);
-        return;
-    }
 
     // The document reader validates the complete protocol before any filesystem work.
     // Keep project-bound path checks and Lua source validation in the editor layer.
@@ -3120,7 +3068,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         if (std::filesystem::exists(generatedScenePath, sceneError) || sceneError) {
             rejectPlan("a cena de destino ja existe ou nao pode ser verificada."); return;
         }
-        addDefaultSceneRig(generatedScene);
+        addDefaultSceneRigForApprovedPlan(generatedScene, actions);
         workingScene = &generatedScene;
     }
     Scene& activeScene = *workingScene;
@@ -3176,25 +3124,41 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     // Commit with a same-volume Windows replace. If any replacement fails, restore prior files from backups.
     std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
+    const auto rollbackCommittedScriptUpdates = [&]() {
+        bool complete = true;
+        for (auto it = committedScriptUpdates.rbegin();
+             it != committedScriptUpdates.rend(); ++it) {
+            const auto restoreTemp = it->first.parent_path() /
+                (it->first.filename().wstring() + L"." +
+                 std::filesystem::path(taskId).wstring() + L".restore.tmp");
+            std::error_code restoreError;
+            std::filesystem::remove(restoreTemp, restoreError);
+            restoreError.clear();
+            std::filesystem::copy_file(it->second, restoreTemp,
+                std::filesystem::copy_options::none, restoreError);
+            if (restoreError ||
+                !MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                complete = false;
+                std::error_code cleanupError;
+                std::filesystem::remove(restoreTemp, cleanupError);
+            }
+        }
+        return complete;
+    };
     for (const auto& action : actions) {
         if (action.type != "UPDATE_LUA_SCRIPT") continue;
         const auto destination = pendingScriptUpdates.front().second;
         pendingScriptUpdates.erase(pendingScriptUpdates.begin());
         if (!MoveFileExW(action.stagedScriptFile.c_str(), destination.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            for (auto it = committedScriptUpdates.rbegin(); it != committedScriptUpdates.rend(); ++it) {
-                const auto restoreTemp = it->first.parent_path() /
-                    (it->first.filename().wstring() + L"." + std::filesystem::path(taskId).wstring() + L".restore.tmp");
-                std::error_code restoreError;
-                std::filesystem::copy_file(it->second, restoreTemp,
-                    std::filesystem::copy_options::none, restoreError);
-                if (!restoreError) {
-                    MoveFileExW(restoreTemp.c_str(), it->first.c_str(),
-                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-                }
-            }
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             activeScene.restoreSnapshot(before);
             rejectPlan("nao foi possivel aplicar a atualizacao Lua; a versao anterior foi restaurada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
             return;
         }
         committedScriptUpdates.emplace_back(destination, action.scriptBackupFile);
@@ -3202,10 +3166,45 @@ void Editor::processApprovedAiPlan(Scene& scene) {
 
     if (createsScene) {
         if (!activeScene.saveToFile(generatedScenePath.string())) {
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
             activeScene.restoreSnapshot(before);
             rejectPlan("nao foi possivel salvar a nova cena; a cena anterior foi preservada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
             return;
         }
+
+        // A generated scene must also become the project's startup scene; otherwise
+        // reopening the project would silently load the old default scene.
+        Project updatedProject = currentProject_;
+        const auto relativeScenePath =
+            generatedScenePath.lexically_relative(currentProject_.rootPath()).generic_string();
+        std::string projectSaveError;
+        const bool validStartupScenePath =
+            !relativeScenePath.empty() && updatedProject.setDefaultScene(relativeScenePath);
+        if (!validStartupScenePath) {
+            projectSaveError = "caminho relativo da nova cena invalido.";
+        }
+        if (!validStartupScenePath || !updatedProject.save(&projectSaveError)) {
+            std::error_code cleanupError;
+            const bool removedGeneratedScene =
+                std::filesystem::remove(generatedScenePath, cleanupError);
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
+            rejectPlan("a cena foi gerada, mas nao foi possivel defini-la como cena inicial do projeto: " +
+                       projectSaveError);
+            if (!removedGeneratedScene || cleanupError) {
+                statusMessage_ += " O arquivo gerado foi preservado em Scenes para recuperacao manual.";
+            }
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
+            return;
+        }
+        currentProject_ = std::move(updatedProject);
+
         // Switching scenes must also tear down any runtime state owned by the old scene.
         if (playModeEnabled_) stopPlayMode(scene);
         scriptSystem_.stop();
@@ -3223,23 +3222,33 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         selectedEntity_ = lastCreated;
         focusAllRequest_ = true;
     } else {
+        // An AI task is not complete until its scene changes survive an editor restart.
+        // Scene::saveToFile writes through a temporary file and preserves the prior scene
+        // if replacing it fails, so the success receipt must remain strictly after this.
+        if (!activeScene.saveToFile(currentScenePath_)) {
+            activeScene.restoreSnapshot(before);
+            const bool scriptRollbackComplete = rollbackCommittedScriptUpdates();
+            rejectPlan("nao foi possivel persistir a cena modificada; a confirmacao da IA foi cancelada.");
+            if (!scriptRollbackComplete) {
+                statusMessage_ += " ATENCAO: a restauracao de pelo menos um script Lua falhou; "
+                                  "os backups aprovados foram preservados em .aige/ai/backups.";
+            }
+            return;
+        }
         if (lastCreated != InvalidEntity) selectedEntity_ = lastCreated;
-        sceneDirty_ = true;
+        sceneDirty_ = false;
     }
     statusMessage_ = createsScene
         ? "IA criou e abriu a cena " + generatedScenePath.filename().string() + " com " +
             std::to_string(actions.size() - 1) + " acao(oes) de construcao. Tarefa: " + taskId
         : "IA aplicou " + std::to_string(actions.size()) +
             " acao(oes) aprovadas na cena. Tarefa: " + taskId;
-    const std::filesystem::path resultPath =
-        currentProject_.rootPath() / ".aige" / "ai" / "last_result.txt";
     std::string receiptError;
-    if (!writeApprovedPlanReceipt(resultPath, taskId, actions.size(), receiptError)) {
+    if (!completeApprovedPlan(prepared, currentProject_.rootPath(), receiptError)) {
         statusMessage_ = "Cena aplicada, mas a confirmacao da IA falhou: " +
                          receiptError + " O plano foi preservado em .processing.";
         return;
     }
-    std::filesystem::remove(processingPath, filesystemError);
 }
 
 void Editor::render(Scene& scene) {

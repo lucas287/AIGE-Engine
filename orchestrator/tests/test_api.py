@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import pytest
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
@@ -334,6 +335,8 @@ def test_playable_scene_report_passes_complete_player_setup():
 def test_player_spawn_clearance_passes_when_player_stands_above_floor():
     actions = [
         {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "create_entity", "name": "Sun"},
         {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
         {"type": "set_physics", "entity_id": "Player", "half_extents": [0.4, 0.9, 0.4],
          "is_static": False, "use_gravity": True},
@@ -578,6 +581,76 @@ def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
     assert len(response.json()["plan"]) == 2
     assert "not been executed" in response.json()["note"]
 
+def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar e posicionar o jogador"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0]},
+    ]})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "planned"
+    assert len(response.json()["plan"]) == 2
+
+
+def test_plan_rejects_forward_entity_references(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar jogador antes de configurar física"
+    }).json()["task_id"]
+
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "set_physics", "entity_id": "Player", "half_extents": [0.5, 1.0, 0.5],
+         "mass": 1.0, "restitution": 0.0, "use_gravity": True, "is_static": False},
+        {"type": "create_entity", "name": "Player"},
+    ]})
+
+    assert response.status_code == 422
+    assert "before it is created" in response.json()["detail"]
+    assert client.get(f"/api/tasks/{task_id}").json()["status"] == "queued"
+
+
+def test_plan_rejects_forward_and_non_terrain_references(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar terreno e jogador"
+    }).json()["task_id"]
+
+    forward = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0],
+         "terrain_entity_id": "WorldTerrain"},
+        {"type": "create_terrain", "name": "WorldTerrain"},
+    ]})
+    assert forward.status_code == 422
+    assert "before it is created" in forward.json()["detail"]
+
+    wrong_type = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "WorldTerrain"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player", "position": [0.0, 1.0, 0.0],
+         "terrain_entity_id": "WorldTerrain"},
+    ]})
+    assert wrong_type.status_code == 422
+    assert "regular entity" in wrong_type.json()["detail"]
+
+
 def test_plan_rejects_path_traversal_and_unknown_fields(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -610,11 +683,11 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert body["provider"]=="mock" and body["status"]=="planned"
     plan = body["plan"]
     assert plan[0]["type"] == "create_scene"
-    assert sum(action["type"] == "create_entity" for action in plan) == 18
+    assert sum(action["type"] == "create_entity" for action in plan) == 19
     created_names = {action["name"] for action in plan if action["type"] == "create_entity"}
     assert "Main Camera" not in created_names
     assert "Directional Light" not in created_names
-    assert sum(action["type"] == "create_lua_script" for action in plan) == 3
+    assert sum(action["type"] == "create_lua_script" for action in plan) == 4
     # The API normalizes composite blueprints into ordinary editor actions
     # before returning a plan; verify the resulting independently editable parts.
     assert not any(action["type"] == "create_composite" for action in plan)
@@ -646,6 +719,13 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Player")
     assert "physics.move_character" in player_script["script_content"]
     assert "physics.jump" in player_script["script_content"]
+    assert "entity.damage_entity" in player_script["script_content"]
+    assert "input.bind_action('attack','mouse:left')" in player_script["script_content"]
+    assert any(action["type"] == "set_health" and action["entity_id"] == "Player" for action in plan)
+    assert any(action["type"] == "set_health" and action["entity_id"] == "ForestEnemy" for action in plan)
+    enemy_script = next(action for action in plan if action["type"] == "create_lua_script" and action["entity_id"] == "ForestEnemy")
+    assert "entity.find_nearest_health_entity" in enemy_script["script_content"]
+    assert "entity.damage_entity" in enemy_script["script_content"]
     camera_script = next(action for action in plan
                          if action["type"] == "create_lua_script" and action["entity_id"] == "Main Camera")
     assert "PLAYER_NAME" in camera_script["script_content"]
@@ -810,6 +890,60 @@ def test_terrain_aware_construction_serializes_footprint_constraints(tmp_path, m
     assert lines[5].endswith("WorldTerrain\t3.0\t2.0\t12.0\t0.5")
 
 
+def test_terrain_auto_placement_serializes_native_solver_settings(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Encontre um local seguro para a casa"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain", "terrain_width": 33,
+         "terrain_depth": 33, "terrain_cell_size": 1.0, "terrain_seed": 42,
+         "terrain_amplitude": 0.0, "terrain_frequency": 0.08, "terrain_octaves": 4},
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [4.0, 0.0, -2.0], "terrain_entity_id": "WorldTerrain",
+         "terrain_footprint_half_extents": [3.0, 2.0],
+         "terrain_max_slope_degrees": 12.0,
+         "terrain_max_height_variation": 0.5,
+         "auto_place": True, "placement_search_radius": 12.0,
+         "placement_grid_step": 1.5, "placement_clearance": 0.25,
+         "placement_candidate_budget": 128},
+    ]})
+    assert planned.status_code == 200, planned.text
+    # Terrain placement is solved by the native editor against the live scene,
+    # not prematurely shifted by the orchestrator's scene-snapshot solver.
+    house = next(item for item in planned.json()["plan"]
+                 if item.get("entity_id") == "House" and item["type"] == "set_transform")
+    assert house["position"] == [4.0, 0.0, -2.0]
+    assert planned.json()["placement_reports"] == []
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[5].split(chr(9))[-10:] == [
+        "WorldTerrain", "3.0", "2.0", "12.0", "0.5",
+        "AUTO", "12.0", "1.5", "0.25", "128",
+    ]
+
+
+def test_terrain_auto_placement_requires_footprint_constraints(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain",
+         "auto_place": True},
+    ]})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "terrain_auto_placement_configuration_required"
+
+
 def test_construction_footprint_constraints_require_valid_values(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -921,6 +1055,37 @@ def test_approval_serializes_transform_and_lua_actions(tmp_path, monkeypatch):
     assert lines[5] == "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
+def test_approval_rejects_duplicate_generated_lua_paths_before_writing(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Create two scripts"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "return 'player'"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts//PLAYER.lua", "script_content": "return 'enemy'"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 422
+    assert "same asset path more than once" in approved.json()["detail"]
+    scripts = project / "Assets" / "Scripts"
+    assert not scripts.exists() or list(scripts.iterdir()) == []
+    assert not (project / ".aige" / "ai" / "approved.plan").exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_approval_rejects_actions_not_yet_supported_by_editor_bridge(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -1011,6 +1176,37 @@ def _create_applied_task_for_validation(tmp_path, monkeypatch):
     return task_id, project
 
 
+def _valid_generated_project_report():
+    return {
+        "status": "passed",
+        "project": "Generated Survival Prototype",
+        "scene": "Scenes/Main.aige",
+        "project_under_test": True,
+        "entity_count": 6,
+        "script_count": 2,
+        "mesh_assets_verified": 2,
+        "texture_assets_verified": 0,
+        "physics_body_count": 2,
+        "primary_camera_count": 1,
+        "camera_script_count": 1,
+        "directional_light_count": 1,
+        "player_physics_verified": True,
+        "player_grounded_after_settle": True,
+        "jump_tested": True,
+        "frames_executed": 120,
+        "player_movement_tested": True,
+        "wasd_tested": True,
+        "camera_follow_tested": True,
+        "camera_follow_distance": 3.0,
+        "camera_position_change": 1.0,
+        "camera_aim_error": 0.05,
+        "movement_w": 1.0,
+        "movement_s": 1.0,
+        "movement_a": 1.0,
+        "movement_d": 1.0,
+        "player_movement_distance": 1.0,
+    }
+
 def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, monkeypatch):
     task_id, project = _create_applied_task_for_validation(tmp_path, monkeypatch)
     captured = {}
@@ -1026,7 +1222,7 @@ def test_validate_applied_task_runs_gameplay_suite_with_project_root(tmp_path, m
     monkeypatch.setattr(main, "run_engine_build_and_tests", fake_run)
     monkeypatch.setattr(main, "run_generated_project_validation", lambda root: {
         "status": "passed", "exit_code": 0, "project_under_test": True,
-        "report": {"status": "passed", "entity_count": 6, "script_count": 2, "frames_executed": 120},
+        "report": _valid_generated_project_report(),
         "stdout": "runner passed", "stderr": "",
     })
     response = client.post(f"/api/tasks/{task_id}/validate")
@@ -1083,7 +1279,7 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured["kwargs"] = kwargs
-        return SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps(_valid_generated_project_report()), stderr="")
 
     monkeypatch.setattr(main.subprocess, "run", fake_run)
     result = main.run_generated_project_validation(project)
@@ -1092,6 +1288,262 @@ def test_project_validation_runner_uses_fixed_executable_and_no_shell(tmp_path, 
     assert captured["command"] == [str(runner), str(project), "120"]
     assert captured["kwargs"]["shell"] is False
     assert captured["kwargs"]["timeout"] == 120
+
+
+def test_structured_test_output_includes_generated_project_contract_errors():
+    result = {
+        "stdout": "100% tests passed",
+        "test_summary": {"passed": 4, "failed": 0},
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "Generated project validation outcome" in output
+    assert "Structured CTest outcomes" in output
+
+
+def test_structured_test_output_bounds_ctest_summary_without_hiding_validation_errors():
+    result = {
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {"status": "passed", "wasd_tested": False},
+        },
+        "test_summary": {
+            "test_count": 10000,
+            "counts": {"passed": 9999, "failed": 1},
+            "complete": True,
+            "test_cases": [
+                {"index": i, "test_number": i, "name": "x" * 1000, "status": "passed"}
+                for i in range(10000)
+            ] + [
+                {"index": 10001, "test_number": 10001, "name": "important failure",
+                 "status": "failed"}
+            ],
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "important failure" in output
+    assert len(output) <= 20000
+
+
+def test_structured_test_output_preserves_contract_errors_when_runner_output_is_large():
+    result = {
+        "stdout": "runner noise " * 5000,
+        "project_validation": {
+            "status": "failed",
+            "exit_code": 1,
+            "contract_errors": ["wasd_tested_not_confirmed"],
+            "report": {
+                "status": "passed",
+                "wasd_tested": False,
+                "untrusted_extra_field": "x" * 50000,
+            },
+        },
+    }
+
+    output = main.structured_test_output(result)
+    assert "wasd_tested_not_confirmed" in output
+    assert "report_evidence" in output
+    assert "untrusted_extra_field" not in output
+    assert len(output) <= 20000
+
+
+def test_project_validation_runner_rejects_incomplete_success_report(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout='{"status":"passed","project_under_test":true}', stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
+    assert "invalid_or_missing_frames_executed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_real_wasd_and_grounding_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["wasd_tested"] = False
+    report["player_grounded_after_settle"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "wasd_tested_not_confirmed" in result["contract_errors"]
+    assert "player_grounded_after_settle_not_confirmed" in result["contract_errors"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("project", None),
+        ("project", ""),
+        ("project", "   "),
+        ("project", 42),
+        ("scene", None),
+        ("scene", ""),
+        ("scene", "   "),
+        ("scene", 42),
+    ],
+)
+def test_project_validation_runner_requires_project_and_scene_identity(field, value):
+    report = _valid_generated_project_report()
+    if value is None:
+        report.pop(field)
+    else:
+        report[field] = value
+
+    errors = main._generated_project_report_errors(report)
+
+    assert f"invalid_or_missing_{field}" in errors
+
+
+def test_project_validation_runner_rejects_multiple_primary_cameras_in_report():
+    report = _valid_generated_project_report()
+    report["primary_camera_count"] = 2
+
+    errors = main._generated_project_report_errors(report)
+
+    assert "expected_exactly_one_primary_camera" in errors
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_error"),
+    [
+        (None, "invalid_or_missing_entity_count"),
+        (0, "invalid_or_missing_entity_count"),
+        (True, "invalid_or_missing_entity_count"),
+    ],
+)
+def test_project_validation_runner_requires_a_real_entity_count(value, expected_error):
+    report = _valid_generated_project_report()
+    if value is None:
+        report.pop("entity_count")
+    else:
+        report["entity_count"] = value
+
+    errors = main._generated_project_report_errors(report)
+
+    assert expected_error in errors
+
+
+def test_project_validation_runner_requires_real_jump_and_landing_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["jump_tested"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout=json.dumps(report), stderr=""
+    ))
+
+    result = main.run_generated_project_validation(project)
+
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert "jump_tested_not_confirmed" in result["contract_errors"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_error"),
+    [
+        ("camera_follow_distance", float("nan"), "invalid_or_missing_camera_follow_distance"),
+        ("camera_follow_distance", 11.0, "camera_follow_distance_above_maximum"),
+        ("camera_position_change", 0.0, "camera_position_change_below_minimum"),
+        ("camera_aim_error", 0.21, "camera_aim_error_above_maximum"),
+        ("movement_w", 0.0, "movement_w_below_minimum"),
+        ("movement_s", float("inf"), "invalid_or_missing_movement_s"),
+        ("movement_a", None, "invalid_or_missing_movement_a"),
+        ("movement_d", 0.0, "movement_d_below_minimum"),
+        ("player_movement_distance", 0.0, "player_movement_distance_below_minimum"),
+    ],
+)
+def test_project_validation_runner_requires_camera_and_movement_metrics(
+    tmp_path, monkeypatch, field, value, expected_error
+):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report[field] = value
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout=json.dumps(report), stderr=""
+    ))
+
+    result = main.run_generated_project_validation(project)
+
+    assert result["status"] == "failed"
+    assert result["exit_code"] == 1
+    assert expected_error in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_camera_follow_evidence(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["camera_follow_tested"] = False
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "camera_follow_tested_not_confirmed" in result["contract_errors"]
+
+
+def test_project_validation_runner_requires_a_script_on_the_primary_camera(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    release_dir = build_dir / "Release"
+    release_dir.mkdir(parents=True)
+    runner = release_dir / ("aige_project_validation_runner.exe" if main.os.name == "nt" else "aige_project_validation_runner")
+    runner.write_text("runner", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    report = _valid_generated_project_report()
+    report["camera_script_count"] = 0
+    monkeypatch.setattr(main, "TEST_BUILD_DIR", build_dir)
+    monkeypatch.setattr(main.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr=""))
+
+    result = main.run_generated_project_validation(project)
+    assert result["status"] == "failed"
+    assert "invalid_or_missing_camera_script_count" in result["contract_errors"]
 
 
 def test_validate_applied_task_persists_failure_diagnosis(tmp_path, monkeypatch):
@@ -1261,12 +1713,18 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert any(a["type"] == "create_lua_script" for a in generated.json()["plan"])
     script = project / "Assets" / "Scripts" / "player_controller.lua"
     resource_script = project / "Assets" / "Scripts" / "resource_pickup.lua"
+    enemy_script = project / "Assets" / "Scripts" / "enemy_chase.lua"
     assert not script.exists()
     assert not resource_script.exists()
+    assert not enemy_script.exists()
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 200, approved.text
     assert script.exists()
     assert resource_script.is_file()
+    assert enemy_script.is_file()
+    enemy_source = enemy_script.read_text(encoding="utf-8")
+    assert "entity.find_nearest_health_entity" in enemy_source
+    assert "entity.damage_entity" in enemy_source
     resource_source = resource_script.read_text(encoding="utf-8")
     assert "function OnInteract(interactorId)" in resource_source
     assert "entity.add_item_to(interactorId,ITEM_ID,AMOUNT)" in resource_source
@@ -1278,11 +1736,15 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert int(lines[2]) == len(lines) - 3
     assert "CREATE_SCENE\tPrototipo_Jogavel" in lines
     assert "CREATE_ENTITY\tPlayer" in lines
+    assert "CREATE_ENTITY\tForestEnemy" in lines
+    assert any(line.startswith("SET_HEALTH\tPlayer\t") for line in lines)
+    assert any(line.startswith("SET_HEALTH\tForestEnemy\t") for line in lines)
     assert "ATTACH_LUA_SCRIPT\tPlayer\tScripts/player_controller.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tMain Camera\tScripts/third_person_camera.lua" in lines
     assert "ATTACH_LUA_SCRIPT\tWoodResource\tScripts/resource_pickup.lua" in lines
+    assert "ATTACH_LUA_SCRIPT\tForestEnemy\tScripts/enemy_chase.lua" in lines
     mesh_lines = [line for line in lines if line.startswith("SET_MESH\t")]
-    assert len(mesh_lines) == 18
+    assert len(mesh_lines) == 19
     for line in mesh_lines:
         _, _entity, asset_path = line.split("\t")
         mesh = project / "Assets" / asset_path
@@ -2892,6 +3354,75 @@ def test_approval_updates_lua_script_only_after_confirmation_and_keeps_backup(tm
     assert lines[3] == "UPDATE_LUA_SCRIPT\tPlayer\tScripts/player.lua"
 
 
+def test_approval_rejects_duplicate_lua_update_paths_before_staging(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    original = "return 'original'\\n"
+    script.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player script twice"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "update_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua", "script_content": "return 'first'"},
+        {"type": "update_lua_script", "entity_id": "Player",
+         "script_path": "Scripts//player.lua", "script_content": "return 'second'"},
+    ]})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 422
+    assert "same Lua script more than once" in approved.json()["detail"]
+    assert script.read_text(encoding="utf-8") == original
+    ai_dir = project / ".aige" / "ai"
+    assert not (ai_dir / "approved.plan").exists()
+    assert not (ai_dir / "backups" / task_id).exists()
+    assert not (ai_dir / "staged" / task_id).exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
+def test_approval_rolls_back_lua_backup_when_fsync_fails(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    script = project / "Assets" / "Scripts" / "player.lua"
+    script.parent.mkdir(parents=True)
+    original = "return 'original'\\n"
+    script.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Update player script"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [{
+        "type": "update_lua_script", "entity_id": "Player",
+        "script_path": "Scripts/player.lua", "script_content": "return 'updated'",
+    }]})
+    assert planned.status_code == 200, planned.text
+
+    def fail_fsync(_descriptor):
+        raise OSError("simulated backup durability failure")
+
+    monkeypatch.setattr(main.os, "fsync", fail_fsync)
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+
+    assert approved.status_code == 500
+    assert script.read_text(encoding="utf-8") == original
+    ai_dir = project / ".aige" / "ai"
+    assert not (ai_dir / "approved.plan").exists()
+    assert not (ai_dir / "backups" / task_id).exists()
+    assert not (ai_dir / "staged" / task_id).exists()
+    assert main.read_task(task_id)["status"] == "planned"
+
+
 def test_update_lua_script_rejects_stale_snapshot_without_overwriting(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
@@ -4468,6 +4999,63 @@ def test_generate_plan_end_to_end_outdoor_survival_vertical_slice(tmp_path, monk
 
 
 
+def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_path, monkeypatch):
+    """The orchestrator must serialize byte-for-byte the protocol fixture parsed by C++."""
+    workspace = tmp_path / "workspace"
+    (workspace / "contract_demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "contract_demo",
+        "instruction": "Create a protocol contract scene",
+    })
+    assert created.status_code in (200, 202), created.text
+    task_id = created.json()["task_id"]
+
+    actions = [
+        {"type": "create_scene", "name": "Contract_Scene"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "create_entity", "name": "Sun"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [1, 2, 3], "scale": [1, 1, 1]},
+        {"type": "set_physics", "entity_id": "Player", "mass": 1,
+         "restitution": 0, "use_gravity": True, "is_static": False,
+         "half_extents": [0.5, 0.5, 0.5]},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 65, "near_plane": 0.1, "far_plane": 800,
+         "primary": True},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1, 0.95, 0.8], "intensity": 2},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": "function OnUpdate(dt)\\nend\\n"},
+    ]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve", json={"confirm": True}
+    )
+    assert approved.status_code == 200, approved.text
+
+    fixture_path = (
+        Path(__file__).resolve().parents[2]
+        / "tests" / "fixtures" / "approved_plan_v1_contract.txt"
+    )
+    expected = fixture_path.read_text(encoding="utf-8").replace(
+        "{{TASK_ID}}", task_id
+    )
+    actual = (
+        workspace / "contract_demo" / ".aige" / "ai" / "approved.plan"
+    ).read_text(encoding="utf-8")
+    assert actual == expected
+    assert (
+        workspace / "contract_demo" / "Assets" / "Scripts" / "player.lua"
+    ).read_text(encoding="utf-8") == "function OnUpdate(dt)\\nend\\n"
+
+
 def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypatch):
     """Exercise the full orchestrator lifecycle from generated plan to editor receipt."""
     workspace = tmp_path / "workspace"
@@ -4479,6 +5067,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: [
         {"type": "create_scene", "name": "Survival_Prototype"},
         {"type": "create_entity", "name": "Player"},
+        {"type": "set_health", "entity_id": "Player", "health_current": 85.0, "health_maximum": 100.0},
         {"type": "create_entity", "name": "Chest"},
         {"type": "set_interactable", "entity_id": "Chest",
          "interactable_enabled": True, "interaction_prompt": "Open chest",
@@ -4514,9 +5103,10 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     lines = handoff.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert lines[1] == task_id
-    assert lines[2] == "5"
+    assert lines[2] == "6"
     assert lines[3:] == [
         "CREATE_SCENE\tSurvival_Prototype", "CREATE_ENTITY\tPlayer",
+        "SET_HEALTH\tPlayer\t85.0\t100.0",
         "CREATE_ENTITY\tChest", "SET_INTERACTABLE\tChest\t1\t2.5\tOpen chest",
         "ATTACH_LUA_SCRIPT\tChest\tScripts/chest.lua",
     ]
@@ -4530,13 +5120,13 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     # Simulate the native editor's receipt only after the approved handoff exists.
     receipt = project / ".aige" / "ai" / "last_result.txt"
     receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n5\n",
+        f"AIGE_RESULT_V1\n{task_id}\napplied\n6\n",
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
-    assert completed.json()["applied_action_count"] == 5
+    assert completed.json()["applied_action_count"] == 6
 
 
 def test_execution_plan_groups_actions_into_ordered_dependent_phases():
@@ -4677,6 +5267,28 @@ def test_plan_reference_report_resolves_project_and_planned_targets():
     assert report["script_references"][3]["status"] == "path_conflict"
 
 
+def test_plan_reference_report_rejects_duplicate_lua_script_creation_paths():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_entity", "name": "Enemy"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Assets//Scripts/Player.lua"},
+        {"type": "attach_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua"},
+        {"type": "create_lua_script", "entity_id": "Enemy",
+         "script_path": "Scripts/PLAYER.lua"},
+    ]
+
+    report = main.build_plan_reference_report([], actions)
+
+    assert report["status"] == "review_required"
+    assert report["unresolved_count"] == 0
+    assert report["path_conflict_count"] == 1
+    assert [item["status"] for item in report["script_references"]] == [
+        "created_in_plan", "created_in_plan", "path_conflict"
+    ]
+
+
 def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     actions = [
         {"type": "create_scene", "name": "NewScene"},
@@ -4697,6 +5309,23 @@ def test_plan_reference_report_handles_composite_parts_and_new_scene_defaults():
     }
     assert all(item["status"] == "created_in_plan"
                for item in report["entity_references"])
+
+
+def test_health_plan_action_model_accepts_supported_configuration():
+    action = main.PlannedAction.model_validate({
+        "type": "set_health", "entity_id": "Player",
+        "health_current": 75.0, "health_maximum": 120.0,
+    })
+    assert action.health_current == 75.0
+    assert action.health_maximum == 120.0
+
+
+def test_health_plan_action_rejects_non_positive_maximum():
+    with pytest.raises(Exception):
+        main.PlannedAction.model_validate({
+            "type": "set_health", "entity_id": "Player",
+            "health_current": 0.0, "health_maximum": 0.0,
+        })
 
 
 def test_interactable_plan_action_model_accepts_supported_configuration():
@@ -4802,7 +5431,8 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "entity.add_item would put the item on the chest/resource itself" in system_prompt
     assert "entity.set_interactable_enabled(false)" in system_prompt
     assert "cannot be harvested again" in system_prompt
-    assert "they do not create health components" in system_prompt
+    assert "set_health plan action creates/configures that component" in system_prompt
+    assert "set_health on every actor" in system_prompt
     assert "Each attached entity script runs in its own LuaRuntime" in system_prompt
     assert "globals and helper modules are not shared" in system_prompt
     assert "put recipe data and the crafting helper in the same Player-bound script" in system_prompt
@@ -4810,3 +5440,688 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+
+
+def _assert_live_plan_references_are_ordered(actions):
+    """Check that every live plan target exists before its first use."""
+    available_entities = {"Main Camera", "Directional Light"}
+    terrain_entities = set()
+    declared_entities = set(available_entities)
+    for index, action in enumerate(actions):
+        action_type = action["type"]
+        if action_type in {"create_entity", "create_terrain"}:
+            entity_name = action.get("name")
+            assert isinstance(entity_name, str) and entity_name.strip()
+            assert entity_name not in declared_entities, (
+                f"Live plan declares duplicate entity name at action {index}: {entity_name}"
+            )
+            declared_entities.add(entity_name)
+            available_entities.add(entity_name)
+            if action_type == "create_terrain":
+                terrain_entities.add(entity_name)
+            continue
+
+        target = action.get("entity_id")
+        if target is not None:
+            assert target in available_entities, (
+                f"Live plan action {index} ({action_type}) targets '{target}' "
+                "before that entity exists in the scene"
+            )
+        terrain_target = action.get("terrain_entity_id")
+        if terrain_target is not None:
+            assert terrain_target in terrain_entities, (
+                f"Live plan action {index} references missing terrain '{terrain_target}'"
+            )
+
+
+def _assert_live_camera_script(actions):
+    """Require a newly generated, executable follow-camera script in live plans."""
+    camera_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Main Camera"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert camera_scripts, "Live plan did not attach a follow-camera script to Main Camera"
+    assert camera_scripts[0]["type"] == "create_lua_script", (
+        "Live plan must generate the camera Lua script instead of attaching an "
+        "unverified existing asset"
+    )
+    script = camera_scripts[0].get("script_content") or ""
+    required_tokens = (
+        "function OnUpdate",
+        "entity.get_position_by_name",
+        "entity.set_position",
+        "entity.set_rotation",
+        "Player",
+    )
+    for token in required_tokens:
+        assert token in script, f"Camera Lua script is missing required follow behavior: {token}"
+    assert len(script.encode("utf-8")) < 16 * 1024, (
+        "Camera Lua script exceeds the engine script limit"
+    )
+    return script
+
+
+
+def _get_live_player_script_action(actions):
+    """Return the single generated Player script or reject missing/ambiguous plans."""
+    player_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Player"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert len(player_scripts) == 1, (
+        "Live plan must provide exactly one Lua controller for Player"
+    )
+    return player_scripts[0]
+
+
+def _assert_live_player_controller(actions):
+    """Require generated Player Lua to implement input-driven movement and jumping."""
+    player_scripts = [
+        action for action in actions
+        if action.get("entity_id") == "Player"
+        and action.get("type") in {"create_lua_script", "attach_lua_script"}
+    ]
+    assert player_scripts, "Live plan did not provide a Lua controller for Player"
+    assert player_scripts[0]["type"] == "create_lua_script", (
+        "Live plan must generate the Player controller instead of attaching an "
+        "unverified existing asset"
+    )
+    script = player_scripts[0].get("script_content") or ""
+    required_tokens = (
+        "function OnUpdate",
+        'input.is_action_down("moveforward")',
+        'input.is_action_down("movebackward")',
+        'input.is_action_down("moveleft")',
+        'input.is_action_down("moveright")',
+        'input.was_action_pressed("jump")',
+        "physics.move_character",
+        "physics.jump",
+    )
+    for token in required_tokens:
+        assert token in script, f"Player Lua controller is missing required behavior: {token}"
+    assert len(script.encode("utf-8")) < 16 * 1024, (
+        "Player Lua controller exceeds the engine script limit"
+    )
+    return script
+
+
+def test_live_player_script_selection_requires_exactly_one_script():
+    action = {
+        "type": "create_lua_script",
+        "entity_id": "Player",
+        "script_path": "Scripts/player.lua",
+        "script_content": "function OnUpdate(dt) end",
+    }
+    assert _get_live_player_script_action([action]) is action
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([])
+
+    with pytest.raises(AssertionError, match="exactly one"):
+        _get_live_player_script_action([action, dict(action)])
+
+
+def test_live_player_controller_contract_accepts_generated_movement_and_jump():
+    script = _assert_live_player_controller([
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "Scripts/player.lua",
+         "script_content": (
+             "function OnUpdate(dt)\\n"
+             ' if input.is_action_down("moveforward") then physics.move_character(0, 1) end\\n'
+             ' if input.is_action_down("movebackward") then physics.move_character(0, -1) end\\n'
+             ' if input.is_action_down("moveleft") then physics.move_character(-1, 0) end\\n'
+             ' if input.is_action_down("moveright") then physics.move_character(1, 0) end\\n'
+             ' if input.was_action_pressed("jump") then physics.jump(7) end\\n'
+             "end"
+         )},
+    ])
+    assert "physics.move_character" in script
+
+
+def test_live_player_controller_contract_rejects_unverified_attachment():
+    with pytest.raises(AssertionError, match="must generate the Player controller"):
+        _assert_live_player_controller([
+            {"type": "attach_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/unknown_player.lua"},
+        ])
+
+
+def test_live_player_controller_contract_rejects_missing_jump_behavior():
+    with pytest.raises(AssertionError, match="input.was_action_pressed"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.is_action_down("moveforward") then physics.move_character(0, 1) end '
+                 'if input.is_action_down("movebackward") then physics.move_character(0, -1) end '
+                 'if input.is_action_down("moveleft") then physics.move_character(-1, 0) end '
+                 'if input.is_action_down("moveright") then physics.move_character(1, 0) end '
+                 "end"
+             )},
+        ])
+
+
+def test_live_player_controller_contract_rejects_missing_movement_behavior():
+    with pytest.raises(AssertionError, match="input.is_action_down"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
+             )},
+        ])
+
+
+def test_live_player_controller_contract_rejects_unsupported_direction_action_names():
+    with pytest.raises(AssertionError, match="moveforward"):
+        _assert_live_player_controller([
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_path": "Scripts/player.lua",
+             "script_content": (
+                 "function OnUpdate(dt) "
+                 'if input.is_action_down("forward") then '
+                 "physics.move_character(0, 1) end "
+                 'if input.is_action_down("movebackward") then '
+                 "physics.move_character(0, -1) end "
+                 'if input.is_action_down("moveleft") then '
+                 "physics.move_character(-1, 0) end "
+                 'if input.is_action_down("moveright") then '
+                 "physics.move_character(1, 0) end "
+                 'if input.was_action_pressed("jump") then physics.jump(7) end end'
+             )},
+        ])
+
+def test_live_plan_reference_integrity_accepts_ordered_entities_and_terrain():
+    _assert_live_plan_references_are_ordered([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "set_transform", "entity_id": "Player",
+         "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+        {"type": "set_camera", "entity_id": "Main Camera"},
+    ])
+
+
+def test_live_plan_reference_integrity_rejects_missing_or_forward_targets():
+    with pytest.raises(AssertionError, match="before that entity exists"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "set_physics", "entity_id": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+    with pytest.raises(AssertionError, match="references missing terrain"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "set_transform", "entity_id": "Player",
+             "terrain_entity_id": "WorldTerrain", "position": [0.0, 2.0, 0.0]},
+            {"type": "create_terrain", "name": "WorldTerrain"},
+        ])
+
+
+def test_live_camera_script_contract_accepts_generated_follow_script():
+    script = _assert_live_camera_script([
+        {"type": "create_lua_script", "entity_id": "Main Camera",
+         "script_path": "Scripts/camera.lua",
+         "script_content": (
+             "function OnUpdate(dt)\\n"
+             " local x,y,z=entity.get_position_by_name('Player')\\n"
+             " entity.set_position(x,y+4,z)\\n"
+             " entity.set_rotation(0,0,0)\\n"
+             "end"
+         )},
+    ])
+    assert "function OnUpdate" in script
+
+
+def test_live_camera_script_contract_rejects_unverified_attachment():
+    with pytest.raises(AssertionError, match="must generate the camera Lua script"):
+        _assert_live_camera_script([
+            {"type": "attach_lua_script", "entity_id": "Main Camera",
+             "script_path": "Scripts/unknown_camera.lua"},
+        ])
+
+
+def test_live_camera_script_contract_rejects_script_without_follow_behavior():
+    with pytest.raises(AssertionError, match="entity.get_position_by_name"):
+        _assert_live_camera_script([
+            {"type": "create_lua_script", "entity_id": "Main Camera",
+             "script_path": "Scripts/camera.lua",
+             "script_content": "function OnUpdate(dt) entity.set_position(0,0,0) end"},
+        ])
+
+
+def test_live_plan_reference_integrity_rejects_duplicate_entity_names():
+    with pytest.raises(AssertionError, match="duplicate entity name"):
+        _assert_live_plan_references_are_ordered([
+            {"type": "create_entity", "name": "Player"},
+            {"type": "create_entity", "name": "Player"},
+        ])
+
+
+def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
+    """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
+    import os
+
+    if os.getenv("AIGE_RUN_LIVE_PROVIDER_TESTS") != "1":
+        pytest.skip("Set AIGE_RUN_LIVE_PROVIDER_TESTS=1 to call the configured live provider")
+    if not os.getenv("OPENAI_API_KEY", "").strip():
+        pytest.fail("AIGE_RUN_LIVE_PROVIDER_TESTS=1 requires OPENAI_API_KEY")
+
+    actions = providers.generate_actions(
+        (
+            "Create a tiny but complete playable third-person 3D survival prototype "
+            "in the current scene. Include a visible walkable ground with static "
+            "collision, a visible Player with dynamic gravity-enabled physics, a "
+            "Lua controller that supports directional movement and jumping using "
+            "documented AIGE APIs. Use the exact input action names moveforward, "
+            "movebackward, moveleft, moveright, and jump. Call physics.move_character "
+            "for movement and physics.jump when jump is pressed. One primary "
+            "third-person follow camera and a "
+            "directional light. Reuse the default camera and light when present. "
+            "Create a new Lua follow-camera script for Main Camera; do not attach "
+            "an unverified existing camera script. The script must implement "
+            "OnUpdate, read the Player position by name, and update camera position "
+            "and rotation. "
+            "Keep the scene small and the plan below 40 actions."
+        ),
+        [
+            {
+                "path": "Scenes/Main.aige",
+                "category": "scene",
+                "content": (
+                    "Current scene is a new empty starter scene. It contains the "
+                    "default entities Main Camera and Directional Light."
+                ),
+            }
+        ],
+        "openai",
+    )
+
+    assert isinstance(actions, list) and actions, "Live provider returned no actions"
+    assert len(actions) <= 40, f"Live plan exceeded its requested budget: {len(actions)} actions"
+    assert all(isinstance(action, dict) and isinstance(action.get("type"), str) for action in actions)
+
+    # Validate every live response against the exact action model used by the API.
+    # This catches hallucinated action types, unknown fields, and malformed values
+    # before a human can approve the plan for editor execution.
+    validated_actions = [main.PlannedAction.model_validate(action) for action in actions]
+    assert len(validated_actions) == len(actions)
+
+    _assert_live_plan_references_are_ordered(actions)
+
+    created_entities = {
+        action.get("name")
+        for action in actions
+        if action.get("type") == "create_entity"
+    }
+    assert "Player" in created_entities, "Live plan did not create a Player entity"
+
+    physics_actions = {
+        action.get("entity_id"): action
+        for action in actions
+        if action.get("type") == "set_physics"
+    }
+    player_physics = physics_actions.get("Player")
+    assert player_physics is not None, "Live plan did not configure Player physics"
+    assert player_physics.get("is_static") is False, "Player must have dynamic physics"
+    assert player_physics.get("use_gravity") is True, "Player physics must use gravity"
+    assert any(
+        action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+        for action in actions
+    ), "Live plan did not provide any static ground/world collision"
+
+    assert any(
+        action.get("type") == "set_camera" and action.get("primary") is True
+        for action in actions
+    ), "Live plan did not configure a primary camera"
+    assert any(
+        action.get("type") == "set_directional_light"
+        for action in actions
+    ), "Live plan did not configure directional lighting"
+
+    script_content = _assert_live_player_controller(actions)
+
+    _assert_live_camera_script(actions)
+
+    static_body_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") == "set_physics"
+        and action.get("entity_id") != "Player"
+        and action.get("is_static") is True
+    }
+    visible_world_ids = {
+        action.get("entity_id")
+        for action in actions
+        if action.get("type") in {"create_primitive", "set_mesh"}
+    }
+    assert static_body_ids & visible_world_ids, (
+        "Live plan's static collision has no corresponding visible floor/world mesh"
+    )
+
+    # Exercise the real API validation + explicit-approval handoff using the
+    # exact actions returned by the live provider. This still does not pretend
+    # that the native editor has consumed the handoff or that runtime passed.
+    workspace = tmp_path / "workspace"
+    project = workspace / "live_vertical_slice"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "live_vertical_slice",
+        "instruction": "Live OpenAI playable vertical-slice integration smoke test",
+    })
+    assert created.status_code == 202, created.text
+    assert created.json()["status"] == "queued"
+    task_id = created.json()["task_id"]
+
+    planned = client.post(
+        f"/api/tasks/{task_id}/plan",
+        json={"provider": "openai", "actions": actions},
+    )
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["status"] == "planned"
+
+    approved = client.post(
+        f"/api/tasks/{task_id}/approve",
+        json={"confirm": True},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    handoff = project / ".aige" / "ai" / "approved.plan"
+    assert handoff.is_file(), "Approval did not publish the native editor handoff"
+    handoff_lines = handoff.read_text(encoding="utf-8").splitlines()
+    assert handoff_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert handoff_lines[1] == task_id
+    assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
+    assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
+
+    generated_player_script = _get_live_player_script_action(actions)
+    assert generated_player_script["type"] == "create_lua_script", (
+        "Live plan must generate the Player controller instead of attaching "
+        "an unverified existing asset"
+    )
+    generated_script_path = (
+        project / "Assets" / generated_player_script["script_path"]
+    )
+    assert generated_script_path.is_file(), "Approval did not persist the generated Player Lua script"
+    assert generated_script_path.read_text(encoding="utf-8") == script_content
+
+    status = client.get(f"/api/tasks/{task_id}")
+    assert status.status_code == 200
+    assert status.json()["status"] == "approved"
+    assert status.json()["handoff_state"] == "waiting_for_editor"
+
+def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_path, monkeypatch):
+    repository_root = Path(__file__).resolve().parents[2]
+    fixture_path = repository_root / "engine" / "tests" / "fixtures" / "ai_playable_vertical_slice_v1.txt"
+    expected_plan = fixture_path.read_text(encoding="utf-8")
+    assert "{{TASK_ID}}" in expected_plan
+
+    player_script = (repository_root / "engine" / "scripts" / "character_controller.lua").read_text(encoding="utf-8")
+    camera_script = (repository_root / "engine" / "scripts" / "third_person_camera.lua").read_text(encoding="utf-8")
+
+    actions = [
+        {"type": "create_scene", "name": "PlayableDemo"},
+        {"type": "create_terrain", "name": "WorldTerrain",
+         "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+         "terrain_seed": 1337, "terrain_amplitude": 0.0,
+         "terrain_frequency": 0.08, "terrain_octaves": 4,
+         "position": [0.0, 0.0, 0.0]},
+        {"type": "create_entity", "name": "Floor"},
+        {"type": "set_transform", "entity_id": "Floor",
+         "position": [0.0, -0.5, 0.0], "scale": [1.0, 1.0, 1.0]},
+        {"type": "set_mesh", "entity_id": "Floor", "asset_path": "Models/floor.obj"},
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_transform", "entity_id": "Player",
+         "position": [0.0, 5.0, 0.0], "scale": [1.0, 1.0, 1.0],
+         "terrain_entity_id": "WorldTerrain"},
+        {"type": "set_mesh", "entity_id": "Player", "asset_path": "Models/player.obj"},
+        {"type": "set_physics", "entity_id": "Player",
+         "mass": 1.0, "restitution": 0.0, "use_gravity": True,
+         "is_static": False, "half_extents": [0.5, 0.5, 0.5]},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_path": "character_controller.lua", "script_content": player_script},
+        {"type": "create_entity", "name": "Wall"},
+        {"type": "set_transform", "entity_id": "Wall",
+         "position": [0.0, 1.0, -2.0], "scale": [1.0, 1.0, 1.0]},
+        {"type": "set_physics", "entity_id": "Wall",
+         "mass": 1.0, "restitution": 0.0, "use_gravity": False,
+         "is_static": True, "half_extents": [2.0, 2.0, 0.5]},
+        {"type": "create_entity", "name": "Main Camera"},
+        {"type": "set_camera", "entity_id": "Main Camera",
+         "fov_degrees": 60.0, "near_plane": 0.1, "far_plane": 1000.0,
+         "primary": True},
+        {"type": "create_entity", "name": "Sun"},
+        {"type": "set_directional_light", "entity_id": "Sun",
+         "light_color": [1.0, 1.0, 1.0], "intensity": 1.0},
+        {"type": "create_lua_script", "entity_id": "Main Camera",
+         "script_path": "camera_controller.lua", "script_content": camera_script},
+    ]
+
+    workspace = tmp_path / "workspace"
+    project = workspace / "playable_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "playable_contract",
+        "instruction": "Create the shared playable vertical slice fixture",
+    })
+    assert created.status_code == 202, created.text
+    assert created.json()["status"] == "queued"
+    task_id = created.json()["task_id"]
+
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["status"] == "planned"
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["editor_action_count"] == 18
+
+    actual_plan = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
+    assert actual_plan == expected_plan.replace("{{TASK_ID}}", task_id)
+    assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
+    assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
+
+
+
+def test_ai_prefab_library_expands_environment_and_building_assets():
+    from app.prefabs import build_prefab_parts
+
+    expected = {
+        "tree": 3, "pine_tree": 4, "rock": 2, "bush": 3,
+        "crate": 5, "barrel": 3, "fence": 4, "campfire": 5,
+        "house": 6, "watchtower": 7, "bridge": 7, "wall": 2, "path": 1,
+    }
+    for prefab_type, expected_count in expected.items():
+        parts = build_prefab_parts(prefab_type)
+        assert len(parts) == expected_count
+        assert all(len(part["position"]) == 3 and len(part["scale"]) == 3 for part in parts)
+        assert all(0.001 <= value <= 10000 for part in parts for value in part["scale"])
+
+
+def test_ai_prefab_library_scales_and_rejects_unsafe_dimensions():
+    from app.prefabs import build_prefab_parts
+
+    trunk = next(part for part in build_prefab_parts("tree", [2.0, 3.0, 4.0]) if part["name"] == "Trunk")
+    assert trunk["scale"] == [0.84, 8.4, 1.68]
+    assert trunk["position"] == [0.0, 4.2, 0.0]
+    with pytest.raises(ValueError):
+        build_prefab_parts("tree", [0.0, 1.0, 1.0])
+    with pytest.raises(ValueError):
+        build_prefab_parts("unknown")
+
+
+def test_environment_generator_is_seeded_and_expands_multiple_prefabs():
+    from app.environments import build_environment_prefabs
+
+    first = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    second = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 77)
+    other_seed = build_environment_prefabs("forest", "PineRegion", [10, 0, -4], 24, 18, 78)
+
+    assert first == second
+    assert first != other_seed
+    assert len(first) == 18
+    assert len({item["name"] for item in first}) == 18
+    assert {item["prefab_type"] for item in first} <= {"tree", "pine_tree", "bush", "rock"}
+    assert all(item["type"] == "create_prefab" for item in first)
+    assert all(len(item["position"]) == 3 and len(item["scale"]) == 3 for item in first)
+
+
+@pytest.mark.parametrize("environment_type", ["forest", "rocky", "camp", "ruins"])
+def test_environment_generator_supports_each_environment_family(environment_type):
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(environment_type, "Area", [0, 0, 0], 12, 10, 1337)
+    assert len(objects) == 10
+    assert all(item["name"].startswith("Area_") for item in objects)
+
+
+def test_environment_generator_preserves_terrain_reference_for_heightfield_placement():
+    from app.environments import build_environment_prefabs
+
+    objects = build_environment_prefabs(
+        "forest", "Forest", [0, 0, 0], 15, 4, 9, "WorldTerrain"
+    )
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in objects)
+
+
+def test_environment_generator_rejects_unsafe_inputs():
+    from app.environments import build_environment_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported environment"):
+        build_environment_prefabs("unknown", "Area", [0, 0, 0])
+    with pytest.raises(ValueError, match="radius"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 101)
+    with pytest.raises(ValueError, match="density"):
+        build_environment_prefabs("forest", "Area", [0, 0, 0], 20, 31)
+    with pytest.raises(ValueError, match="position"):
+        build_environment_prefabs("forest", "Area", [0, float("nan"), 0])
+
+
+def test_create_environment_plan_expands_into_native_prefab_composites(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "environment_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "environment_contract",
+        "instruction": "Create a deterministic forest environment",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {
+                "type": "create_environment",
+                "name": "Forest",
+                "environment_type": "forest",
+                "position": [0.0, 0.0, 0.0],
+                "terrain_entity_id": "WorldTerrain",
+                "environment_radius": 18.0,
+                "environment_density": 4,
+                "environment_seed": 42,
+            },
+        ],
+    })
+    assert planned.status_code == 200, planned.text
+    body = planned.json()
+    assert body["status"] == "planned"
+    actions = body["plan"]
+    assert len(actions) > 8
+    assert actions[0]["type"] == "create_terrain"
+    assert all(action["type"] in {
+        "create_entity", "create_primitive", "set_transform", "set_material", "set_physics"
+    } for action in actions[1:])
+    names = [action["name"] for action in actions if action["type"] == "create_entity"]
+    assert len(names) == len(set(names))
+    generated_transforms = [action for action in actions if action["type"] == "set_transform"]
+    assert generated_transforms
+    assert all(action["terrain_entity_id"] == "WorldTerrain" for action in generated_transforms)
+
+
+@pytest.mark.parametrize("settlement_type,expected_prefabs", [
+    ("hamlet", {"house", "fence", "path"}),
+    ("outpost", {"house", "watchtower", "wall", "path"}),
+])
+def test_settlement_generator_is_seeded_and_returns_expected_prefabs(settlement_type, expected_prefabs):
+    from app.settlements import build_settlement_prefabs
+
+    first = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    second = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 91, "WorldTerrain")
+    different = build_settlement_prefabs(settlement_type, "NorthCamp", [12, 0, -8], 92, "WorldTerrain")
+
+    assert first == second
+    assert first != different
+    assert {item["prefab_type"] for item in first} == expected_prefabs
+    assert len({item["name"] for item in first}) == len(first)
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in first)
+
+
+def test_settlement_generator_rejects_invalid_layout_and_seed():
+    from app.settlements import build_settlement_prefabs
+
+    with pytest.raises(ValueError, match="Unsupported settlement"):
+        build_settlement_prefabs("city", "Town", [0, 0, 0])
+    with pytest.raises(ValueError, match="seed"):
+        build_settlement_prefabs("hamlet", "Town", [0, 0, 0], -1)
+
+
+def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "settlement_contract"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "settlement_contract",
+        "instruction": "Create a deterministic player hamlet",
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={
+        "actions": [
+            {"type": "create_terrain", "name": "WorldTerrain",
+             "terrain_width": 65, "terrain_depth": 65, "terrain_cell_size": 1.0,
+             "terrain_seed": 1337, "terrain_amplitude": 2.0,
+             "terrain_frequency": 0.08, "terrain_octaves": 4,
+             "position": [0.0, 0.0, 0.0]},
+            {"type": "create_settlement", "name": "NorthCamp",
+             "settlement_type": "hamlet", "settlement_seed": 73,
+             "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain"},
+        ],
+    })
+    assert planned.status_code == 200, planned.text
+    actions = planned.json()["plan"]
+    assert actions[0]["type"] == "create_terrain"
+    assert len(actions) <= 100
+    created_entities = [item["name"] for item in actions if item["type"] == "create_entity"]
+    assert any(name.startswith("NorthCamp_HouseWest_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_HouseEast_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainFence_") for name in created_entities)
+    assert any(name.startswith("NorthCamp_MainRoad_RoadSurface") for name in created_entities)
+    transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
+    assert transforms
+    assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)

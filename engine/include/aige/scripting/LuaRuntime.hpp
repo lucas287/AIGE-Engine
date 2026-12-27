@@ -38,6 +38,7 @@ public:
     const std::string& lastError() const { return lastError_; }
 
 private:
+    static int luaGetName(lua_State* state);
     static int luaGetPosition(lua_State* state);
     static int luaGetPositionByName(lua_State* state);
     static int luaFindNearestMeshEntity(lua_State* state);
@@ -47,6 +48,7 @@ private:
     static int luaRemoveItem(lua_State* state);
     static int luaAddItemTo(lua_State* state);
     static int luaGetItemCount(lua_State* state);
+    static int luaHasHealth(lua_State* state);
     static int luaGetHealth(lua_State* state);
     static int luaGetMaxHealth(lua_State* state);
     static int luaDamage(lua_State* state);

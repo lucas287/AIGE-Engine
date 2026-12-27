@@ -55,7 +55,9 @@ add_executable(aige_runtime
     src/ai/ApprovedPlanAction.cpp
     src/ai/ApprovedPlanExecutor.cpp
     src/ai/ApprovedPlanReceipt.cpp
+    src/ai/ApprovedPlanCoordinator.cpp
     src/ai/ApprovedPlanDocument.cpp
+    src/ai/ConstructionPlacement.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
@@ -103,6 +105,13 @@ add_custom_command(TARGET aige_runtime POST_BUILD
 # Testes automatizados
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(aige_construction_placement_tests
+        tests/ConstructionPlacementTests.cpp
+        src/ai/ConstructionPlacement.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_construction_placement_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+
     add_executable(aige_approved_plan_protocol_tests
         tests/ApprovedPlanProtocolTests.cpp
         src/ai/ApprovedPlanProtocol.cpp
@@ -123,12 +132,18 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
+        src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
     )
     target_include_directories(aige_approved_plan_document_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+    target_compile_definitions(aige_approved_plan_document_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
 
     add_executable(aige_approved_plan_executor_tests
         tests/ApprovedPlanExecutorTests.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
@@ -141,6 +156,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
@@ -155,8 +171,18 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_receipt_tests
         tests/ApprovedPlanReceiptTests.cpp
         src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
+        src/ai/ApprovedPlanDocument.cpp
+        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
+        src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
+        src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
     )
-    target_include_directories(aige_approved_plan_receipt_tests PRIVATE include)
+    target_include_directories(aige_approved_plan_receipt_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+    target_compile_definitions(aige_approved_plan_receipt_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
 
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
@@ -226,6 +252,8 @@ if(BUILD_TESTING)
         src/scripting/LuaRuntime.cpp
         src/physics/PhysicsWorld.cpp
         src/scene/Scene.cpp
+        src/assets/ObjLoader.cpp
+        src/assets/ImageLoader.cpp
         src/core/Log.cpp
         src/terrain/Heightfield.cpp
     )
@@ -233,6 +261,7 @@ if(BUILD_TESTING)
         include
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
+        external/stb
     )
     target_link_libraries(aige_project_validation_runner PRIVATE "${LUA_LIBRARY}")
     target_compile_definitions(aige_project_validation_runner PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
@@ -256,11 +285,14 @@ if(BUILD_TESTING)
 
     add_executable(aige_playable_project_integration_tests
         tests/PlayableProjectIntegrationTests.cpp
+        src/project/Project.cpp
         src/ai/ApprovedPlanDocument.cpp
         src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
         src/assets/ObjLoader.cpp
         src/scripting/ScriptSystem.cpp
         src/scripting/LuaRuntime.cpp
@@ -365,6 +397,7 @@ if(BUILD_TESTING)
     )
 
     if(MSVC)
+        target_compile_options(aige_construction_placement_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_heightfield_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
@@ -388,6 +421,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_pipeline_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_document_tests PRIVATE /W4 /permissive-)
     else()
+        target_compile_options(aige_construction_placement_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_heightfield_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -412,6 +446,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_document_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
+    add_test(NAME aige_construction_placement_tests COMMAND aige_construction_placement_tests)
     add_test(NAME aige_heightfield_tests COMMAND aige_heightfield_tests)
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
@@ -427,7 +462,11 @@ if(BUILD_TESTING)
     add_test(NAME aige_melee_combat_script_tests COMMAND aige_melee_combat_script_tests)
     add_test(NAME aige_enemy_chase_script_tests COMMAND aige_enemy_chase_script_tests)
     add_test(NAME aige_script_system_tests COMMAND aige_script_system_tests)
-    add_test(NAME aige_playable_project_integration_tests COMMAND aige_playable_project_integration_tests)
+    add_dependencies(aige_playable_project_integration_tests aige_project_validation_runner)
+    add_test(NAME aige_playable_project_integration_tests
+        COMMAND aige_playable_project_integration_tests
+            $<TARGET_FILE:aige_project_validation_runner>
+    )
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
     add_test(NAME aige_approved_plan_receipt_tests COMMAND aige_approved_plan_receipt_tests)
@@ -435,4 +474,12 @@ if(BUILD_TESTING)
     add_test(NAME aige_approved_plan_executor_tests COMMAND aige_approved_plan_executor_tests)
     add_test(NAME aige_approved_plan_pipeline_tests COMMAND aige_approved_plan_pipeline_tests)
     add_test(NAME aige_approved_plan_document_tests COMMAND aige_approved_plan_document_tests)
+
+    add_executable(aige_project_validation_runner_contract_tests
+        tests/ProjectValidationRunnerContractTests.cpp
+    )
+    add_test(NAME aige_project_validation_runner_contract_tests
+        COMMAND aige_project_validation_runner_contract_tests
+            $<TARGET_FILE:aige_project_validation_runner>
+    )
 endif()
