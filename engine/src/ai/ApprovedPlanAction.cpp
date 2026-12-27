@@ -79,7 +79,7 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
         action.hasPosition = true;
         return true;
     }
-    if (fields[0] == "SET_TRANSFORM" && (fields.size() == 11 || fields.size() == 12 || fields.size() == 16) &&
+    if (fields[0] == "SET_TRANSFORM" && (fields.size() == 11 || fields.size() == 12 || fields.size() == 16 || fields.size() == 21) &&
         isValidApprovedPlanLabel(fields[1])) {
         action.type = fields[0]; action.target = fields[1];
         float* values[] = {&action.position.x, &action.position.y, &action.position.z,
@@ -112,6 +112,22 @@ bool parseApprovedPlanAction(const std::vector<std::string>& fields,
                 action.terrainMaxHeightVariation < 0.0f || action.terrainMaxHeightVariation > 1000.0f)
                 return bad("restricoes de area de construcao invalidas.");
             action.hasTerrainFootprint = true;
+        }
+        if (fields.size() == 21) {
+            float candidateBudget = 0.0f;
+            if (!action.hasTerrainFootprint || fields[16] != "AUTO" ||
+                !parseApprovedPlanFloat(fields[17], action.placementSearchRadius) ||
+                !parseApprovedPlanFloat(fields[18], action.placementGridSpacing) ||
+                !parseApprovedPlanFloat(fields[19], action.placementClearance) ||
+                !parseApprovedPlanFloat(fields[20], candidateBudget) ||
+                action.placementSearchRadius < 0.0f || action.placementSearchRadius > 100.0f ||
+                action.placementGridSpacing < 0.1f || action.placementGridSpacing > 100.0f ||
+                action.placementClearance < 0.0f || action.placementClearance > 10.0f ||
+                candidateBudget < 1.0f || candidateBudget > 4096.0f ||
+                std::floor(candidateBudget) != candidateBudget)
+                return bad("configuracao de posicionamento automatico invalida.");
+            action.placementCandidateBudget = static_cast<std::uint32_t>(candidateBudget);
+            action.autoPlaceOnTerrain = true;
         }
         if (action.hasScale && (action.scale.x <= 0 || action.scale.y <= 0 || action.scale.z <= 0))
             return bad("escala precisa ser positiva.");
