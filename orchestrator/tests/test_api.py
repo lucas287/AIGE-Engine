@@ -925,9 +925,10 @@ def test_terrain_auto_placement_serializes_native_solver_settings(tmp_path, monk
     lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert lines[5].endswith(
-        "WorldTerrain\\t3.0\\t2.0\\t12.0\\t0.5\\tAUTO\\t12.0\\t1.5\\t0.25\\t128"
-    )
+    assert lines[5].split("\\t")[-10:] == [
+        "WorldTerrain", "3.0", "2.0", "12.0", "0.5",
+        "AUTO", "12.0", "1.5", "0.25", "128",
+    ]
 
 
 def test_terrain_auto_placement_requires_footprint_constraints(tmp_path, monkeypatch):
