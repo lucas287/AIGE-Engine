@@ -2505,8 +2505,35 @@ def propose_plan(task_id: str, request: PlanRequest):
         known_collider_ids.add(physics_action.entity_id)
 
     for placement_action in normalized_actions:
-        if (placement_action.type != "set_transform" or placement_action.auto_place is not True
-                or placement_action.terrain_entity_id is not None):
+        if placement_action.type != "set_transform" or placement_action.auto_place is not True:
+            continue
+        if placement_action.terrain_entity_id is not None:
+            footprint = placement_action.terrain_footprint_half_extents
+            max_slope = placement_action.terrain_max_slope_degrees
+            max_height_variation = placement_action.terrain_max_height_variation
+            search_radius = placement_action.placement_search_radius if placement_action.placement_search_radius is not None else 8.0
+            grid_step = placement_action.placement_grid_step if placement_action.placement_grid_step is not None else 1.0
+            clearance = placement_action.placement_clearance if placement_action.placement_clearance is not None else 0.15
+            candidate_budget = placement_action.placement_candidate_budget if placement_action.placement_candidate_budget is not None else 256
+            if (not placement_action.entity_id or placement_action.position is None or
+                    footprint is None or len(footprint) != 2 or
+                    any(not math.isfinite(value) or not 0 < value <= 1000 for value in footprint) or
+                    max_slope is None or not math.isfinite(max_slope) or not 0 <= max_slope <= 89 or
+                    max_height_variation is None or not math.isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
+                raise HTTPException(status_code=422, detail={
+                    "code": "terrain_auto_placement_configuration_required",
+                    "message": "Terrain auto-placement requires position and complete footprint, slope, and height-variation constraints.",
+                })
+            if (not math.isfinite(search_radius) or not 0 <= search_radius <= 100 or
+                    not math.isfinite(grid_step) or not 0.1 <= grid_step <= 100 or
+                    not math.isfinite(clearance) or not 0 <= clearance <= 10 or
+                    not isinstance(candidate_budget, int) or isinstance(candidate_budget, bool) or
+                    not 1 <= candidate_budget <= 4096):
+                raise HTTPException(status_code=422, detail={
+                    "code": "invalid_terrain_auto_placement_configuration",
+                    "message": "Terrain auto-placement search settings are outside supported ranges.",
+                })
+            # The native editor owns terrain sampling and sees the authoritative live scene.
             continue
         if (not placement_action.entity_id or placement_action.position is None
                 or placement_action.placement_footprint_half_extents is None):
