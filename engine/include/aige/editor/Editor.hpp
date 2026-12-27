@@ -142,7 +142,6 @@ private:
     void requestOpenProjectDialog();
     void requestImportAssetDialog();
     bool createProjectFromForm(Scene& scene);
-    bool openProjectFromPath(Scene& scene, const std::string& path);
     void processFileDialogResult(Scene& scene);
     bool saveSceneToPath(Scene& scene, const std::string& path);
     bool loadSceneFromPath(Scene& scene, const std::string& path);
