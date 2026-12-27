@@ -1,5 +1,6 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/terrain/Heightfield.hpp"
+#include "aige/ai/ConstructionPlacement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -199,25 +200,64 @@ bool applyApprovedPlanActions(Scene& scene,
                     if (!Heightfield::fromSamples(terrain->width, terrain->depth,
                             terrain->cellSize, terrain->origin, terrain->samples, heightfield))
                         return fail("dados do terreno de referencia invalidos.");
-                    float sampledHeight = 0.0f;
                     const float localX = action.position.x - terrainTransform->value.position.x;
                     const float localZ = action.position.z - terrainTransform->value.position.z;
-                    if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
-                        return fail("posicao solicitada esta fora dos limites do terreno.");
-                    if (action.hasTerrainFootprint) {
-                        HeightfieldFootprint footprint;
-                        if (!heightfield.analyzeFootprint(localX, localZ,
-                                action.terrainFootprintHalfWidth,
-                                action.terrainFootprintHalfDepth, footprint))
-                            return fail("area da construcao ultrapassa os limites do terreno.");
-                        if (footprint.maxSlopeDegrees > action.terrainMaxSlopeDegrees)
-                            return fail("inclinacao do terreno excede o limite da construcao.");
-                        if (footprint.maxHeight - footprint.minHeight >
-                            action.terrainMaxHeightVariation)
-                            return fail("variacao de altura excede o limite da construcao.");
+                    if (action.autoTerrainPlacement) {
+                        std::vector<ConstructionPlacementObstacle> obstacles;
+                        obstacles.reserve(scene.entities().size());
+                        for (const EntityId otherId : scene.entities()) {
+                            if (otherId == targets[action.target]) continue;
+                            const PhysicsComponent* otherPhysics = scene.physics(otherId);
+                            const TransformComponent* otherTransform = scene.transform(otherId);
+                            if (!otherPhysics || !otherTransform) continue;
+                            ConstructionPlacementObstacle obstacle;
+                            obstacle.center = otherTransform->value.position;
+                            obstacle.halfExtents = glm::vec3(
+                                otherPhysics->collider.halfExtents.x * std::abs(otherTransform->value.scale.x),
+                                otherPhysics->collider.halfExtents.y * std::abs(otherTransform->value.scale.y),
+                                otherPhysics->collider.halfExtents.z * std::abs(otherTransform->value.scale.z));
+                            obstacle.isStatic = otherPhysics->body.isStatic;
+                            obstacles.push_back(obstacle);
+                        }
+                        const PhysicsComponent* candidatePhysics = scene.physics(targets[action.target]);
+                        const float halfHeight = candidatePhysics
+                            ? candidatePhysics->collider.halfExtents.y * std::abs(transform->value.scale.y)
+                            : 0.5f * std::abs(transform->value.scale.y);
+                        ConstructionPlacementRequest request;
+                        request.requestedPosition = action.position;
+                        request.terrainWorldPosition = terrainTransform->value.position;
+                        request.footprintHalfWidth = action.terrainFootprintHalfWidth;
+                        request.footprintHalfDepth = action.terrainFootprintHalfDepth;
+                        request.colliderHalfHeight = halfHeight;
+                        request.maximumSlopeDegrees = action.terrainMaxSlopeDegrees;
+                        request.maximumHeightVariation = action.terrainMaxHeightVariation;
+                        request.searchRadius = action.placementSearchRadius;
+                        request.gridSpacing = action.placementGridSpacing;
+                        request.clearanceMargin = action.placementClearance;
+                        request.candidateBudget = action.placementCandidateBudget;
+                        ConstructionPlacementResult placement;
+                        if (!solveConstructionPlacement(heightfield, obstacles, request, placement))
+                            return fail("nao foi possivel encontrar posicao para construcao: " + placement.reason);
+                        transform->value.position = placement.position;
+                    } else {
+                        float sampledHeight = 0.0f;
+                        if (!heightfield.sampleHeight(localX, localZ, sampledHeight))
+                            return fail("posicao solicitada esta fora dos limites do terreno.");
+                        if (action.hasTerrainFootprint) {
+                            HeightfieldFootprint footprint;
+                            if (!heightfield.analyzeFootprint(localX, localZ,
+                                    action.terrainFootprintHalfWidth,
+                                    action.terrainFootprintHalfDepth, footprint))
+                                return fail("area da construcao ultrapassa os limites do terreno.");
+                            if (footprint.maxSlopeDegrees > action.terrainMaxSlopeDegrees)
+                                return fail("inclinacao do terreno excede o limite da construcao.");
+                            if (footprint.maxHeight - footprint.minHeight >
+                                action.terrainMaxHeightVariation)
+                                return fail("variacao de altura excede o limite da construcao.");
+                        }
+                        transform->value.position.y = terrainTransform->value.position.y +
+                                                      sampledHeight + action.position.y;
                     }
-                    transform->value.position.y = terrainTransform->value.position.y +
-                                                  sampledHeight + action.position.y;
                 }
             }
             if (action.hasRotation) transform->value.rotationEuler = action.rotation;

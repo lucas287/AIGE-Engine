@@ -23,6 +23,11 @@ struct ApprovedPlanAction {
     bool hasScale{false};
     std::string terrainTarget;
     bool hasTerrainFootprint{false};
+    bool autoTerrainPlacement{false};
+    float placementSearchRadius{4.0f};
+    float placementGridSpacing{1.0f};
+    float placementClearance{0.0f};
+    std::uint32_t placementCandidateBudget{256};
     float terrainFootprintHalfWidth{0.0f};
     float terrainFootprintHalfDepth{0.0f};
     float terrainMaxSlopeDegrees{0.0f};

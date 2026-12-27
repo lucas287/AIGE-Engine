@@ -94,3 +94,28 @@ input, and repeatability.
 request using inspected scene terrain and collider data. Preserve the existing
 explicit-coordinate path when auto-placement is not requested, and retain native
 executor collision validation as the final defense.
+
+## Approved-plan integration (2026-12-26)
+
+The approved-plan protocol now supports an explicit opt-in extension on
+`SET_TRANSFORM`. The original 11-, 12-, and 16-field forms retain their
+previous behavior. The 21-field form appends:
+
+`AUTO`, search radius, grid spacing, clearance margin, candidate budget.
+
+The extension is accepted only when a terrain target and validated footprint
+are present. Values are bounded by the parser (radius <= 10000, spacing in
+(0, 10000], clearance <= 1000, and candidate budget 1..4096). Plans that omit
+the extension continue to use the exact requested coordinates and existing
+terrain/collider checks.
+
+During approved execution, the native executor builds a snapshot of scene
+colliders, invokes the deterministic solver, and applies the selected position.
+A solver failure aborts the entire action batch through the existing scene
+snapshot rollback. The existing final static-collider overlap check remains
+enabled after placement.
+
+The parser tests cover valid opt-in data and invalid spacing/budget. Executor
+tests cover moving a blocked structure to the first deterministic free terrain
+cell. The extension is proposal-time only; it does not silently rewrite plans
+or change existing plans.
