@@ -21,6 +21,7 @@ public:
     bool initialize(Window& window);
     void beginFrame();
     void render(Scene& scene);
+    bool openProjectFromPath(Scene& scene, const std::string& path);
     void updatePhysics(Scene& scene, float deltaSeconds);
     void updateScripts(Scene& scene, float deltaSeconds);
     void stopPlayMode(Scene& scene);
