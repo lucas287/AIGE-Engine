@@ -14,9 +14,15 @@ bool validRequest(const ConstructionPlacementRequest& r) {
     return finite(r.requestedPosition.x) && finite(r.requestedPosition.y) &&
         finite(r.requestedPosition.z) && finite(r.terrainWorldPosition.x) &&
         finite(r.terrainWorldPosition.y) && finite(r.terrainWorldPosition.z) &&
-        finite(r.footprintHalfWidth) && r.footprintHalfWidth > 0.0f &&
-        finite(r.footprintHalfDepth) && r.footprintHalfDepth > 0.0f &&
-        finite(r.colliderHalfHeight) && r.colliderHalfHeight > 0.0f &&
+        std::abs(r.requestedPosition.x) <= 100000.0f &&
+        std::abs(r.requestedPosition.y) <= 100000.0f &&
+        std::abs(r.requestedPosition.z) <= 100000.0f &&
+        std::abs(r.terrainWorldPosition.x) <= 100000.0f &&
+        std::abs(r.terrainWorldPosition.y) <= 100000.0f &&
+        std::abs(r.terrainWorldPosition.z) <= 100000.0f &&
+        finite(r.footprintHalfWidth) && r.footprintHalfWidth > 0.0f && r.footprintHalfWidth <= 100000.0f &&
+        finite(r.footprintHalfDepth) && r.footprintHalfDepth > 0.0f && r.footprintHalfDepth <= 100000.0f &&
+        finite(r.colliderHalfHeight) && r.colliderHalfHeight > 0.0f && r.colliderHalfHeight <= 100000.0f &&
         finite(r.maximumSlopeDegrees) && r.maximumSlopeDegrees >= 0.0f &&
         r.maximumSlopeDegrees <= 90.0f &&
         finite(r.maximumHeightVariation) && r.maximumHeightVariation >= 0.0f &&
@@ -35,8 +41,9 @@ bool validObstacle(const ConstructionPlacementObstacle& obstacle) {
     return finite(obstacle.center.x) && finite(obstacle.center.y) &&
         finite(obstacle.center.z) && finite(obstacle.halfExtents.x) &&
         finite(obstacle.halfExtents.y) && finite(obstacle.halfExtents.z) &&
-        obstacle.halfExtents.x >= 0.0f && obstacle.halfExtents.y >= 0.0f &&
-        obstacle.halfExtents.z >= 0.0f;
+        obstacle.halfExtents.x >= 0.0f && obstacle.halfExtents.x <= 100000.0f &&
+        obstacle.halfExtents.y >= 0.0f && obstacle.halfExtents.y <= 100000.0f &&
+        obstacle.halfExtents.z >= 0.0f && obstacle.halfExtents.z <= 100000.0f;
 }
 
 float aabbDistance(const glm::vec3& aCenter, const glm::vec3& aHalf,
