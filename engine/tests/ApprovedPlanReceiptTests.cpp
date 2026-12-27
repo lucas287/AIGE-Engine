@@ -238,12 +238,17 @@ int main() {
     const fs::path invalidProject = root / "invalid_project";
     const fs::path invalidAi = invalidProject / ".aige" / "ai";
     fs::create_directories(invalidAi, ec);
+    const fs::path previousRejected = invalidAi / "approved.plan.rejected";
+    { std::ofstream previous(previousRejected, std::ios::binary); previous << "previous rejection"; }
     { std::ofstream plan(invalidAi / "approved.plan", std::ios::binary); plan << "invalid"; }
     const auto invalid = aige::prepareApprovedPlan(invalidProject);
     check(invalid.status == aige::ApprovedPlanPrepareStatus::InvalidPlan &&
-          fs::is_regular_file(invalidAi / "approved.plan.rejected") &&
+          fs::is_regular_file(previousRejected) &&
+          read(previousRejected) == "previous rejection" &&
+          fs::is_regular_file(invalidAi / "approved.plan.rejected.1") &&
+          read(invalidAi / "approved.plan.rejected.1") == "invalid" &&
           !fs::exists(invalidAi / "approved.plan.processing"),
-          "coordinator quarantines malformed plans instead of executing them");
+          "coordinator quarantines malformed plans without overwriting earlier rejection evidence");
 
     const auto noWork = aige::prepareApprovedPlan(root / "empty_project");
     check(noWork.status == aige::ApprovedPlanPrepareStatus::NoWork,
