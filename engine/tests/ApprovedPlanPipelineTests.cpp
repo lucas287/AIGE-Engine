@@ -116,6 +116,47 @@ int main() {
           "snap generated tree to sampled terrain height plus clearance");
 
 
+    // Exercise the real serialized 21-field AUTO action through document parsing
+    // and native scene execution, rather than testing the parser and solver separately.
+    Scene autoPlacementScene;
+    const EntityId blocker = autoPlacementScene.createEntity("Blocker");
+    PhysicsComponent blockerPhysics;
+    blockerPhysics.body.isStatic = true;
+    blockerPhysics.body.useGravity = false;
+    check(autoPlacementScene.setPhysics(blocker, blockerPhysics),
+          "prepare a static obstacle for serialized auto-placement");
+    autoPlacementScene.transform(blocker)->value.position = glm::vec3(0.0f);
+
+    const std::string autoPlacementPlan =
+        "AIGE_APPROVED_PLAN_V1\\n"
+        "task-abcdef0123456789abcdef0123456789\\n"
+        "3\\n"
+        "CREATE_TERRAIN\\tAutoGround\\t5\\t5\\t1\\t7\\t1\\t0.08\\t0\\t0\\t0\\t0\\n"
+        "CREATE_ENTITY\\tAutoStructure\\n"
+        "SET_TRANSFORM\\tAutoStructure\\t0\\t0\\t0\\t\\t\\t\\t1\\t1\\t1\\tAutoGround\\t0.4\\t0.4\\t45\\t1\\tAUTO\\t2\\t1\\t0\\t32\\n";
+    std::istringstream autoPlacementInput(autoPlacementPlan);
+    std::string autoTaskId, autoError;
+    std::vector<ApprovedPlanAction> autoActions;
+    check(readApprovedPlanDocument(autoPlacementInput, autoTaskId, autoActions, autoError) &&
+          autoActions.size() == 3 && autoActions.back().autoTerrainPlacement,
+          "parse the serialized native AUTO placement action from approved.plan");
+    check(validateApprovedPlanTargets(autoPlacementScene, autoActions, autoError),
+          "preflight serialized AUTO placement targets");
+    SceneSnapshot autoBefore;
+    EntityId autoLastCreated = InvalidEntity;
+    check(applyApprovedPlanActions(autoPlacementScene, autoActions, autoBefore,
+                                   autoLastCreated, autoError),
+          "execute serialized AUTO placement through the native plan pipeline");
+    EntityId autoStructure = InvalidEntity;
+    for (const EntityId id : autoPlacementScene.entities()) {
+        const auto* name = autoPlacementScene.name(id);
+        if (name && name->value == "AutoStructure") autoStructure = id;
+    }
+    check(autoStructure != InvalidEntity && autoPlacementScene.transform(autoStructure) &&
+          near(autoPlacementScene.transform(autoStructure)->value.position.x, -1.0f) &&
+          near(autoPlacementScene.transform(autoStructure)->value.position.z, -1.0f),
+          "native pipeline relocates the structure to the deterministic free terrain cell");
+
     const fs::path testRoot =
         fs::temp_directory_path() / "AIGE_ApprovedPlanPipelineTests";
     std::error_code fsError;
