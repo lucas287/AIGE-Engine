@@ -4492,8 +4492,8 @@ def test_terrain_auto_placement_is_preserved_in_native_editor_handoff(tmp_path, 
     assert approved.status_code == 200, approved.text
     handoff = (main.WORKSPACE / "demo" / ".aige" / "ai" / "approved.plan")
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    transform = next(line for line in lines if line.startswith("SET_TRANSFORM\\tCabin\\t"))
-    fields = transform.split("\\t")
+    transform = next(line for line in lines if line.startswith("SET_TRANSFORM\tCabin\t"))
+    fields = transform.split("\t")
     assert len(fields) == 21
     assert fields[11] == "WorldTerrain"
     assert fields[12:16] == ["1.5", "1.5", "20.0", "0.5"]
@@ -5835,7 +5835,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     assert handoff_lines[0] == "AIGE_APPROVED_PLAN_V1"
     assert handoff_lines[1] == task_id
     assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
-    assert any(line.startswith("CREATE_ENTITY\\tPlayer") for line in handoff_lines[3:])
+    assert any(line.startswith("CREATE_ENTITY\tPlayer") for line in handoff_lines[3:])
 
     generated_player_script = _get_live_player_script_action(actions)
     assert generated_player_script["type"] == "create_lua_script", (
