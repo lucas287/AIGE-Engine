@@ -3382,10 +3382,27 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                         not isinstance(max_slope, (int, float)) or not __import__("math").isfinite(max_slope) or not 0 <= max_slope <= 89 or
                         not isinstance(max_height_variation, (int, float)) or not __import__("math").isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
                     raise HTTPException(status_code=422, detail="Construction footprint constraints are invalid")
+            auto_place = action.get("auto_place") is True
+            if auto_place and terrain_target and not has_footprint:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "terrain_auto_placement_requires_footprint",
+                            "message": "Terrain auto-placement requires terrain_footprint_half_extents, terrain_max_slope_degrees, and terrain_max_height_variation."},
+                )
             if terrain_target and has_footprint:
-                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
-                                       *(str(v) for v in footprint), str(max_slope),
-                                       str(max_height_variation)))
+                transform_fields = ["SET_TRANSFORM", target, *vectors, terrain_target,
+                                    *(str(v) for v in footprint), str(max_slope),
+                                    str(max_height_variation)]
+                if auto_place:
+                    search_radius = action.get("placement_search_radius") if action.get("placement_search_radius") is not None else 4.0
+                    grid_step = action.get("placement_grid_step") if action.get("placement_grid_step") is not None else 1.0
+                    clearance = action.get("placement_clearance") if action.get("placement_clearance") is not None else 0.0
+                    candidate_budget = action.get("placement_candidate_budget") if action.get("placement_candidate_budget") is not None else 256
+                    transform_fields.extend([
+                        "AUTO", str(search_radius), str(grid_step), str(clearance),
+                        str(candidate_budget),
+                    ])
+                editor_actions.append(tuple(transform_fields))
             elif terrain_target:
                 editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target))
             else:
