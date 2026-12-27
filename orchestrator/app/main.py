@@ -2377,8 +2377,8 @@ def propose_plan(task_id: str, request: PlanRequest):
                     half_height=half_height,
                     clearance=action.placement_clearance if action.placement_clearance is not None else 0.15,
                     search_radius=action.placement_search_radius if action.placement_search_radius is not None else 8.0,
-                    grid_step=action.placement_grid_step if action.placement_grid_step is not None else 1.0,
-                    candidate_budget=action.placement_candidate_budget if action.placement_candidate_budget is not None else 256,
+                    grid_step=action.get("placement_grid_step") if action.get("placement_grid_step") is not None else 1.0,
+                    candidate_budget=action.get("placement_candidate_budget") if action.get("placement_candidate_budget") is not None else 256,
                 )
             except (TypeError, ValueError) as exc:
                 raise HTTPException(status_code=422, detail={"code": "invalid_auto_placement_configuration", "message": str(exc)}) from exc
@@ -3394,9 +3394,9 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                                     *(str(v) for v in footprint), str(max_slope),
                                     str(max_height_variation)]
                 if auto_place:
-                    search_radius = action.placement_search_radius if action.placement_search_radius is not None else 4.0
+                    search_radius = action.get("placement_search_radius") if action.get("placement_search_radius") is not None else 4.0
                     grid_step = action.placement_grid_step if action.placement_grid_step is not None else 1.0
-                    clearance = action.placement_clearance if action.placement_clearance is not None else 0.0
+                    clearance = action.get("placement_clearance") if action.get("placement_clearance") is not None else 0.0
                     candidate_budget = action.placement_candidate_budget if action.placement_candidate_budget is not None else 256
                     transform_fields.extend([
                         "AUTO", str(search_radius), str(grid_step), str(clearance),
