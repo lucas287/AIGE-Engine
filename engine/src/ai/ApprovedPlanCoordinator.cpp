@@ -18,20 +18,59 @@ bool isMissingPathError(const std::error_code& error) {
 }
 
 bool moveToRejected(const std::filesystem::path& processingPath,
-                    const std::filesystem::path& rejectedPath,
+                    const std::filesystem::path& approvedPath,
                     std::string& error) {
-    std::error_code ec;
-    std::filesystem::remove(rejectedPath, ec);
-    ec.clear();
-    std::filesystem::rename(processingPath, rejectedPath, ec);
-    if (ec) {
-        error += " Nao foi possivel mover o plano invalido para .rejected: " + ec.message();
+    std::filesystem::path rejectedPath;
+    std::string quarantineError;
+    if (!quarantineApprovedPlanFile(processingPath, approvedPath,
+                                    rejectedPath, quarantineError)) {
+        error += " Nao foi possivel preservar o plano invalido: " + quarantineError;
         return false;
     }
     return true;
 }
 
 } // namespace
+
+bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
+                                const std::filesystem::path& approvedPath,
+                                std::filesystem::path& rejectedPath,
+                                std::string& error) {
+    error.clear();
+    rejectedPath.clear();
+    if (processingPath.empty() || approvedPath.empty()) {
+        error = "caminho vazio ao preservar plano rejeitado.";
+        return false;
+    }
+
+    // Never destroy earlier diagnostic evidence. Keep the first rejection at
+    // .rejected and add a numeric suffix for subsequent rejected plans.
+    for (std::size_t index = 0; index < 10000; ++index) {
+        std::filesystem::path candidate = approvedPath;
+        candidate += index == 0 ? ".rejected" : ".rejected." + std::to_string(index);
+
+        std::error_code ec;
+        const bool candidateExists = std::filesystem::exists(candidate, ec);
+        if (ec) {
+            error = "nao foi possivel verificar o destino de rejeicao: " + ec.message();
+            return false;
+        }
+        if (candidateExists) continue;
+
+        std::filesystem::rename(processingPath, candidate, ec);
+        if (!ec) {
+            rejectedPath = std::move(candidate);
+            return true;
+        }
+        if (ec != std::errc::file_exists && ec != std::errc::directory_not_empty) {
+            error = "nao foi possivel mover o plano rejeitado: " + ec.message();
+            return false;
+        }
+    }
+
+    error = "limite de arquivos de planos rejeitados atingido.";
+    return false;
+}
 
 ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& projectRoot) {
     ApprovedPlanPreparation result;
@@ -45,8 +84,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     const auto approvedPath = aiDirectory / "approved.plan";
     result.processingPath = approvedPath;
     result.processingPath += ".processing";
-    const auto rejectedPath = approvedPath.string() + ".rejected";
-    const auto receiptPath = aiDirectory / "last_result.txt";
+        const auto receiptPath = aiDirectory / "last_result.txt";
 
     std::error_code ec;
     const bool aiDirectoryExists = std::filesystem::is_directory(aiDirectory, ec);
@@ -104,7 +142,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     if (claim == ApprovedPlanClaimResult::InvalidApprovedPlan) {
         result.status = ApprovedPlanPrepareStatus::InvalidPlan;
         result.message = claimError;
-        moveToRejected(result.processingPath, rejectedPath, result.message);
+        moveToRejected(result.processingPath, approvedPath, result.message);
         return result;
     }
     if (claim != ApprovedPlanClaimResult::Claimed) {
