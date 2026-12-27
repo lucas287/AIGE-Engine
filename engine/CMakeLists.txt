@@ -133,6 +133,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
@@ -142,6 +143,7 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_executor_tests
         tests/ApprovedPlanExecutorTests.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
@@ -154,6 +156,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
@@ -174,6 +177,7 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
         src/scene/Scene.cpp
         src/terrain/Heightfield.cpp
     )
