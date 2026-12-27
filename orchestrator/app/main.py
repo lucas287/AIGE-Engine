@@ -3395,9 +3395,9 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                                     str(max_height_variation)]
                 if auto_place:
                     search_radius = action.get("placement_search_radius") if action.get("placement_search_radius") is not None else 4.0
-                    grid_step = action.placement_grid_step if action.placement_grid_step is not None else 1.0
+                    grid_step = action.get("placement_grid_step") if action.get("placement_grid_step") is not None else 1.0
                     clearance = action.get("placement_clearance") if action.get("placement_clearance") is not None else 0.0
-                    candidate_budget = action.placement_candidate_budget if action.placement_candidate_budget is not None else 256
+                    candidate_budget = action.get("placement_candidate_budget") if action.get("placement_candidate_budget") is not None else 256
                     transform_fields.extend([
                         "AUTO", str(search_radius), str(grid_step), str(clearance),
                         str(candidate_budget),
