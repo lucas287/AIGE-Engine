@@ -57,6 +57,7 @@ add_executable(aige_runtime
     src/ai/ApprovedPlanReceipt.cpp
     src/ai/ApprovedPlanCoordinator.cpp
     src/ai/ApprovedPlanDocument.cpp
+    src/ai/ConstructionPlacement.cpp
 
     # Dear ImGui - núcleo
     external/imgui/imgui.cpp
@@ -104,6 +105,13 @@ add_custom_command(TARGET aige_runtime POST_BUILD
 # Testes automatizados
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(aige_construction_placement_tests
+        tests/ConstructionPlacementTests.cpp
+        src/ai/ConstructionPlacement.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_construction_placement_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+
     add_executable(aige_approved_plan_protocol_tests
         tests/ApprovedPlanProtocolTests.cpp
         src/ai/ApprovedPlanProtocol.cpp
@@ -385,6 +393,7 @@ if(BUILD_TESTING)
     )
 
     if(MSVC)
+        target_compile_options(aige_construction_placement_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_heightfield_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
@@ -408,6 +417,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_pipeline_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_document_tests PRIVATE /W4 /permissive-)
     else()
+        target_compile_options(aige_construction_placement_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_heightfield_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -432,6 +442,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_document_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
+    add_test(NAME aige_construction_placement_tests COMMAND aige_construction_placement_tests)
     add_test(NAME aige_heightfield_tests COMMAND aige_heightfield_tests)
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
