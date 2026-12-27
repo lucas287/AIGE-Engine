@@ -43,6 +43,18 @@ int main() {
           a.terrainFootprintHalfDepth==2.0f && a.terrainMaxSlopeDegrees==18.0f &&
           a.terrainMaxHeightVariation==0.75f,
           "parse terrain footprint and construction slope limits");
+    check(parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                       "3","2","18","0.75","AUTO","5","1","0.25","128"},a,error) &&
+          a.hasTerrainFootprint && a.autoTerrainPlacement &&
+          a.placementSearchRadius==5.0f && a.placementGridSpacing==1.0f &&
+          a.placementClearance==0.25f && a.placementCandidateBudget==128,
+          "parse explicit opt-in deterministic auto-placement settings");
+    check(!parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                        "3","2","18","0.75","AUTO","5","0","0.25","128"},a,error),
+          "reject invalid auto-placement grid spacing");
+    check(!parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
+                        "3","2","18","0.75","AUTO","5","1","0.25","5000"},a,error),
+          "reject auto-placement candidate budgets above the safety limit");
     check(!parse({"SET_TRANSFORM","House","4","0","-3","","","","1","1","1","WorldTerrain",
                         "3","2","90","0.75"},a,error),
           "reject construction slope limits above 89 degrees");
