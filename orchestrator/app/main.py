@@ -3416,10 +3416,14 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                         "code": "terrain_auto_placement_configuration_required",
                         "message": "Terrain auto-placement requires position and terrain footprint/slope constraints.",
                     })
-                search_radius = action.get("placement_search_radius", 8.0)
-                grid_step = action.get("placement_grid_step", 1.0)
-                clearance = action.get("placement_clearance", 0.15)
-                candidate_budget = action.get("placement_candidate_budget", 256)
+                search_radius = action.get("placement_search_radius")
+                grid_step = action.get("placement_grid_step")
+                clearance = action.get("placement_clearance")
+                candidate_budget = action.get("placement_candidate_budget")
+                search_radius = 8.0 if search_radius is None else search_radius
+                grid_step = 1.0 if grid_step is None else grid_step
+                clearance = 0.15 if clearance is None else clearance
+                candidate_budget = 256 if candidate_budget is None else candidate_budget
                 if (not isinstance(search_radius, (int, float)) or not math.isfinite(search_radius) or not 0 <= search_radius <= 100 or
                         not isinstance(grid_step, (int, float)) or not math.isfinite(grid_step) or not 0.1 <= grid_step <= 100 or
                         not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or not 0 <= clearance <= 10 or
