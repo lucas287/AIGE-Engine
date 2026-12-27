@@ -85,7 +85,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     const auto approvedPath = aiDirectory / "approved.plan";
     result.processingPath = approvedPath;
     result.processingPath += ".processing";
-        const auto receiptPath = aiDirectory / "last_result.txt";
+    const auto receiptPath = aiDirectory / "last_result.txt";
 
     std::error_code ec;
     const bool aiDirectoryExists = std::filesystem::is_directory(aiDirectory, ec);
@@ -159,7 +159,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     if (!readApprovedPlanDocument(input, result.taskId, result.actions, parseError)) {
         result.status = ApprovedPlanPrepareStatus::InvalidPlan;
         result.message = parseError;
-        moveToRejected(result.processingPath, rejectedPath, result.message);
+        moveToRejected(result.processingPath, approvedPath, result.message);
         result.taskId.clear();
         result.actions.clear();
         return result;
