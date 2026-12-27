@@ -94,3 +94,26 @@ input, and repeatability.
 request using inspected scene terrain and collider data. Preserve the existing
 explicit-coordinate path when auto-placement is not requested, and retain native
 executor collision validation as the final defense.
+
+
+## Native approved-plan integration (2026-12-27)
+
+The opt-in path is now carried end-to-end for a terrain-aware `set_transform`:
+the orchestrator accepts `auto_place=true` together with
+`terrain_entity_id`, `position`, `terrain_footprint_half_extents`,
+`terrain_max_slope_degrees`, and `terrain_max_height_variation`. It serializes
+the bounded search settings into the approved-plan record. For this terrain-aware
+case, the orchestrator deliberately does not pre-shift the requested position;
+the native editor has the authoritative live scene and performs the search.
+
+The native action parser accepts the explicit `AUTO` extension only when the
+terrain footprint contract is complete. The approved-plan executor reconstructs
+the referenced heightfield, snapshots static scene colliders, invokes
+`solveConstructionPlacement`, and applies the chosen world position. Existing
+explicit terrain snapping remains unchanged when `auto_place` is omitted or
+false. The executor's footprint/collider overlap check remains as a final
+defense, and any failure rolls back the scene snapshot.
+
+The dedicated native tests cover parser bounds, deterministic obstacle avoidance,
+and rollback when no candidate is available. Orchestrator tests cover serialization
+of the opt-in fields and rejection of incomplete terrain-auto-placement requests.
