@@ -128,3 +128,29 @@ The new tests still do not instantiate the graphical editor and drive its privat
 ### Next engineering priority
 
 Avoid adding more isolated prefab/action types. The next milestone should make the editor handoff observable and testable: extract the approved-plan processing lifecycle behind a testable coordinator used by `Editor::processApprovedAiPlan`, then test claim → validation → native apply → scene/project persistence → receipt → recovery using the same production coordinator. Keep GUI rendering as a separate visual acceptance test. The opt-in live-provider test remains a distinct final proof step and must never run in ordinary CI or require secrets in the repository.
+
+## Follow-up audit — 2026-12-26 (approved-plan lifecycle and rollback)
+
+The work has progressed through the editor's durable plan lifecycle and failure handling. These PRs remain open and unmerged:
+
+- **PR #202** extracts the approved-plan queue lifecycle into the production `ApprovedPlanCoordinator` used by `Editor::processApprovedAiPlan`. Tests cover claim, parsing, exact claimed-byte verification, success receipt publication, cleanup, invalid-plan quarantine, interrupted-plan recovery and blocked recovery. Its integration coverage uses the production coordinator with the shared playable fixture.
+- **PR #203** adds a project-boundary regression: a prepared plan cannot be finalized against a different project root, and can still be completed against its original project afterward.
+- **PR #204** exercises a late native execution failure after an earlier entity creation. The executor restores the scene snapshot, leaves the processing marker without a success receipt, and startup recovery blocks automatic replay.
+- Windows Build workflow **#1378** passed on PR #204 head `8d2ce8f67390b77b25c871453a4447b0ca4ba954`. CMake configuration, Windows compilation, automated C++ tests, Windows packaging and artifact publication all succeeded.
+
+The current dependency chain now extends:
+`#198 → #199 → #200 → #201 → #202 → #203 → #204`.
+PR #183 remains a sibling of the earlier receipt chain. None of these PRs is merged by this audit; a green PR workflow is not evidence that the feature is already present on `main`.
+
+### What the latest tests prove — and do not prove
+
+The tests now provide evidence for:
+- A shared 33-action survival plan reaching the native executor and Lua runtime, with scene save/reload and gameplay checks.
+- A production queue coordinator claiming and completing a plan, publishing a receipt only after the caller reports persistence, and recovering only a matching completed operation.
+- Project-root binding, exact processing-file byte checks before completion, scene snapshot rollback after a late executor failure, and no automatic replay when execution fails.
+
+They still do **not** drive the actual SDL/ImGui editor session through `processApprovedAiPlan`, validate the rendered scene visually, or prove that a live OpenAI-generated arbitrary prompt becomes a playable game. The coordinator's completion API also relies on its caller to have successfully persisted the scene/project before requesting a success receipt; the headless coordinator test does not independently inspect the editor's in-memory state or GUI.
+
+### Next priority
+
+Do not add more isolated prefab types just to increase action count. The highest-value remaining proof is the real editor handoff: exercise the production path that validates asset/script paths, applies the approved plan, commits Lua updates, persists the scene and project startup scene, and only then publishes the receipt. Keep the GUI/rendering acceptance test separate, and keep live-provider testing opt-in with credentials configured locally rather than in the repository or chat.
