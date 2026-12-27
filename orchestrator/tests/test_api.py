@@ -4480,6 +4480,7 @@ def test_terrain_auto_placement_is_preserved_in_native_editor_handoff(tmp_path, 
         {"type": "set_transform", "entity_id": "Cabin",
          "position": [0.0, 1.0, 0.0], "terrain_entity_id": "WorldTerrain",
          "terrain_footprint_half_extents": [1.5, 1.5],
+         "placement_footprint_half_extents": [1.5, 1.5],
          "terrain_max_slope_degrees": 20.0,
          "terrain_max_height_variation": 0.5,
          "auto_place": True, "placement_search_radius": 4.0,
@@ -4510,9 +4511,12 @@ def test_terrain_auto_placement_rejects_missing_footprint_for_native_solver(tmp_
         {"type": "create_entity", "name": "Cabin"},
         {"type": "set_transform", "entity_id": "Cabin",
          "position": [0.0, 1.0, 0.0], "terrain_entity_id": "WorldTerrain",
-         "auto_place": True},
+         "auto_place": True, "placement_footprint_half_extents": [1.5, 1.5]},
     ]})
-    assert response.status_code == 422
+    assert response.status_code == 200, response.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 422
+    assert approved.json()["detail"]["code"] == "terrain_auto_placement_requires_footprint"
     assert response.json()["detail"]["code"] == "terrain_auto_placement_requires_footprint"
 
 
