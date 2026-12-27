@@ -4469,6 +4469,53 @@ def test_auto_placement_moves_structure_around_static_plan_collider(tmp_path, mo
     assert response.json()["placement_reports"][0]["candidates_checked"] > 1
 
 
+def test_terrain_auto_placement_is_preserved_in_native_editor_handoff(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain",
+         "terrain_width": 9, "terrain_depth": 9, "terrain_cell_size": 1.0,
+         "terrain_seed": 7, "terrain_amplitude": 0.0,
+         "terrain_frequency": 0.08, "terrain_octaves": 1},
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin",
+         "position": [0.0, 1.0, 0.0], "terrain_entity_id": "WorldTerrain",
+         "terrain_footprint_half_extents": [1.5, 1.5],
+         "terrain_max_slope_degrees": 20.0,
+         "terrain_max_height_variation": 0.5,
+         "auto_place": True, "placement_search_radius": 4.0,
+         "placement_grid_step": 1.0, "placement_clearance": 0.2,
+         "placement_candidate_budget": 128},
+    ]})
+    assert response.status_code == 200, response.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    handoff = (main.WORKSPACE / "demo" / ".aige" / "ai" / "approved.plan")
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    transform = next(line for line in lines if line.startswith("SET_TRANSFORM\\tCabin\\t"))
+    fields = transform.split("\\t")
+    assert len(fields) == 21
+    assert fields[11] == "WorldTerrain"
+    assert fields[12:16] == ["1.5", "1.5", "20.0", "0.5"]
+    assert fields[16:] == ["AUTO", "4.0", "1.0", "0.2", "128"]
+
+
+def test_terrain_auto_placement_rejects_missing_footprint_for_native_solver(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain",
+         "terrain_width": 9, "terrain_depth": 9, "terrain_cell_size": 1.0,
+         "terrain_seed": 7, "terrain_amplitude": 0.0,
+         "terrain_frequency": 0.08, "terrain_octaves": 1},
+        {"type": "create_entity", "name": "Cabin"},
+        {"type": "set_transform", "entity_id": "Cabin",
+         "position": [0.0, 1.0, 0.0], "terrain_entity_id": "WorldTerrain",
+         "auto_place": True},
+    ]})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "terrain_auto_placement_requires_footprint"
+
+
 def test_auto_placement_disabled_preserves_manual_position(tmp_path, monkeypatch):
     task_id = _placement_task(tmp_path, monkeypatch)
     response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
