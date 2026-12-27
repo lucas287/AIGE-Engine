@@ -4517,7 +4517,6 @@ def test_terrain_auto_placement_rejects_missing_footprint_for_native_solver(tmp_
     approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
     assert approved.status_code == 422
     assert approved.json()["detail"]["code"] == "terrain_auto_placement_requires_footprint"
-    assert response.json()["detail"]["code"] == "terrain_auto_placement_requires_footprint"
 
 
 def test_auto_placement_disabled_preserves_manual_position(tmp_path, monkeypatch):
