@@ -31,6 +31,12 @@ struct ApprovedPlanPreparation {
 // It never executes actions; the editor remains the only execution authority.
 ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& projectRoot);
 
+// Preserve rejected plans without overwriting earlier diagnostic files.
+bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
+                                const std::filesystem::path& approvedPath,
+                                std::filesystem::path& rejectedPath,
+                                std::string& error);
+
 // Publish success only after the caller has applied and persisted the scene.
 bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
                           const std::filesystem::path& projectRoot,

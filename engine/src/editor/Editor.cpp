@@ -2953,12 +2953,16 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     std::error_code filesystemError;
 
     const auto rejectPlan = [&](const std::string& reason) {
-        std::filesystem::path rejectedPath = planPath;
-        rejectedPath += ".rejected";
-        std::error_code ignored;
-        std::filesystem::remove(rejectedPath, ignored);
-        std::filesystem::rename(processingPath, rejectedPath, ignored);
-        statusMessage_ = "Plano da IA recusado: " + reason;
+        std::filesystem::path rejectedPath;
+        std::string quarantineError;
+        if (quarantineApprovedPlanFile(processingPath, planPath,
+                                       rejectedPath, quarantineError)) {
+            statusMessage_ = "Plano da IA recusado: " + reason +
+                " Arquivo preservado em " + rejectedPath.filename().string() + ".";
+        } else {
+            statusMessage_ = "Plano da IA recusado: " + reason +
+                " O plano permanece em .processing: " + quarantineError;
+        }
     };
 
     // The document reader validates the complete protocol before any filesystem work.
