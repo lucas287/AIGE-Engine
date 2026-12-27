@@ -185,6 +185,57 @@ int main() {
     runFootprintPlacement(0.0f, 0.0f, false, true,
                           "ignore dynamic colliders during static construction placement");
 
+    {
+        Scene autoScene;
+        const EntityId ground = autoScene.createEntity("Ground");
+        TerrainComponent terrain;
+        terrain.width = 11; terrain.depth = 11; terrain.cellSize = 1.0f;
+        terrain.origin = glm::vec2(-5.0f);
+        terrain.samples.assign(121, 0.0f);
+        autoScene.setTerrain(ground, terrain);
+        const EntityId structure = autoScene.createEntity("AutoHouse");
+        const EntityId obstacle = autoScene.createEntity("Tree");
+        autoScene.transform(obstacle)->value.position = glm::vec3(0.0f);
+        PhysicsComponent obstaclePhysics;
+        obstaclePhysics.body.isStatic = true;
+        obstaclePhysics.body.useGravity = false;
+        autoScene.setPhysics(obstacle, obstaclePhysics);
+
+        auto place = action("SET_TRANSFORM", "AutoHouse");
+        place.hasPosition = true;
+        place.position = glm::vec3(0.0f);
+        place.terrainTarget = "Ground";
+        place.hasTerrainFootprint = true;
+        place.terrainFootprintHalfWidth = 0.4f;
+        place.terrainFootprintHalfDepth = 0.4f;
+        place.terrainMaxSlopeDegrees = 20.0f;
+        place.terrainMaxHeightVariation = 0.2f;
+        place.autoPlaceOnTerrain = true;
+        place.placementSearchRadius = 3.0f;
+        place.placementGridSpacing = 1.0f;
+        place.placementClearance = 0.0f;
+        place.placementCandidateBudget = 64;
+        check(applyApprovedPlanActions(autoScene, {place}, before, last, error),
+              "auto placement searches for a free position on the referenced terrain");
+        check(autoScene.transform(structure)->value.position == glm::vec3(-1.0f, 0.0f, -1.0f),
+              "auto placement applies the first deterministic free terrain candidate");
+
+        auto blocked = place;
+        blocked.placementSearchRadius = 0.0f;
+        const glm::vec3 beforeBlocked = autoScene.transform(structure)->value.position;
+        PhysicsComponent wallPhysics;
+        wallPhysics.body.isStatic = true;
+        wallPhysics.body.useGravity = false;
+        const EntityId wall = autoScene.createEntity("BlockingWall");
+        autoScene.transform(wall)->value.position = glm::vec3(-1.0f, 0.0f, -1.0f);
+        wallPhysics.collider.halfExtents = glm::vec3(5.0f);
+        autoScene.setPhysics(wall, wallPhysics);
+        check(!applyApprovedPlanActions(autoScene, {blocked}, before, last, error) &&
+              error.find("static_collider_blocked") != std::string::npos &&
+              autoScene.transform(structure)->value.position == beforeBlocked,
+              "failed auto placement reports the solver reason and rolls back scene state");
+    }
+
     if (failures) return 1;
     std::cout << "All approved-plan executor tests passed.\n";
     return 0;
