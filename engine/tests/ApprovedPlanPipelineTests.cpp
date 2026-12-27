@@ -131,7 +131,7 @@ int main() {
         "AIGE_APPROVED_PLAN_V1\n"
         "task-abcdef0123456789abcdef0123456789\n"
         "3\n"
-        "CREATE_TERRAIN\tAutoGround\t5\t5\t1\t7\t1\t0.08\t0\t0\t0\t0\n"
+        "CREATE_TERRAIN\tAutoGround\t5\t5\t1\t7\t1\t0.08\t1\t0\t0\t0\n"
         "CREATE_ENTITY\tAutoStructure\n"
         "SET_TRANSFORM\tAutoStructure\t0\t0\t0\t\t\t\t1\t1\t1\tAutoGround\t0.4\t0.4\t45\t1\tAUTO\t2\t1\t0\t32\n";
     std::istringstream autoPlacementInput(autoPlacementPlan);
