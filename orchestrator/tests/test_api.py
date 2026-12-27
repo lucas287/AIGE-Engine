@@ -890,6 +890,59 @@ def test_terrain_aware_construction_serializes_footprint_constraints(tmp_path, m
     assert lines[5].endswith("WorldTerrain\t3.0\t2.0\t12.0\t0.5")
 
 
+def test_terrain_auto_placement_serializes_native_solver_settings(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Encontre um local seguro para a casa"
+    }).json()["task_id"]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain", "terrain_width": 33,
+         "terrain_depth": 33, "terrain_cell_size": 1.0, "terrain_seed": 42,
+         "terrain_amplitude": 0.0, "terrain_frequency": 0.08, "terrain_octaves": 4},
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [4.0, 0.0, -2.0], "terrain_entity_id": "WorldTerrain",
+         "terrain_footprint_half_extents": [3.0, 2.0],
+         "terrain_max_slope_degrees": 12.0,
+         "terrain_max_height_variation": 0.5,
+         "auto_place": True, "placement_search_radius": 12.0,
+         "placement_grid_step": 1.5, "placement_clearance": 0.25,
+         "placement_candidate_budget": 128},
+    ]})
+    assert planned.status_code == 200, planned.text
+    # Terrain placement is solved by the native editor against the live scene,
+    # not prematurely shifted by the orchestrator's scene-snapshot solver.
+    house = next(item for item in planned.json()["plan"]
+                 if item.get("entity_id") == "House" and item["type"] == "set_transform")
+    assert house["position"] == [4.0, 0.0, -2.0]
+    assert planned.json()["placement_reports"] == []
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    lines = (workspace / "demo" / ".aige" / "ai" / "approved.plan").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert lines[5].endswith(
+        "WorldTerrain\\t3.0\\t2.0\\t12.0\\t0.5\\tAUTO\\t12.0\\t1.5\\t0.25\\t128"
+    )
+
+
+def test_terrain_auto_placement_requires_footprint_constraints(tmp_path, monkeypatch):
+    task_id = _placement_task(tmp_path, monkeypatch)
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": [
+        {"type": "create_terrain", "name": "WorldTerrain"},
+        {"type": "create_entity", "name": "House"},
+        {"type": "set_transform", "entity_id": "House",
+         "position": [0.0, 0.0, 0.0], "terrain_entity_id": "WorldTerrain",
+         "auto_place": True},
+    ]})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "terrain_auto_placement_configuration_required"
+
+
 def test_construction_footprint_constraints_require_valid_values(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
