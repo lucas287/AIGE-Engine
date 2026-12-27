@@ -23,6 +23,8 @@ bool validRequest(const ConstructionPlacementRequest& r) {
         finite(r.searchRadius) && r.searchRadius >= 0.0f &&
         r.searchRadius <= 10000.0f &&
         finite(r.gridSpacing) && r.gridSpacing > 0.0f &&
+        finite(r.searchRadius / r.gridSpacing) &&
+        r.searchRadius / r.gridSpacing <= 10000.0f &&
         r.gridSpacing <= 10000.0f &&
         finite(r.clearanceMargin) && r.clearanceMargin >= 0.0f &&
         r.clearanceMargin <= 1000.0f &&
@@ -109,6 +111,11 @@ bool solveConstructionPlacement(
                              static_cast<float>(offset.x) * request.gridSpacing;
         const float worldZ = request.requestedPosition.z +
                              static_cast<float>(offset.y) * request.gridSpacing;
+        if (!finite(worldX) || !finite(worldZ)) {
+            result.reason = "invalid_input";
+            output = std::move(result);
+            return false;
+        }
         const float localX = worldX - request.terrainWorldPosition.x;
         const float localZ = worldZ - request.terrainWorldPosition.z;
 
@@ -138,10 +145,14 @@ bool solveConstructionPlacement(
             continue;
         }
 
-        const glm::vec3 candidatePosition(
-            worldX,
-            request.terrainWorldPosition.y + sampledHeight + request.requestedPosition.y,
-            worldZ);
+        const float worldY = request.terrainWorldPosition.y + sampledHeight +
+                             request.requestedPosition.y;
+        if (!finite(worldY)) {
+            result.reason = "invalid_input";
+            output = std::move(result);
+            return false;
+        }
+        const glm::vec3 candidatePosition(worldX, worldY, worldZ);
         const glm::vec3 candidateHalf(
             request.footprintHalfWidth + request.clearanceMargin,
             request.colliderHalfHeight + request.clearanceMargin,
