@@ -68,3 +68,29 @@ No result may be reported as successful if the candidate budget is exhausted or 
 ## Delivery gate
 
 Implement the pure deterministic solver first, then integrate it into plan validation behind an explicit opt-in field. Add schema and C++ validation only after the solver contract and tests are stable. The existing executor collision check remains as a final defense. Merge only when both Windows Build and Orchestrator Tests pass on the exact PR head SHA.
+
+
+## Implemented engine core (2026-12-26)
+
+The first native C++ stage is implemented in `aige/ai/ConstructionPlacement.hpp` and
+`src/ai/ConstructionPlacement.cpp` as the pure function
+`solveConstructionPlacement`. It reuses the existing `Heightfield` sampling and
+footprint analysis and accepts a snapshot of static collider AABBs. It does not
+mutate a scene and is not yet wired into the approved-plan protocol.
+
+The native solver checks the requested anchor first, then deterministic clockwise
+square rings. It returns the chosen position, grid offset/index, sampled height,
+footprint measurements, candidate count, nearest static-collider distance, or a
+stable failure code. Search radius, grid spacing, numeric coordinates, obstacle
+extents, and candidate budget are bounded. Dynamic colliders are ignored, strict
+boundary touching is permitted, and clearance expands the candidate bounds.
+
+A dedicated CTest target covers unchanged placement, blocked-anchor fallback,
+stable ordering, terrain bounds, slope and height-variation rejection, dynamic
+collider filtering, touching/clearance semantics, budget exhaustion, invalid
+input, and repeatability.
+
+**Next stage:** connect this solver to the AI Creator's explicit opt-in placement
+request using inspected scene terrain and collider data. Preserve the existing
+explicit-coordinate path when auto-placement is not requested, and retain native
+executor collision validation as the final defense.
