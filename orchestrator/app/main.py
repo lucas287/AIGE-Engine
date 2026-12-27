@@ -2505,7 +2505,8 @@ def propose_plan(task_id: str, request: PlanRequest):
         known_collider_ids.add(physics_action.entity_id)
 
     for placement_action in normalized_actions:
-        if placement_action.type != "set_transform" or placement_action.auto_place is not True:
+        if (placement_action.type != "set_transform" or placement_action.auto_place is not True
+                or placement_action.terrain_entity_id is not None):
             continue
         if (not placement_action.entity_id or placement_action.position is None
                 or placement_action.placement_footprint_half_extents is None):
@@ -3382,7 +3383,29 @@ def approve_plan(task_id: str, request: ApprovalRequest):
                         not isinstance(max_slope, (int, float)) or not __import__("math").isfinite(max_slope) or not 0 <= max_slope <= 89 or
                         not isinstance(max_height_variation, (int, float)) or not __import__("math").isfinite(max_height_variation) or not 0 <= max_height_variation <= 1000):
                     raise HTTPException(status_code=422, detail="Construction footprint constraints are invalid")
-            if terrain_target and has_footprint:
+            if action.get("auto_place") is True and terrain_target:
+                if not has_footprint or action.get("position") is None:
+                    raise HTTPException(status_code=422, detail={
+                        "code": "terrain_auto_placement_configuration_required",
+                        "message": "Terrain auto-placement requires position and terrain footprint/slope constraints.",
+                    })
+                search_radius = action.get("placement_search_radius", 8.0)
+                grid_step = action.get("placement_grid_step", 1.0)
+                clearance = action.get("placement_clearance", 0.15)
+                candidate_budget = action.get("placement_candidate_budget", 256)
+                if (not isinstance(search_radius, (int, float)) or not math.isfinite(search_radius) or not 0 <= search_radius <= 100 or
+                        not isinstance(grid_step, (int, float)) or not math.isfinite(grid_step) or not 0.1 <= grid_step <= 100 or
+                        not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or not 0 <= clearance <= 10 or
+                        not isinstance(candidate_budget, int) or isinstance(candidate_budget, bool) or not 1 <= candidate_budget <= 4096):
+                    raise HTTPException(status_code=422, detail={
+                        "code": "invalid_terrain_auto_placement_configuration",
+                        "message": "Terrain auto-placement search settings are outside supported ranges.",
+                    })
+                editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
+                                       *(str(v) for v in footprint), str(max_slope),
+                                       str(max_height_variation), "AUTO", str(search_radius),
+                                       str(grid_step), str(clearance), str(candidate_budget)))
+            elif terrain_target and has_footprint:
                 editor_actions.append(("SET_TRANSFORM", target, *vectors, terrain_target,
                                        *(str(v) for v in footprint), str(max_slope),
                                        str(max_height_variation)))
