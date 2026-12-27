@@ -185,6 +185,42 @@ int main() {
     runFootprintPlacement(0.0f, 0.0f, false, true,
                           "ignore dynamic colliders during static construction placement");
 
+    Scene autoPlacementScene;
+    const EntityId autoGround = autoPlacementScene.createEntity("AutoGround");
+    TerrainComponent autoTerrain;
+    autoTerrain.width = 5; autoTerrain.depth = 5; autoTerrain.cellSize = 1.0f;
+    autoTerrain.origin = glm::vec2(-2.0f);
+    autoTerrain.samples.assign(25, 0.0f);
+    autoPlacementScene.setTerrain(autoGround, autoTerrain);
+    const EntityId autoStructure = autoPlacementScene.createEntity("AutoStructure");
+    PhysicsComponent autoStructurePhysics;
+    autoStructurePhysics.body.isStatic = true;
+    autoStructurePhysics.body.useGravity = false;
+    autoPlacementScene.setPhysics(autoStructure, autoStructurePhysics);
+    const EntityId autoObstacle = autoPlacementScene.createEntity("AutoObstacle");
+    PhysicsComponent autoObstaclePhysics;
+    autoObstaclePhysics.body.isStatic = true;
+    autoObstaclePhysics.body.useGravity = false;
+    autoPlacementScene.setPhysics(autoObstacle, autoObstaclePhysics);
+    autoPlacementScene.transform(autoObstacle)->value.position = glm::vec3(0.0f);
+    auto placeAutomatically = action("SET_TRANSFORM", "AutoStructure");
+    placeAutomatically.hasPosition = true;
+    placeAutomatically.position = glm::vec3(0.0f);
+    placeAutomatically.terrainTarget = "AutoGround";
+    placeAutomatically.hasTerrainFootprint = true;
+    placeAutomatically.terrainFootprintHalfWidth = 0.4f;
+    placeAutomatically.terrainFootprintHalfDepth = 0.4f;
+    placeAutomatically.terrainMaxSlopeDegrees = 45.0f;
+    placeAutomatically.terrainMaxHeightVariation = 1.0f;
+    placeAutomatically.autoTerrainPlacement = true;
+    placeAutomatically.placementSearchRadius = 2.0f;
+    placeAutomatically.placementGridSpacing = 1.0f;
+    placeAutomatically.placementCandidateBudget = 32;
+    check(applyApprovedPlanActions(autoPlacementScene, {placeAutomatically}, before, last, error) &&
+          autoPlacementScene.transform(autoStructure)->value.position.x == -1.0f &&
+          autoPlacementScene.transform(autoStructure)->value.position.z == -1.0f,
+          "automatically relocate a construction to the first deterministic free terrain cell");
+
     if (failures) return 1;
     std::cout << "All approved-plan executor tests passed.\n";
     return 0;
