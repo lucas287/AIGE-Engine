@@ -61,3 +61,13 @@ world phase). Independent phases can therefore be reviewed or advanced in parall
 after approval, while entity/script creation dependencies remain explicit.
 This is scheduling metadata only: it does not execute actions or bypass the
 existing whole-plan approval and editor handoff safeguards.
+
+
+### Execution waves
+
+The phase DAG is also projected into stable topological execution waves. A wave
+contains every currently-ready phase whose proven prerequisites are satisfied by
+earlier waves; independent phases share a wave. Unknown prerequisites and cycles
+are rejected rather than silently serialized. The waves are planning metadata only:
+the current editor handoff still requires approval of the complete bounded plan and
+does not execute phases concurrently.

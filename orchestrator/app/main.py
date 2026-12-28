@@ -2792,6 +2792,28 @@ def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     }
 
 
+def build_execution_waves(steps: list[dict]) -> list[list[str]]:
+    """Return stable topological waves; independent steps share a wave."""
+    remaining = {step["id"]: set(step.get("depends_on", [])) for step in steps}
+    known = set(remaining)
+    if any(not dependencies.issubset(known) for dependencies in remaining.values()):
+        raise ValueError("Execution phase references an unknown prerequisite")
+
+    completed = set()
+    waves = []
+    while len(completed) < len(remaining):
+        ready = [
+            step["id"] for step in steps
+            if step["id"] not in completed
+            and remaining[step["id"]].issubset(completed)
+        ]
+        if not ready:
+            raise ValueError("Execution phase dependencies contain a cycle")
+        waves.append(ready)
+        completed.update(ready)
+    return waves
+
+
 def build_execution_plan(actions: list[dict]) -> dict:
     """Group actions into phases and expose only provable action prerequisites."""
     phases = [
@@ -2897,10 +2919,13 @@ def build_execution_plan(actions: list[dict]) -> dict:
         )
 
     phase_dependency_count = sum(len(step["depends_on"]) for step in steps)
+    execution_waves = build_execution_waves(steps)
     return {
         "status": "proposed", "execution_mode": "approval_required",
         "dependency_model": "proven_action_dependencies_dag",
         "action_count": len(actions), "step_count": len(steps), "steps": steps,
+        "execution_waves": execution_waves,
+        "execution_wave_count": len(execution_waves),
         "action_dependencies": action_dependencies,
         "dependency_count": len(action_dependencies),
         "phase_dependency_count": phase_dependency_count,
