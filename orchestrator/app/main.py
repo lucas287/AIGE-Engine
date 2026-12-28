@@ -3599,7 +3599,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
 
-    lines = ["AIGE_APPROVED_PLAN_V1", task_id, str(len(editor_actions))]
+    if not editor_actions or len(editor_actions) > 100:
+        raise HTTPException(status_code=422, detail="Approved editor batch must contain between 1 and 100 actions")
+    batch_id = f"batch-{uuid4().hex}"
+    lines = [f"AIGE_APPROVED_PLAN_V2\t{batch_id}\t1\t1", task_id, str(len(editor_actions))]
     for action in editor_actions:
         if action[0] == "CREATE_PRIMITIVE":
             _, target, _primitive, mesh_path = action

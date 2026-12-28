@@ -26,10 +26,9 @@ int main() {
     using namespace aige;
     {
         const std::string v2 =
-            "AIGE_APPROVED_PLAN_V2\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-abcdef0123456789abcdef0123456789\t2\t3\n"
             "task-0123456789abcdef0123456789abcdef\n"
-            "batch-abcdef0123456789abcdef0123456789\n"
-            "2\n3\n1\n"
+            "1\n"
             "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(v2);
         std::string taskId, error;
@@ -44,10 +43,9 @@ int main() {
     }
     {
         const std::string invalid =
-            "AIGE_APPROVED_PLAN_V2\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-abcdef0123456789abcdef0123456789\t3\t2\n"
             "task-0123456789abcdef0123456789abcdef\n"
-            "batch-abcdef0123456789abcdef0123456789\n"
-            "3\n2\n1\n"
+            "1\n"
             "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(invalid);
         std::string taskId, error;
@@ -59,10 +57,9 @@ int main() {
     }
     {
         const std::string malformed =
-            "AIGE_APPROVED_PLAN_V2\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-invalid\t1\t2\n"
             "task-0123456789abcdef0123456789abcdef\n"
-            "batch-invalid\n"
-            "1\n2\n1\n"
+            "1\n"
             "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(malformed);
         std::string taskId, error;

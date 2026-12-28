@@ -36,7 +36,7 @@ int main() {
         std::string taskId, error;
         std::size_t count = 0;
         check(!aige::readApprovedPlanHeader(input, taskId, count, error) &&
-              error == "cabecalho ou identificador incorreto.",
+              error == "versao do plano aprovado desconhecida.",
               "reject an unknown protocol header");
     }
     {

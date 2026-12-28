@@ -1216,7 +1216,8 @@ def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeyp
     assert "local editor bridge" in body["note"]
     handoff = workspace / "demo" / ".aige" / "ai" / "approved.plan"
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    assert lines == ["AIGE_APPROVED_PLAN_V1", task_id, "1", "CREATE_ENTITY\tPlayer"]
+    assert lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
+    assert lines[1:] == [task_id, "1", "CREATE_ENTITY\tPlayer"]
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
 
 
@@ -1918,7 +1919,7 @@ def test_mock_generate_plan_creates_script_only_after_approval(tmp_path, monkeyp
     assert "entity.set_interactable_enabled(false)" in resource_source
     bridge = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
     lines = bridge.splitlines()
-    assert lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
     assert lines[1] == task_id
     assert int(lines[2]) == len(lines) - 3
     assert "CREATE_SCENE\tPrototipo_Jogavel" in lines
@@ -2230,7 +2231,7 @@ def test_full_playable_scene_plan_writes_camera_player_and_physics_scripts(tmp_p
     plan_lines = (project / ".aige" / "ai" / "approved.plan").read_text(
         encoding="utf-8"
     ).splitlines()
-    assert plan_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert plan_lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
     assert plan_lines[2] == "14"
     assert any(line == "SET_CAMERA\tMain Camera\t65.0\t0.1\t800.0\t1" for line in plan_lines)
     assert any(line.startswith("SET_DIRECTIONAL_LIGHT\tDirectional Light\t") for line in plan_lines)
@@ -5287,7 +5288,12 @@ def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_pat
     actual = (
         workspace / "contract_demo" / ".aige" / "ai" / "approved.plan"
     ).read_text(encoding="utf-8")
-    assert actual == expected
+    expected_lines = expected.splitlines()
+    actual_lines = actual.splitlines()
+    header = actual_lines[0].split("\t")
+    assert len(header) == 4 and header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[1].startswith("batch-") and header[2:] == ["1", "1"]
+    assert actual_lines[1:] == expected_lines[1:]
     assert (
         workspace / "contract_demo" / "Assets" / "Scripts" / "player.lua"
     ).read_text(encoding="utf-8") == "function OnUpdate(dt)\\nend\\n"
@@ -5338,7 +5344,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
 
     handoff = project / ".aige" / "ai" / "approved.plan"
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
     assert lines[1] == task_id
     assert lines[2] == "6"
     assert lines[3:] == [
@@ -6112,7 +6118,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     handoff = project / ".aige" / "ai" / "approved.plan"
     assert handoff.is_file(), "Approval did not publish the native editor handoff"
     handoff_lines = handoff.read_text(encoding="utf-8").splitlines()
-    assert handoff_lines[0] == "AIGE_APPROVED_PLAN_V1"
+    assert handoff_lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
     assert handoff_lines[1] == task_id
     assert int(handoff_lines[2]) == approved.json()["editor_action_count"]
     assert any(line.startswith("CREATE_ENTITY\tPlayer") for line in handoff_lines[3:])
@@ -6264,7 +6270,12 @@ def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_
     assert approved.json()["editor_action_count"] == 18
 
     actual_plan = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
-    assert actual_plan == expected_plan.replace("{{TASK_ID}}", task_id)
+    expected_lines = expected_plan.replace("{{TASK_ID}}", task_id).splitlines()
+    actual_lines = actual_plan.splitlines()
+    header = actual_lines[0].split("\t")
+    assert len(header) == 4 and header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[1].startswith("batch-") and header[2:] == ["1", "1"]
+    assert actual_lines[1:] == expected_lines[1:]
     assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
     assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
 
