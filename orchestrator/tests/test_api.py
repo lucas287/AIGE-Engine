@@ -5436,6 +5436,62 @@ def test_execution_waves_reject_unknown_dependencies_and_cycles():
         ])
 
 
+def test_partition_action_batches_splits_large_independent_plans_stably():
+    batches = main.partition_action_batches(205, [])
+
+    assert [len(batch) for batch in batches] == [100, 100, 5]
+    assert batches[0] == list(range(100))
+    assert batches[1] == list(range(100, 200))
+    assert batches[2] == list(range(200, 205))
+
+
+def test_partition_action_batches_never_splits_a_prerequisite_range():
+    dependencies = [
+        {"action_index": 2, "depends_on_action_indices": [0]},
+        {"action_index": 6, "depends_on_action_indices": [4]},
+    ]
+
+    batches = main.partition_action_batches(8, dependencies, max_actions=3)
+
+    assert batches == [[0, 1, 2], [3], [4, 5, 6], [7]]
+    for dependency in dependencies:
+        dependent_batch = next(i for i, batch in enumerate(batches)
+                               if dependency["action_index"] in batch)
+        for prerequisite in dependency["depends_on_action_indices"]:
+            prerequisite_batch = next(i for i, batch in enumerate(batches)
+                                      if prerequisite in batch)
+            assert prerequisite_batch == dependent_batch
+
+
+def test_partition_action_batches_rejects_dependency_range_over_100_actions():
+    with pytest.raises(ValueError, match="exceeds the 100-action batch limit"):
+        main.partition_action_batches(
+            102,
+            [{"action_index": 101, "depends_on_action_indices": [0]}],
+        )
+
+
+def test_partition_action_batches_rejects_forward_or_invalid_dependencies():
+    with pytest.raises(ValueError, match="must precede"):
+        main.partition_action_batches(
+            3, [{"action_index": 1, "depends_on_action_indices": [2]}]
+        )
+
+
+def test_execution_plan_exposes_dependency_safe_batch_preview():
+    plan = main.build_execution_plan([
+        {"type": "create_entity", "name": f"Tree{index}"}
+        for index in range(205)
+    ])
+
+    assert plan["batch_preview"]["max_actions_per_batch"] == 100
+    assert plan["batch_preview"]["batch_count"] == 3
+    assert [item["action_count"] for item in plan["batch_preview"]["batches"]] == [
+        100, 100, 5
+    ]
+    assert plan["batch_preview"]["batches"][2]["action_indices"] == list(range(200, 205))
+
+
 def test_execution_plan_exposes_provable_action_level_prerequisites():
     plan = main.build_execution_plan([
         {"type": "create_scene", "name": "Prototype"},
