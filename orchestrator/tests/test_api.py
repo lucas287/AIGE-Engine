@@ -5288,7 +5288,12 @@ def test_approved_plan_serialization_matches_shared_cpp_protocol_fixture(tmp_pat
     actual = (
         workspace / "contract_demo" / ".aige" / "ai" / "approved.plan"
     ).read_text(encoding="utf-8")
-    assert actual == expected
+    expected_lines = expected.splitlines()
+    actual_lines = actual.splitlines()
+    header = actual_lines[0].split("\t")
+    assert len(header) == 4 and header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[1].startswith("batch-") and header[2:] == ["1", "1"]
+    assert actual_lines[1:] == expected_lines[1:]
     assert (
         workspace / "contract_demo" / "Assets" / "Scripts" / "player.lua"
     ).read_text(encoding="utf-8") == "function OnUpdate(dt)\\nend\\n"
@@ -6265,7 +6270,12 @@ def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_
     assert approved.json()["editor_action_count"] == 18
 
     actual_plan = (project / ".aige" / "ai" / "approved.plan").read_text(encoding="utf-8")
-    assert actual_plan == expected_plan.replace("{{TASK_ID}}", task_id)
+    expected_lines = expected_plan.replace("{{TASK_ID}}", task_id).splitlines()
+    actual_lines = actual_plan.splitlines()
+    header = actual_lines[0].split("\t")
+    assert len(header) == 4 and header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[1].startswith("batch-") and header[2:] == ["1", "1"]
+    assert actual_lines[1:] == expected_lines[1:]
     assert (project / "Assets" / "character_controller.lua").read_text(encoding="utf-8") == player_script
     assert (project / "Assets" / "camera_controller.lua").read_text(encoding="utf-8") == camera_script
 
