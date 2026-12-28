@@ -49,7 +49,7 @@ def test_task_decomposition_report_flags_requested_scope_without_actions():
 def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_runtime_support():
     report = main.build_task_decomposition_report(
         "Criar um RPG survival com combate, inventário, coleta, crafting, progressão, "
-        "IA dos inimigos, NPCs, salvamento, multiplayer, áudio, animações e navegação",
+        "IA dos inimigos, NPCs, salvar progresso do jogador, multiplayer, áudio, animações e navegação",
         [{
             "path": "docs/ROADMAP.md",
             "content": (
