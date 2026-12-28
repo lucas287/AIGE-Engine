@@ -77,8 +77,10 @@ int main(int argc, char** argv) {
     if (externalProject) {
         Scene scene;
         Editor editor;
-        check(editor.openProjectFromPath(scene, root.string()),
+        const bool projectOpened = editor.openProjectFromPath(scene, root.string());
+        check(projectOpened,
               "open the live provider project through the production Editor path");
+        if (!projectOpened) return 1;
         const fs::path approvedPath = root / ".aige" / "ai" / "approved.plan";
         const fs::path processingPath = root / ".aige" / "ai" / "approved.plan.processing";
         const fs::path receiptPath = root / ".aige" / "ai" / "last_result.txt";
@@ -87,8 +89,10 @@ int main(int argc, char** argv) {
         std::string taskId;
         std::getline(planInput, header);
         std::getline(planInput, taskId);
-        check(header == "AIGE_APPROVED_PLAN_V1" && !taskId.empty(),
+        const bool validHandoff = header == "AIGE_APPROVED_PLAN_V1" && !taskId.empty();
+        check(validHandoff,
               "read the exact real-provider task identity from approved.plan");
+        if (!validHandoff) return 1;
         editor.processApprovedAiPlan(scene);
 
         EntityId player = InvalidEntity;
