@@ -483,8 +483,8 @@ if(BUILD_TESTING)
         COMMAND aige_project_validation_runner_contract_tests
             $<TARGET_FILE:aige_project_validation_runner>
     )
-    # Exercise the actual Editor project-open and approved-plan processing path
-    # without creating an SDL window or an ImGui frame.
+    # Exercise the actual desktop Editor project-open and approved-plan frame path
+    # with an SDL3 OpenGL context and a rendered ImGui frame.
     add_executable(aige_editor_approved_plan_handoff_tests
         tests/EditorApprovedPlanHandoffTests.cpp
         src/platform/Window.cpp
@@ -542,6 +542,12 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME aige_editor_approved_plan_handoff_tests
         COMMAND aige_editor_approved_plan_handoff_tests
+    )
+    # A hosted Windows runner can create an SDL context while exposing only
+    # legacy OpenGL entry points. Treat that environment limitation as skipped,
+    # not as a false pass; capable machines still execute the full frame test.
+    set_tests_properties(aige_editor_approved_plan_handoff_tests
+        PROPERTIES SKIP_RETURN_CODE 77
     )
 
 endif()

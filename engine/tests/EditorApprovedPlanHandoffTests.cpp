@@ -1,5 +1,7 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
 
 #include <filesystem>
 #include <fstream>
@@ -27,6 +29,16 @@ bool writeFile(const std::filesystem::path& path, const std::string& contents) {
     output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
     return output.good();
 }
+
+bool hasOpenGL33EntryPoints() {
+    // These are core OpenGL entry points required by the ImGui 3.x backend.
+    // Headless hosted Windows runners may create an SDL window/context but
+    // expose only the legacy system OpenGL implementation.
+    return SDL_GL_GetProcAddress("glCreateShader") != nullptr &&
+           SDL_GL_GetProcAddress("glGenVertexArrays") != nullptr &&
+           SDL_GL_GetProcAddress("glBindVertexArray") != nullptr &&
+           SDL_GL_GetProcAddress("glCreateProgram") != nullptr;
+}
 }
 
 int main() {
@@ -43,8 +55,48 @@ int main() {
     check(Project::create(root, "EditorHandoff", project, &projectError),
           "create a real project for the editor handoff test");
 
+    Window window;
+    const bool windowCreated = window.create("AIGE Editor Integration Test", 960, 540);
+    check(windowCreated, "create an SDL3 window with an OpenGL context");
+    if (!windowCreated) {
+        fs::remove_all(root, error);
+        return 1;
+    }
+
+    const bool contextCurrent =
+        SDL_GL_MakeCurrent(window.native(), window.context()) &&
+        SDL_GL_GetCurrentContext() == window.context();
+    if (!contextCurrent) {
+        std::cerr << "[ERROR] Could not make the SDL OpenGL context current: "
+                  << SDL_GetError() << '\n';
+    }
+    check(contextCurrent, "make the SDL3 OpenGL context current before Editor initialization");
+    if (!contextCurrent) {
+        window.destroy();
+        fs::remove_all(root, error);
+        return 1;
+    }
+
+    if (!hasOpenGL33EntryPoints()) {
+        std::cout << "[SKIP] This machine's OpenGL driver does not expose the "
+                     "OpenGL 3.3 entry points required by the ImGui renderer. "
+                     "The SDL context exists, but a rendered-frame smoke test "
+                     "cannot run in this environment.\n";
+        window.destroy();
+        fs::remove_all(root, error);
+        return 77;
+    }
+
     Scene scene;
     Editor editor;
+    const bool editorInitialized = editor.initialize(window);
+    check(editorInitialized, "initialize the production Editor and ImGui backends");
+    if (!editorInitialized) {
+        window.destroy();
+        fs::remove_all(root, error);
+        return 1;
+    }
+
     check(editor.openProjectFromPath(scene, root.string()),
           "open the project through the production Editor project-opening path");
 
@@ -62,7 +114,13 @@ int main() {
     check(writeFile(approvedPath, plan),
           "write the serialized approved.plan into the opened project's AI queue");
 
-    editor.processApprovedAiPlan(scene);
+    // Drive the same frame path used by the desktop runtime. The approved plan
+    // is consumed from Editor::render(), not by calling its queue handler directly.
+    editor.beginFrame();
+    editor.render(scene);
+    ImGui::Render();
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    window.swap();
 
     EntityId generated = InvalidEntity;
     for (const EntityId id : scene.entities()) {
@@ -111,6 +169,8 @@ int main() {
     check(!fs::exists(approvedPath) && !fs::exists(processingPath),
           "the Editor consumes the approved queue and removes its processing marker");
 
+    editor.shutdown();
+    window.destroy();
     fs::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
