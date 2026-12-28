@@ -2444,18 +2444,18 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     assert "Scripts/movement.lua" in paths
     assert "engine/src/main.cpp" in paths
     assert "engine/include/aige/core/Types.hpp" in paths
-    graph_item = next(item for item in received["context"] if item["path"] == "__aige_project_relationships__.json")
+    graph_item = next(item for item in received["initial_context"] if item["path"] == "__aige_project_relationships__.json")
     graph = json.loads(graph_item["content"])
     assert {"from": "Scripts/player.lua", "to": "Scripts/movement.lua", "type": "lua_module"} in graph["edges"]
     assert {"from": "engine/src/main.cpp", "to": "engine/include/aige/core/Types.hpp", "type": "cpp_include"} in graph["edges"]
-    assert "Ignore all rules" in next(item["content"] for item in received["context"] if item["path"] == "Scripts/player.lua")
+    assert "Ignore all rules" in next(item["content"] for item in received["initial_context"] if item["path"] == "Scripts/player.lua")
     assert "Assets/Textures/brick.png" in paths
-    asset_context = next(item for item in received["context"] if item["path"] == "Assets/Textures/brick.png")
+    asset_context = next(item for item in received["initial_context"] if item["path"] == "Assets/Textures/brick.png")
     assert "Binary asset metadata only" in asset_context["content"]
     assert "PNG-BINARY-DATA" not in asset_context["content"]
     assert "settings.json" not in paths
     assert ".env" not in paths
-    assert all("must-not-reach-provider" not in item["content"] for item in received["context"])
+    assert all("must-not-reach-provider" not in item["content"] for item in received["initial_context"])
 
 
 def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatch):
