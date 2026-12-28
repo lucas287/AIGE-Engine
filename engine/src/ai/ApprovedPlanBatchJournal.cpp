@@ -148,7 +148,18 @@ bool beginApprovedPlanBatch(const std::filesystem::path& path,
             error = "lote anterior permanece em estado applying; retomada automatica bloqueada.";
             return false;
         }
-        if (!isNextApprovedPlanBatch(identity, previous.identity, error)) return false;
+        const bool previousSequenceFinished =
+            previous.identity.batchIndex == previous.identity.batchCount;
+        if (previousSequenceFinished) {
+            if (!isFirstApprovedPlanBatch(identity, error)) return false;
+            if (identity.taskId == previous.identity.taskId ||
+                identity.batchId == previous.identity.batchId) {
+                error = "uma sequencia concluida nao pode ser reutilizada.";
+                return false;
+            }
+        } else if (!isNextApprovedPlanBatch(identity, previous.identity, error)) {
+            return false;
+        }
     }
     return writeJournal(path, {identity, contentSha256,
                                ApprovedPlanBatchJournalState::Applying}, error);
