@@ -5877,8 +5877,18 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
             f"stdout:\\n{editor_result.stdout}\\nstderr:\\n{editor_result.stderr}"
         )
         assert not handoff.exists(), "Editor did not consume the live approved.plan"
-        assert (project / "Scenes" / "Main.aige").is_file(), (
-            "Editor did not persist the live AI-generated scene"
+        project_config = (project / "project.aige").read_text(encoding="utf-8")
+        startup_scene_line = next(
+            (line for line in project_config.splitlines()
+             if line.startswith("default_scene ")),
+            None,
+        )
+        assert startup_scene_line is not None, (
+            "Editor did not persist a configured project startup scene"
+        )
+        startup_scene = json.loads(startup_scene_line.partition(" ")[2])
+        assert (project / startup_scene).is_file(), (
+            f"Configured startup scene was not saved: {startup_scene}"
         )
 
         runner_result = subprocess.run(
