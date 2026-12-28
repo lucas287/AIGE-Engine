@@ -1,5 +1,7 @@
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
 
 #include <filesystem>
 #include <fstream>
@@ -43,8 +45,24 @@ int main() {
     check(Project::create(root, "EditorHandoff", project, &projectError),
           "create a real project for the editor handoff test");
 
+    Window window;
+    const bool windowCreated = window.create("AIGE Editor Integration Test", 960, 540);
+    check(windowCreated, "create an SDL3 window with an OpenGL 3.3 context");
+    if (!windowCreated) {
+        fs::remove_all(root, error);
+        return 1;
+    }
+
     Scene scene;
     Editor editor;
+    const bool editorInitialized = editor.initialize(window);
+    check(editorInitialized, "initialize the production Editor and ImGui backends");
+    if (!editorInitialized) {
+        window.destroy();
+        fs::remove_all(root, error);
+        return 1;
+    }
+
     check(editor.openProjectFromPath(scene, root.string()),
           "open the project through the production Editor project-opening path");
 
@@ -62,7 +80,13 @@ int main() {
     check(writeFile(approvedPath, plan),
           "write the serialized approved.plan into the opened project's AI queue");
 
-    editor.processApprovedAiPlan(scene);
+    // Drive the same frame path used by the desktop runtime. The approved plan
+    // is consumed from Editor::render(), not by calling its queue handler directly.
+    editor.beginFrame();
+    editor.render(scene);
+    ImGui::Render();
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    window.swap();
 
     EntityId generated = InvalidEntity;
     for (const EntityId id : scene.entities()) {
@@ -111,6 +135,8 @@ int main() {
     check(!fs::exists(approvedPath) && !fs::exists(processingPath),
           "the Editor consumes the approved queue and removes its processing marker");
 
+    editor.shutdown();
+    window.destroy();
     fs::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
