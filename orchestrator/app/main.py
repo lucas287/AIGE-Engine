@@ -2814,6 +2814,47 @@ def build_execution_waves(steps: list[dict]) -> list[list[str]]:
     return waves
 
 
+def partition_action_batches(action_count: int, action_dependencies: list[dict],
+                             max_actions: int = 100) -> list[list[int]]:
+    """Split actions at stable boundaries without separating a proven prerequisite.
+
+    Indices remain in their original order. A cut is forbidden whenever it would
+    place an action's prerequisite in an earlier batch and the dependent action
+    in a later batch; this keeps each proven dependency-connected range together.
+    """
+    if (type(action_count) is not int or action_count < 0
+            or type(max_actions) is not int or not 1 <= max_actions <= 100):
+        raise ValueError("Invalid action count or batch size")
+
+    forbidden_boundaries = set()
+    for dependency in action_dependencies:
+        if not isinstance(dependency, dict):
+            raise ValueError("Invalid action dependency record")
+        dependent = dependency.get("action_index")
+        prerequisites = dependency.get("depends_on_action_indices")
+        if (type(dependent) is not int or not 0 <= dependent < action_count
+                or not isinstance(prerequisites, list)):
+            raise ValueError("Invalid action dependency indices")
+        for prerequisite in prerequisites:
+            if (type(prerequisite) is not int or not 0 <= prerequisite < dependent):
+                raise ValueError("Action prerequisite must precede its dependent action")
+            forbidden_boundaries.update(range(prerequisite + 1, dependent + 1))
+
+    batches = []
+    start = 0
+    while start < action_count:
+        end = min(start + max_actions, action_count)
+        while end < action_count and end > start and end in forbidden_boundaries:
+            end -= 1
+        if end == start:
+            raise ValueError(
+                "A dependency-connected action range exceeds the 100-action batch limit"
+            )
+        batches.append(list(range(start, end)))
+        start = end
+    return batches
+
+
 def build_execution_plan(actions: list[dict]) -> dict:
     """Group actions into phases and expose only provable action prerequisites."""
     phases = [
@@ -2920,10 +2961,21 @@ def build_execution_plan(actions: list[dict]) -> dict:
 
     phase_dependency_count = sum(len(step["depends_on"]) for step in steps)
     execution_waves = build_execution_waves(steps)
+    action_batches = partition_action_batches(len(actions), action_dependencies)
+    batch_preview = {
+        "max_actions_per_batch": 100,
+        "batch_count": len(action_batches),
+        "batches": [
+            {"batch_index": index + 1, "action_indices": indices,
+             "action_count": len(indices)}
+            for index, indices in enumerate(action_batches)
+        ],
+    }
     return {
         "status": "proposed", "execution_mode": "approval_required",
         "dependency_model": "proven_action_dependencies_dag",
         "action_count": len(actions), "step_count": len(steps), "steps": steps,
+        "batch_preview": batch_preview,
         "execution_waves": execution_waves,
         "execution_wave_count": len(execution_waves),
         "action_dependencies": action_dependencies,
