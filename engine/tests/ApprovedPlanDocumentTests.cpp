@@ -26,11 +26,11 @@ int main() {
     using namespace aige;
     {
         const std::string v2 =
-            "AIGE_APPROVED_PLAN_V2\\n"
-            "task-0123456789abcdef0123456789abcdef\\n"
-            "batch-abcdef0123456789abcdef0123456789\\n"
-            "2\\n3\\n1\\n"
-            "CREATE_ENTITY\\tPlayer\\n";
+            "AIGE_APPROVED_PLAN_V2\n"
+            "task-0123456789abcdef0123456789abcdef\n"
+            "batch-abcdef0123456789abcdef0123456789\n"
+            "2\n3\n1\n"
+            "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(v2);
         std::string taskId, error;
         std::vector<ApprovedPlanAction> actions;
@@ -44,11 +44,11 @@ int main() {
     }
     {
         const std::string invalid =
-            "AIGE_APPROVED_PLAN_V2\\n"
-            "task-0123456789abcdef0123456789abcdef\\n"
-            "batch-abcdef0123456789abcdef0123456789\\n"
-            "3\\n2\\n1\\n"
-            "CREATE_ENTITY\\tPlayer\\n";
+            "AIGE_APPROVED_PLAN_V2\n"
+            "task-0123456789abcdef0123456789abcdef\n"
+            "batch-abcdef0123456789abcdef0123456789\n"
+            "3\n2\n1\n"
+            "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(invalid);
         std::string taskId, error;
         std::vector<ApprovedPlanAction> actions;
@@ -59,11 +59,11 @@ int main() {
     }
     {
         const std::string malformed =
-            "AIGE_APPROVED_PLAN_V2\\n"
-            "task-0123456789abcdef0123456789abcdef\\n"
-            "batch-invalid\\n"
-            "1\\n2\\n1\\n"
-            "CREATE_ENTITY\\tPlayer\\n";
+            "AIGE_APPROVED_PLAN_V2\n"
+            "task-0123456789abcdef0123456789abcdef\n"
+            "batch-invalid\n"
+            "1\n2\n1\n"
+            "CREATE_ENTITY\tPlayer\n";
         std::istringstream input(malformed);
         std::string taskId, error;
         std::vector<ApprovedPlanAction> actions;
