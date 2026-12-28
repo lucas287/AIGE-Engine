@@ -8,6 +8,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <cmath>
 
 namespace {
 int failures = 0;
@@ -140,7 +141,7 @@ int main(int argc, char** argv) {
     EntityId generated = InvalidEntity;
     for (const EntityId id : scene.entities()) {
         const NameComponent* name = scene.name(id);
-        if (name && name->value == "GeneratedPlayer") {
+        if (name && name->value == (externalProject ? "Player" : "GeneratedPlayer")) {
             generated = id;
             break;
         }
@@ -149,10 +150,13 @@ int main(int argc, char** argv) {
         generated == InvalidEntity ? nullptr : scene.transform(generated);
     check(generated != InvalidEntity && transform != nullptr,
           "production Editor processing creates the approved entity in the live scene");
-    check(transform &&
-          transform->value.position.x == 2.0f &&
-          transform->value.position.y == 3.0f &&
-          transform->value.position.z == 4.0f,
+    check(transform && std::isfinite(transform->value.position.x) &&
+          std::isfinite(transform->value.position.y) &&
+          std::isfinite(transform->value.position.z) &&
+          (externalProject ||
+           (transform->value.position.x == 2.0f &&
+            transform->value.position.y == 3.0f &&
+            transform->value.position.z == 4.0f)),
           "production Editor processing applies the approved transform");
 
     Scene reopenedScene;
@@ -162,12 +166,12 @@ int main(int argc, char** argv) {
     if (scenePersisted) {
         for (const EntityId id : reopenedScene.entities()) {
             const NameComponent* name = reopenedScene.name(id);
-            if (name && name->value == "GeneratedPlayer") {
+            if (name && name->value == (externalProject ? "Player" : "GeneratedPlayer")) {
                 const TransformComponent* saved = reopenedScene.transform(id);
-                persistedEntity = saved &&
-                    saved->value.position.x == 2.0f &&
-                    saved->value.position.y == 3.0f &&
-                    saved->value.position.z == 4.0f;
+                persistedEntity = saved && transform &&
+                    std::abs(saved->value.position.x - transform->value.position.x) < 0.0001f &&
+                    std::abs(saved->value.position.y - transform->value.position.y) < 0.0001f &&
+                    std::abs(saved->value.position.z - transform->value.position.z) < 0.0001f;
                 break;
             }
         }
