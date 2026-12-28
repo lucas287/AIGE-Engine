@@ -78,7 +78,8 @@ def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_r
     assert report["unsupported_domain_count"] == len(unsupported)
     assert report["partial_domain_count"] >= len(script_composable)
     assert report["status"] == "review_required"
-    assert all("not implemented" in by_domain[name]["note"] for name in unsupported)
+    assert all(by_domain[name]["support"] == "unsupported" for name in unsupported)
+    assert all(by_domain[name]["note"] for name in unsupported)
 
 
 def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
