@@ -3110,7 +3110,14 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             completion_state["stop_reason"] = "plan_action_limit"
             break
 
-        parsed_actions = [PlannedAction.model_validate(item) for item in merged_actions]
+        candidate_actions = [PlannedAction.model_validate(item) for item in merged_actions]
+        try:
+            validate_plan_reference_order(candidate_actions)
+        except ValueError as exc:
+            completion_state["stop_reason"] = "invalid_completion_references"
+            completion_state["provider_error"] = str(exc)
+            break
+        parsed_actions = candidate_actions
         completion_state["rounds"] = completion_round + 1
         completion_state["added_actions"] += new_action_count
 
