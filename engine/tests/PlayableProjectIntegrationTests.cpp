@@ -920,7 +920,7 @@ int main(int argc, char** argv) {
     const ApprovedPlanPreparation recovered = prepareApprovedPlan(projectRoot);
     check(recovered.status == ApprovedPlanPrepareStatus::Recovered &&
           !fs::exists(processingPlanPath) &&
-          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()),
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size(), prepared.contentSha256),
           "production coordinator recovers a matching receipt without replaying the plan");
 
 
