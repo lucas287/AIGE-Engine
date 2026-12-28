@@ -203,6 +203,13 @@ if(BUILD_TESTING)
     target_compile_definitions(aige_approved_plan_receipt_integrity_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
     target_link_libraries(aige_approved_plan_receipt_integrity_tests PRIVATE bcrypt)
 
+    add_executable(aige_approved_plan_batch_journal_tests
+        tests/ApprovedPlanBatchJournalTests.cpp
+        src/ai/ApprovedPlanBatch.cpp
+        src/ai/ApprovedPlanBatchJournal.cpp
+    )
+    target_include_directories(aige_approved_plan_batch_journal_tests PRIVATE include)
+
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
         src/scene/Scene.cpp
@@ -417,7 +424,7 @@ if(BUILD_TESTING)
     )
 
     if(MSVC)
-        target_compile_options(aige_construction_placement_tests PRIVATE /W4 /permissive-)
+        target_compile_options(aige_approved_plan_batch_journal_tests PRIVATE /W4 /permissive-)\n        target_compile_options(aige_construction_placement_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_heightfield_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_scene_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_project_tests PRIVATE /W4 /permissive-)
@@ -441,7 +448,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_pipeline_tests PRIVATE /W4 /permissive-)
         target_compile_options(aige_approved_plan_document_tests PRIVATE /W4 /permissive-)
     else()
-        target_compile_options(aige_construction_placement_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(aige_approved_plan_batch_journal_tests PRIVATE -Wall -Wextra -Wpedantic)\n        target_compile_options(aige_construction_placement_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_heightfield_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_scene_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(aige_project_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -466,7 +473,7 @@ if(BUILD_TESTING)
         target_compile_options(aige_approved_plan_document_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
-    add_test(NAME aige_construction_placement_tests COMMAND aige_construction_placement_tests)
+    add_test(NAME aige_approved_plan_batch_journal_tests COMMAND aige_approved_plan_batch_journal_tests)\n    add_test(NAME aige_construction_placement_tests COMMAND aige_construction_placement_tests)
     add_test(NAME aige_heightfield_tests COMMAND aige_heightfield_tests)
     add_test(NAME aige_scene_tests COMMAND aige_scene_tests)
     add_test(NAME aige_project_tests COMMAND aige_project_tests)
