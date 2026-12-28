@@ -2933,6 +2933,14 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     add_structured_scene_summaries(inspected["files"])
     context = []
     total_bytes = 0
+    capability_context = {
+        "path": "__aige_capability_catalog__.json",
+        "content": json.dumps(capability_catalog(), ensure_ascii=False),
+    }
+    capability_context_bytes = len(capability_context["content"].encode("utf-8"))
+    # Reserve context space and one slot so the model always receives the
+    # same authoritative capability contract used by deterministic coverage.
+    context_budget_bytes = 65536 - capability_context_bytes
     candidates = rank_project_context_candidates(
         task["instruction"], inspected["files"]
     )
@@ -2946,7 +2954,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 f"Category: asset. Size: {item['size']} bytes.]"
             )
         encoded_size = len(content.encode("utf-8"))
-        if len(context) >= 30 or total_bytes + encoded_size > 65536:
+        if len(context) >= 29 or total_bytes + encoded_size > context_budget_bytes:
             continue
         context.append({"path": item["path"], "content": content})
         total_bytes += encoded_size
@@ -2955,7 +2963,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         "path": "__aige_project_relationships__.json",
         "content": json.dumps(relationships, ensure_ascii=False),
     }
-    if len(context) < 30 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= 65536:
+    if len(context) < 29 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= context_budget_bytes:
         context.append(relationship_context)
         total_bytes += len(relationship_context["content"].encode("utf-8"))
     scene_summaries = [
@@ -3003,9 +3011,12 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     if scene_summaries and len(context) < 30:
         scene_context = {"path": "__aige_scene_structure__.json",
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
-        if total_bytes + len(scene_context["content"].encode("utf-8")) <= 65536:
+        if total_bytes + len(scene_context["content"].encode("utf-8")) <= context_budget_bytes:
             context.append(scene_context)
             total_bytes += len(scene_context["content"].encode("utf-8"))
+    if len(context) < 30 and total_bytes + capability_context_bytes <= 65536:
+        context.append(capability_context)
+        total_bytes += capability_context_bytes
     context_report = build_project_context_report(
         inspected, context, total_bytes, relationships
     )
