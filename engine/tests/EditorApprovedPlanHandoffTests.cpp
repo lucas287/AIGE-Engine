@@ -71,6 +71,69 @@ int main(int argc, char** argv) {
               "create a real project for the editor handoff test");
     }
 
+    // The live-provider path uses the production Editor queue consumer directly.
+    // It deliberately does not require an OpenGL driver, so the real generated
+    // plan can be executed on headless CI and validated by the gameplay runner.
+    if (externalProject) {
+        Scene scene;
+        Editor editor;
+        check(editor.openProjectFromPath(scene, root.string()),
+              "open the live provider project through the production Editor path");
+        const fs::path approvedPath = root / ".aige" / "ai" / "approved.plan";
+        const fs::path processingPath = root / ".aige" / "ai" / "approved.plan.processing";
+        const fs::path receiptPath = root / ".aige" / "ai" / "last_result.txt";
+        std::ifstream planInput(approvedPath, std::ios::binary);
+        std::string header;
+        std::string taskId;
+        std::getline(planInput, header);
+        std::getline(planInput, taskId);
+        check(header == "AIGE_APPROVED_PLAN_V1" && !taskId.empty(),
+              "read the exact real-provider task identity from approved.plan");
+        editor.processApprovedAiPlan(scene);
+
+        EntityId player = InvalidEntity;
+        for (const EntityId id : scene.entities()) {
+            const NameComponent* name = scene.name(id);
+            if (name && name->value == "Player") {
+                player = id;
+                break;
+            }
+        }
+        const TransformComponent* transform =
+            player == InvalidEntity ? nullptr : scene.transform(player);
+        check(player != InvalidEntity && transform != nullptr,
+              "production Editor consumes the real AI plan and creates Player");
+        check(transform && std::isfinite(transform->value.position.x) &&
+              std::isfinite(transform->value.position.y) &&
+              std::isfinite(transform->value.position.z),
+              "real AI Player transform contains finite coordinates");
+
+        Scene reopenedScene;
+        const bool sceneLoaded =
+            reopenedScene.loadFromFile((root / "Scenes" / "Main.aige").string());
+        bool playerPersisted = false;
+        if (sceneLoaded) {
+            for (const EntityId id : reopenedScene.entities()) {
+                const NameComponent* name = reopenedScene.name(id);
+                if (name && name->value == "Player") {
+                    playerPersisted = reopenedScene.transform(id) != nullptr;
+                    break;
+                }
+            }
+        }
+        check(playerPersisted, "real AI-generated Player persists after scene reload");
+
+        std::ifstream receiptInput(receiptPath, std::ios::binary);
+        const std::string receipt{
+            std::istreambuf_iterator<char>(receiptInput),
+            std::istreambuf_iterator<char>()};
+        check(receipt.find(taskId) != std::string::npos,
+              "Editor publishes a success receipt for the exact real-provider task");
+        check(!fs::exists(approvedPath) && !fs::exists(processingPath),
+              "Editor consumes the real AI queue and clears its processing marker");
+        return failures == 0 ? 0 : 1;
+    }
+
     Window window;
     const bool windowCreated = window.create("AIGE Editor Integration Test", 960, 540);
     check(windowCreated, "create an SDL3 window with an OpenGL context");
