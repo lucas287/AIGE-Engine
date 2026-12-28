@@ -41,19 +41,34 @@ bool hasOpenGL33EntryPoints() {
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     using namespace aige;
 
-    const fs::path root = fs::temp_directory_path() / "AIGE_EditorApprovedPlanHandoff";
+    const bool externalProject = argc == 2;
+    if (argc > 2) {
+        std::cerr << "Usage: aige_editor_approved_plan_handoff_tests [existing-project-root]\\n";
+        return 2;
+    }
+    const fs::path root = externalProject
+        ? fs::path(argv[1])
+        : fs::temp_directory_path() / "AIGE_EditorApprovedPlanHandoff";
     std::error_code error;
-    fs::remove_all(root, error);
-    error.clear();
+    if (!externalProject) {
+        fs::remove_all(root, error);
+        error.clear();
+    }
 
-    Project project;
-    std::string projectError;
-    check(Project::create(root, "EditorHandoff", project, &projectError),
-          "create a real project for the editor handoff test");
+    if (externalProject) {
+        check(fs::is_directory(root / ".aige" / "ai") &&
+              fs::is_regular_file(root / ".aige" / "ai" / "approved.plan"),
+              "external project contains the exact approved AI handoff");
+    } else {
+        Project project;
+        std::string projectError;
+        check(Project::create(root, "EditorHandoff", project, &projectError),
+              "create a real project for the editor handoff test");
+    }
 
     Window window;
     const bool windowCreated = window.create("AIGE Editor Integration Test", 960, 540);
@@ -171,6 +186,6 @@ int main() {
 
     editor.shutdown();
     window.destroy();
-    fs::remove_all(root, error);
+    if (!externalProject) fs::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
