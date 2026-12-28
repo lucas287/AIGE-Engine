@@ -326,7 +326,7 @@ int main(int argc, char** argv) {
           "reopen the project and confirm the generated scene remains the startup scene");
 
     check(completeApprovedPlan(prepared, projectRoot, error) &&
-          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()) &&
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size(), prepared.contentSha256) &&
           !fs::exists(processingPlanPath),
           "production coordinator publishes success only after scene and project persistence");
     Scene defaultSceneAfterReopen;
