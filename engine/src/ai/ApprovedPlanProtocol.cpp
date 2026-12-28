@@ -32,9 +32,29 @@ bool readApprovedPlanHeader(
     removeCarriageReturn(header);
     removeCarriageReturn(taskId);
 
-    if ((header != "AIGE_APPROVED_PLAN_V1" &&
-         header != "AIGE_APPROVED_PLAN_V2") ||
-        taskId.size() != 37 || taskId.rfind("task-", 0) != 0 ||
+    std::string version = header;
+    std::string batchId;
+    std::string batchIndexLine;
+    std::string batchCountLine;
+    if (header.rfind("AIGE_APPROVED_PLAN_V2\\t", 0) == 0) {
+        std::istringstream fields(header);
+        std::getline(fields, version, '\\t');
+        std::getline(fields, batchId, '\\t');
+        std::getline(fields, batchIndexLine, '\\t');
+        std::getline(fields, batchCountLine, '\\t');
+        std::string extra;
+        if (version != "AIGE_APPROVED_PLAN_V2" || batchId.empty() ||
+            batchIndexLine.empty() || batchCountLine.empty() ||
+            std::getline(fields, extra, '\\t')) {
+            error = "metadados do lote invalidos no cabecalho.";
+            return false;
+        }
+    } else if (version != "AIGE_APPROVED_PLAN_V1") {
+        error = "versao do plano aprovado desconhecida.";
+        return false;
+    }
+
+    if (taskId.size() != 37 || taskId.rfind("task-", 0) != 0 ||
         !std::all_of(taskId.begin() + 5, taskId.end(), [](unsigned char ch) {
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
         })) {
@@ -43,20 +63,7 @@ bool readApprovedPlanHeader(
     }
 
     ApprovedPlanBatchIdentity parsedBatch;
-    if (header == "AIGE_APPROVED_PLAN_V2") {
-        std::string batchIndexLine;
-        std::string batchCountLine;
-        if (!std::getline(input, parsedBatch.batchId) ||
-            !std::getline(input, batchIndexLine) ||
-            !std::getline(input, batchCountLine) ||
-            !std::getline(input, countLine)) {
-            error = "metadados do lote incompletos.";
-            return false;
-        }
-        removeCarriageReturn(parsedBatch.batchId);
-        removeCarriageReturn(batchIndexLine);
-        removeCarriageReturn(batchCountLine);
-        parsedBatch.taskId = taskId;
+    if (version == "AIGE_APPROVED_PLAN_V2") {
         const auto parsePositive = [](const std::string& value, std::size_t& out) {
             if (value.empty() || !std::all_of(value.begin(), value.end(),
                 [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) return false;
@@ -69,17 +76,20 @@ bool readApprovedPlanHeader(
                 return true;
             } catch (const std::exception&) { return false; }
         };
+        parsedBatch.taskId = taskId;
+        parsedBatch.batchId = batchId;
         if (!parsePositive(batchIndexLine, parsedBatch.batchIndex) ||
             !parsePositive(batchCountLine, parsedBatch.batchCount)) {
             error = "indice ou total de lotes invalido.";
             return false;
         }
-    } else if (!std::getline(input, countLine)) {
+    }
+
+    if (!std::getline(input, countLine)) {
         error = "quantidade de acoes ausente.";
         return false;
     }
     removeCarriageReturn(countLine);
-
     if (countLine.empty() ||
         !std::all_of(countLine.begin(), countLine.end(), [](unsigned char ch) {
             return ch >= '0' && ch <= '9';
@@ -100,7 +110,7 @@ bool readApprovedPlanHeader(
         return false;
     }
 
-    if (header == "AIGE_APPROVED_PLAN_V2") {
+    if (version == "AIGE_APPROVED_PLAN_V2") {
         parsedBatch.actionCount = actionCount;
         if (!validApprovedPlanBatchIdentity(parsedBatch, error)) return false;
         if (batchIdentity) *batchIdentity = parsedBatch;
