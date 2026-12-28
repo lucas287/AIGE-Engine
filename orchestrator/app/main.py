@@ -3067,7 +3067,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         attempted_domains.update(item["domain"] for item in gaps)
         completion_state["attempted_domains"] = sorted(attempted_domains)
         completion_context = build_completion_context(
-            capability_catalog(), current_actions, gaps
+            capability_catalog(), current_actions, gaps, context
         )
         if completion_context is None:
             completion_state["stop_reason"] = "completion_context_limit"
