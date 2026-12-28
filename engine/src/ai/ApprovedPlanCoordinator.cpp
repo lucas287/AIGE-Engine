@@ -162,7 +162,9 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
     std::ifstream processingInput(prepared.processingPath, std::ios::binary);
     const std::string currentContents((std::istreambuf_iterator<char>(processingInput)),
                                       std::istreambuf_iterator<char>());
-    if (processingInput.bad() || currentContents != prepared.claimedContents) {
+    const bool readFailed = processingInput.bad();
+    processingInput.close();
+    if (readFailed || currentContents != prepared.claimedContents) {
         error = "plano reservado mudou depois da aprovacao ou nao pode ser lido integralmente.";
         return false;
     }
