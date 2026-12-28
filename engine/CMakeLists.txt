@@ -86,6 +86,7 @@ target_link_libraries(aige_runtime PRIVATE
     "${LUA_LIBRARY}"
     aige_glad
     winhttp
+    bcrypt
 )
 
 # Opções de compilação
@@ -183,6 +184,24 @@ if(BUILD_TESTING)
     )
     target_include_directories(aige_approved_plan_receipt_tests PRIVATE include "${GLM_INCLUDE_DIR}")
     target_compile_definitions(aige_approved_plan_receipt_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
+    target_link_libraries(aige_approved_plan_receipt_tests PRIVATE bcrypt)
+
+    add_executable(aige_approved_plan_receipt_integrity_tests
+        tests/ApprovedPlanReceiptIntegrityTests.cpp
+        src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
+        src/ai/ApprovedPlanDocument.cpp
+        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
+        src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ConstructionPlacement.cpp
+        src/scene/Scene.cpp
+        src/terrain/Heightfield.cpp
+    )
+    target_include_directories(aige_approved_plan_receipt_integrity_tests PRIVATE include "${GLM_INCLUDE_DIR}")
+    target_compile_definitions(aige_approved_plan_receipt_integrity_tests PRIVATE AIGE_REPO_ROOT="${AIGE_ROOT}")
+    target_link_libraries(aige_approved_plan_receipt_integrity_tests PRIVATE bcrypt)
 
     add_executable(aige_scene_tests
         tests/SceneTests.cpp
@@ -471,6 +490,7 @@ if(BUILD_TESTING)
     add_test(NAME aige_approved_plan_protocol_tests COMMAND aige_approved_plan_protocol_tests)
     add_test(NAME aige_approved_plan_fields_tests COMMAND aige_approved_plan_fields_tests)
     add_test(NAME aige_approved_plan_receipt_tests COMMAND aige_approved_plan_receipt_tests)
+    add_test(NAME aige_approved_plan_receipt_integrity_tests COMMAND aige_approved_plan_receipt_integrity_tests)
     add_test(NAME aige_approved_plan_action_tests COMMAND aige_approved_plan_action_tests)
     add_test(NAME aige_approved_plan_executor_tests COMMAND aige_approved_plan_executor_tests)
     add_test(NAME aige_approved_plan_pipeline_tests COMMAND aige_approved_plan_pipeline_tests)
@@ -531,6 +551,7 @@ if(BUILD_TESTING)
         "${LUA_LIBRARY}"
         aige_glad
         winhttp
+        bcrypt
     )
     target_compile_definitions(aige_editor_approved_plan_handoff_tests PRIVATE
         AIGE_SOURCE_DIR="${AIGE_ROOT}"
