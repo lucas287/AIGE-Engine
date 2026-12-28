@@ -125,6 +125,10 @@ int main(int argc, char** argv) {
             return 1;
         }
         editor.processApprovedAiPlan(scene);
+        std::cout << "[EDITOR STATUS] " << editor.statusMessage() << '\\n';
+        std::cout << "[HANDOFF STATE] approved=" << fs::exists(approvedPath)
+                  << " processing=" << fs::exists(processingPath)
+                  << " receipt=" << fs::exists(receiptPath) << '\\n';
 
         EntityId player = InvalidEntity;
         for (const EntityId id : scene.entities()) {
