@@ -106,7 +106,7 @@ int main() {
 
     {
         std::istringstream input(
-            "AIGE_APPROVED_PLAN_V1\\r\\ntask-0123456789abcdef0123456789abcdef\\r\\n2\\r\\n");
+            "AIGE_APPROVED_PLAN_V1\r\ntask-0123456789abcdef0123456789abcdef\r\n2\r\n");
         std::string taskId, error;
         std::size_t count = 0;
         check(aige::readApprovedPlanHeader(input, taskId, count, error) &&
