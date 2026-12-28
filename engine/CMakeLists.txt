@@ -543,6 +543,11 @@ if(BUILD_TESTING)
     add_test(NAME aige_editor_approved_plan_handoff_tests
         COMMAND aige_editor_approved_plan_handoff_tests
     )
+    # Run the production Editor queue consumer headlessly on every CI machine.
+    # The separate test above continues to cover an actual SDL3/ImGui rendered frame.
+    add_test(NAME aige_editor_approved_plan_headless_handoff_tests
+        COMMAND aige_editor_approved_plan_handoff_tests --headless-fixture
+    )
     # A hosted Windows runner can create an SDL context while exposing only
     # legacy OpenGL entry points. Treat that environment limitation as skipped,
     # not as a false pass; capable machines still execute the full frame test.

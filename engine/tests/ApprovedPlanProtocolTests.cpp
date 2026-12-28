@@ -104,6 +104,16 @@ int main() {
               "reject an overflowing action count");
     }
 
+    {
+        std::istringstream input(
+            "AIGE_APPROVED_PLAN_V1\r\ntask-0123456789abcdef0123456789abcdef\r\n2\r\n");
+        std::string taskId, error;
+        std::size_t count = 0;
+        check(aige::readApprovedPlanHeader(input, taskId, count, error) &&
+              taskId == "task-0123456789abcdef0123456789abcdef" && count == 2,
+              "accept Windows CRLF line endings in the approved-plan header");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " approved-plan protocol test(s) failed.\n";
         return 1;

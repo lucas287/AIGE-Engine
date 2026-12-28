@@ -5700,6 +5700,7 @@ def test_live_plan_reference_integrity_rejects_duplicate_entity_names():
 def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(tmp_path, monkeypatch):
     """Opt-in real-model smoke test; never consumes API credits in ordinary CI."""
     import os
+    import subprocess
 
     if os.getenv("AIGE_RUN_LIVE_PROVIDER_TESTS") != "1":
         pytest.skip("Set AIGE_RUN_LIVE_PROVIDER_TESTS=1 to call the configured live provider")
@@ -5854,6 +5855,66 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     status = client.get(f"/api/tasks/{task_id}")
     assert status.status_code == 200
     assert status.json()["status"] == "approved"
+
+    # Optional final leg: execute this exact provider-generated handoff through
+    # the production native Editor, then validate the saved project with the
+    # production gameplay runner. No fixture plan is substituted in this path.
+    if os.getenv("AIGE_RUN_LIVE_EDITOR_E2E") == "1":
+        editor_exe = os.getenv("AIGE_EDITOR_HANDOFF_TEST_EXE", "").strip()
+        runner_exe = os.getenv("AIGE_PROJECT_VALIDATION_RUNNER_EXE", "").strip()
+        assert editor_exe, "AIGE_RUN_LIVE_EDITOR_E2E=1 requires AIGE_EDITOR_HANDOFF_TEST_EXE"
+        assert runner_exe, "AIGE_RUN_LIVE_EDITOR_E2E=1 requires AIGE_PROJECT_VALIDATION_RUNNER_EXE"
+
+        editor_result = subprocess.run(
+            [editor_exe, str(project)],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert editor_result.returncode == 0, (
+            "Production Editor failed to consume the live AI handoff. "
+            f"stdout:\\n{editor_result.stdout}\\nstderr:\\n{editor_result.stderr}"
+        )
+        assert not handoff.exists(), "Editor did not consume the live approved.plan"
+        project_config = (project / "project.aige").read_text(encoding="utf-8")
+        startup_scene_line = next(
+            (line for line in project_config.splitlines()
+             if line.startswith("default_scene ")),
+            None,
+        )
+        assert startup_scene_line is not None, (
+            "Editor did not persist a configured project startup scene"
+        )
+        startup_scene = json.loads(startup_scene_line.partition(" ")[2])
+        assert (project / startup_scene).is_file(), (
+            f"Configured startup scene was not saved: {startup_scene}"
+        )
+
+        runner_result = subprocess.run(
+            [runner_exe, str(project), "360"],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert runner_result.returncode == 0, (
+            "Playable-project runtime validation failed for the live AI-generated project. "
+            f"stdout:\\n{runner_result.stdout}\\nstderr:\\n{runner_result.stderr}"
+        )
+        report_lines = [
+            line for line in runner_result.stdout.splitlines()
+            if line.strip().startswith("{")
+        ]
+        assert report_lines, "Gameplay runner did not return its JSON validation report"
+        report = json.loads(report_lines[-1])
+        assert report.get("status") == "passed", report
+        assert report.get("project_under_test") is True, report
+        assert report.get("entity_count", 0) > 0, report
+        assert report.get("player_movement_tested") is True, report
+        assert report.get("wasd_tested") is True, report
+        assert report.get("jump_tested") is True, report
+        assert report.get("camera_follow_tested") is True, report
     assert status.json()["handoff_state"] == "waiting_for_editor"
 
 def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_path, monkeypatch):
