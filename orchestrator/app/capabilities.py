@@ -200,7 +200,7 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
         if not any(term in request for term in spec["request_terms"]):
             continue
         action_evidence = [
-            any(action_type in group for action_type in spec["action_groups"])
+            any(action_type in group for action_type in action_types)
             for group in spec["action_groups"]
         ]
         api_evidence = [
