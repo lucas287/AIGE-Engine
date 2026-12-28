@@ -5,6 +5,7 @@
 #include "aige/ai/ApprovedPlanExecutor.hpp"
 #include "aige/ai/ApprovedPlanReceipt.hpp"
 #include "aige/ai/ApprovedPlanCoordinator.hpp"
+#include "aige/ai/ApprovedPlanBatchJournal.hpp"
 #include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
@@ -3124,6 +3125,20 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         pendingScriptUpdates.emplace_back(action.stagedScriptFile, destination);
     }
 
+    // V2 batches must be durably marked as applying before the first persistent
+    // asset/scene mutation. Legacy V1 plans retain their existing receipt flow.
+    const auto batchJournalPath = currentProject_.rootPath() / ".aige" / "ai" / "batch.journal";
+    const bool batchJournalStarted = prepared.hasBatchIdentity;
+    if (batchJournalStarted) {
+        std::string journalError;
+        if (!beginApprovedPlanBatch(batchJournalPath, prepared.batchIdentity,
+                                    prepared.contentSha256, journalError)) {
+            statusMessage_ = "Lote da IA bloqueado pelo diario persistente: " + journalError +
+                " O plano permanece reservado para verificacao segura.";
+            return;
+        }
+    }
+
     // Commit with a same-volume Windows replace. If any replacement fails, restore prior files from backups.
     std::vector<std::pair<std::filesystem::path, std::filesystem::path>> committedScriptUpdates;
     const auto rollbackCommittedScriptUpdates = [&]() {
@@ -3249,6 +3264,13 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     if (!completeApprovedPlan(prepared, currentProject_.rootPath(), receiptError)) {
         statusMessage_ = "Cena aplicada, mas a confirmacao da IA falhou: " +
                          receiptError + " O plano foi preservado em .processing.";
+        return;
+    }
+    if (batchJournalStarted &&
+        !completeApprovedPlanBatch(batchJournalPath, prepared.batchIdentity,
+                                   prepared.contentSha256, receiptError)) {
+        statusMessage_ = "Lote aplicado e recibo publicado, mas o diario nao confirmou a conclusao: " +
+            receiptError + " A proxima etapa permanecera bloqueada para evitar repeticao.";
         return;
     }
 }

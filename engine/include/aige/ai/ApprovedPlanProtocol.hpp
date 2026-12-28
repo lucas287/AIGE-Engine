@@ -1,5 +1,7 @@
 #pragma once
 
+#include "aige/ai/ApprovedPlanBatch.hpp"
+
 #include <cstddef>
 #include <istream>
 #include <string>
@@ -12,7 +14,8 @@ bool readApprovedPlanHeader(
     std::istream& input,
     std::string& taskId,
     std::size_t& actionCount,
-    std::string& error
+    std::string& error,
+    ApprovedPlanBatchIdentity* batchIdentity = nullptr
 );
 
 } // namespace aige

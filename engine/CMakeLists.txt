@@ -50,6 +50,8 @@ add_executable(aige_runtime
     src/scripting/LuaRuntime.cpp
     src/scripting/ScriptSystem.cpp
     src/editor/Editor.cpp
+    src/ai/ApprovedPlanBatchJournal.cpp
+    src/ai/ApprovedPlanBatch.cpp
     src/ai/ApprovedPlanProtocol.cpp
     src/ai/ApprovedPlanFields.cpp
     src/ai/ApprovedPlanAction.cpp
@@ -115,7 +117,8 @@ if(BUILD_TESTING)
 
     add_executable(aige_approved_plan_protocol_tests
         tests/ApprovedPlanProtocolTests.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
     )
     target_include_directories(aige_approved_plan_protocol_tests PRIVATE include)
@@ -130,7 +133,8 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_document_tests
         tests/ApprovedPlanDocumentTests.cpp
         src/ai/ApprovedPlanDocument.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
@@ -153,7 +157,8 @@ if(BUILD_TESTING)
     add_executable(aige_approved_plan_pipeline_tests
         tests/ApprovedPlanPipelineTests.cpp
         src/ai/ApprovedPlanDocument.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
@@ -174,7 +179,8 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanReceipt.cpp
         src/ai/ApprovedPlanCoordinator.cpp
         src/ai/ApprovedPlanDocument.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
@@ -191,7 +197,8 @@ if(BUILD_TESTING)
         src/ai/ApprovedPlanReceipt.cpp
         src/ai/ApprovedPlanCoordinator.cpp
         src/ai/ApprovedPlanDocument.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
@@ -313,7 +320,8 @@ if(BUILD_TESTING)
         tests/PlayableProjectIntegrationTests.cpp
         src/project/Project.cpp
         src/ai/ApprovedPlanDocument.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp
@@ -532,7 +540,9 @@ if(BUILD_TESTING)
         src/scripting/LuaRuntime.cpp
         src/scripting/ScriptSystem.cpp
         src/editor/Editor.cpp
-        src/ai/ApprovedPlanProtocol.cpp
+    src/ai/ApprovedPlanBatchJournal.cpp
+        src/ai/ApprovedPlanBatch.cpp
+    src/ai/ApprovedPlanProtocol.cpp
         src/ai/ApprovedPlanFields.cpp
         src/ai/ApprovedPlanAction.cpp
         src/ai/ApprovedPlanExecutor.cpp

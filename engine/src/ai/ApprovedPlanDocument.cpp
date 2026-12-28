@@ -12,14 +12,15 @@ bool readApprovedPlanDocument(
     std::istream& input,
     std::string& taskId,
     std::vector<ApprovedPlanAction>& actions,
-    std::string& error
+    std::string& error,
+    ApprovedPlanBatchIdentity* batchIdentity
 ) {
     taskId.clear();
     actions.clear();
     error.clear();
 
     std::size_t actionCount = 0;
-    if (!readApprovedPlanHeader(input, taskId, actionCount, error)) return false;
+    if (!readApprovedPlanHeader(input, taskId, actionCount, error, batchIdentity)) return false;
 
     actions.reserve(actionCount);
     std::string line;

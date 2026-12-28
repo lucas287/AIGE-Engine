@@ -1,5 +1,6 @@
 #pragma once
 #include "aige/ai/ApprovedPlanAction.hpp"
+#include "aige/ai/ApprovedPlanBatch.hpp"
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -12,6 +13,8 @@ struct ApprovedPlanPreparation {
     ApprovedPlanPrepareStatus status{ApprovedPlanPrepareStatus::NoWork};
     std::string taskId;
     std::string contentSha256;
+    ApprovedPlanBatchIdentity batchIdentity;
+    bool hasBatchIdentity{false};
     std::vector<ApprovedPlanAction> actions;
     std::filesystem::path processingPath;
     std::string claimedContents;

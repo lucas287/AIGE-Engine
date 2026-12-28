@@ -122,7 +122,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     }
     std::istringstream input(contents);
     std::string parseError;
-    if (!readApprovedPlanDocument(input, result.taskId, result.actions, parseError)) {
+    if (!readApprovedPlanDocument(input, result.taskId, result.actions, parseError, &result.batchIdentity)) {
         result.status = ApprovedPlanPrepareStatus::InvalidPlan;
         result.message = parseError;
         moveToRejected(result.processingPath, approvedPath, result.message);
@@ -135,6 +135,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
         result.message = "nao foi possivel proteger o plano reservado: " + result.message;
         return result;
     }
+    result.hasBatchIdentity = !result.batchIdentity.batchId.empty();
     result.claimedContents = std::move(contents);
     result.status = ApprovedPlanPrepareStatus::Ready;
     return result;
