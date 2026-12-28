@@ -862,6 +862,39 @@ def test_generate_plan_runs_a_second_pass_to_complete_requested_domains(tmp_path
     assert any(action["type"] == "set_camera" for action in body["plan"])
 
  
+def test_generate_plan_keeps_first_pass_when_completion_provider_is_unavailable(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    calls = 0
+
+    def fake_generate(instruction, context, provider):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return [{"type": "create_entity", "name": "Player"}]
+        raise main.ProviderError("temporary provider outage")
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar jogador com física e câmera",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert calls == 2
+    assert body["plan"][0]["name"] == "Player"
+    assert body["plan_completion_report"]["status"] == "review_required"
+    assert body["plan_completion_report"]["stop_reason"] == "provider_unavailable"
+    assert body["plan_completion_report"]["rounds"] == 1
+
+
 def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
