@@ -1216,7 +1216,8 @@ def test_plan_approval_requires_explicit_confirmation_and_plan(tmp_path, monkeyp
     assert "local editor bridge" in body["note"]
     handoff = workspace / "demo" / ".aige" / "ai" / "approved.plan"
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    assert lines == ["AIGE_APPROVED_PLAN_V1", task_id, "1", "CREATE_ENTITY\tPlayer"]
+    assert lines[0].startswith("AIGE_APPROVED_PLAN_V2\tbatch-")
+    assert lines[1:] == [task_id, "1", "CREATE_ENTITY\tPlayer"]
     assert client.get(f"/api/tasks/{task_id}").json()["status"] == "approved"
 
 
