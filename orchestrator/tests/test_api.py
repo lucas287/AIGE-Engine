@@ -808,6 +808,60 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert "not been executed" in body["note"]
 
 
+def test_generate_plan_runs_a_second_pass_to_complete_requested_domains(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    responses = [
+        [{"type": "create_entity", "name": "Player"}],
+        [
+            {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+            {"type": "set_physics", "entity_id": "Player",
+             "half_extents": [0.4, 0.9, 0.4], "mass": 1.0,
+             "restitution": 0.0, "use_gravity": True, "is_static": False},
+            {"type": "create_entity", "name": "MainCamera"},
+            {"type": "set_camera", "entity_id": "MainCamera",
+             "fov_degrees": 65.0, "near_plane": 0.1,
+             "far_plane": 1000.0, "primary": True},
+        ],
+    ]
+    calls = []
+
+    def fake_generate(instruction, context, provider):
+        calls.append((instruction, context, provider))
+        return responses.pop(0)
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Criar jogador com física e câmera",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(calls) == 2
+    assert "AIGE PLAN COMPLETION PASS" in calls[1][0]
+    completion_context = {
+        item["path"]: item["content"] for item in calls[1][1]
+    }
+    existing_plan = json.loads(
+        completion_context["__aige_plan_completion__.json"]
+    )
+    assert existing_plan["existing_actions"][0]["name"] == "Player"
+    assert body["plan_completion_report"]["rounds"] == 1
+    assert body["plan_completion_report"]["added_actions"] == 4
+    assert body["plan_completion_report"]["status"] == "covered"
+    assert body["task_decomposition_report"]["status"] == "covered"
+    assert any(action["type"] == "set_physics" for action in body["plan"])
+    assert any(action["type"] == "set_camera" for action in body["plan"])
+
+ 
 def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     project = workspace / "demo"
