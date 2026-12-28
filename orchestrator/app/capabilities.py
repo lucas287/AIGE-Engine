@@ -115,7 +115,7 @@ CAPABILITY_REGISTRY = {
     },
     "persistence": {
         "label": "Player save data", "support": "unsupported",
-        "request_terms": ("persistência", "persistencia", "salvamento", "salvar", "salvar progresso", "save game", "savegame", "save/load", "load game"),
+        "request_terms": ("salvar progresso", "salvar partida", "carregar partida", "persistência do jogador", "persistencia do jogador", "player save", "save game", "savegame", "save/load", "load game", "save slot", "game save"),
         "action_groups": (), "api_groups": (),
         "note": "Project and scene persistence exists, but player save slots and runtime save/load APIs are not implemented.",
     },
