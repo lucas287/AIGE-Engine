@@ -44,6 +44,7 @@ def test_completion_context_contains_exact_current_plan_and_respects_size_limit(
         {"version": 1, "capabilities": []},
         actions,
         [{"domain": "physics", "status": "missing"}],
+        [{"path": "Scripts/player.lua", "content": "function OnUpdate(dt) end"}],
     )
 
     assert context is not None
@@ -51,6 +52,7 @@ def test_completion_context_contains_exact_current_plan_and_respects_size_limit(
     plan = json.loads(records["__aige_plan_completion__.json"])
     assert plan["existing_actions"] == actions
     assert plan["remaining_domains"][0]["domain"] == "physics"
+    assert records["Scripts/player.lua"] == "function OnUpdate(dt) end"
 
 
 def test_completion_merge_ignores_duplicates_and_conflicting_targets():
