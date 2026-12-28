@@ -2424,7 +2424,7 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
 
     received = {}
     def capture_context(instruction, context, provider):
-        received["context"] = context
+        received.setdefault("initial_context", context)
         return [{"type": "create_entity", "name": "Player"}]
 
     monkeypatch.setattr(main, "generate_actions", capture_context)
@@ -2439,7 +2439,7 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     )
 
     assert response.status_code == 200, response.text
-    paths = [item["path"] for item in received["context"]]
+    paths = [item["path"] for item in received["initial_context"]]
     assert "Scripts/player.lua" in paths
     assert "Scripts/movement.lua" in paths
     assert "engine/src/main.cpp" in paths
@@ -2499,7 +2499,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
 
     received = {}
     def capture_context(instruction, context, provider):
-        received["context"] = context
+        received.setdefault("initial_context", context)
         return [{"type": "create_entity", "name": "Enemy"}]
     monkeypatch.setattr(main, "generate_actions", capture_context)
     task = client.post("/api/tasks", json={
@@ -2511,7 +2511,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
         f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
     )
     assert planned.status_code == 200, planned.text
-    structured = next(item for item in received["context"]
+    structured = next(item for item in received["initial_context"]
                       if item["path"] == "__aige_scene_structure__.json")
     payload = json.loads(structured["content"])
     assert payload[0]["scene"]["entities"][0]["name"] == "Player"
