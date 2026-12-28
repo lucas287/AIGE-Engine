@@ -2859,28 +2859,56 @@ def build_execution_plan(actions: list[dict]) -> dict:
             })
 
     steps = []
-    previous_step = None
+    action_to_step = {}
     for phase, title, outcome in phases:
         indices = grouped[phase]
         if not indices:
             continue
         step_id = f"step_{len(steps) + 1}"
         steps.append({
-            "id": step_id, "title": title, "status": "proposed",
+            "id": step_id, "phase": phase, "title": title, "status": "proposed",
             "action_indices": indices, "action_count": len(indices),
-            "depends_on": [previous_step] if previous_step else [],
+            "depends_on": [],
             "expected_outcome": outcome,
         })
-        previous_step = step_id
+        for action_index in indices:
+            action_to_step[action_index] = step_id
+
+    # Derive phase gates from the action-level dependency graph. Unrelated
+    # phases can proceed independently; only proven cross-phase prerequisites
+    # block a phase. This avoids serializing presentation behind Lua work, etc.
+    phase_dependencies = {}
+    for dependency in action_dependencies:
+        dependent_step = action_to_step.get(dependency["action_index"])
+        if dependent_step is None:
+            continue
+        for prerequisite_index in dependency["depends_on_action_indices"]:
+            prerequisite_step = action_to_step.get(prerequisite_index)
+            if prerequisite_step and prerequisite_step != dependent_step:
+                phase_dependencies.setdefault(dependent_step, set()).add(prerequisite_step)
+
+    for step in steps:
+        step["depends_on"] = sorted(
+            phase_dependencies.get(step["id"], set()),
+            key=lambda step_id: next(
+                index for index, candidate in enumerate(steps)
+                if candidate["id"] == step_id
+            ),
+        )
+
+    phase_dependency_count = sum(len(step["depends_on"]) for step in steps)
     return {
         "status": "proposed", "execution_mode": "approval_required",
+        "dependency_model": "proven_action_dependencies_dag",
         "action_count": len(actions), "step_count": len(steps), "steps": steps,
         "action_dependencies": action_dependencies,
         "dependency_count": len(action_dependencies),
+        "phase_dependency_count": phase_dependency_count,
         "note": (
-            "As etapas organizam a revisão e preservam a ordem original. "
-            "Dependências por ação são incluídas somente quando podem ser comprovadas "
-            "pelas ações de criação presentes no próprio plano. Nada foi executado."
+            "As etapas preservam uma ordem de apresentação estável, mas não impõem "
+            "dependências artificiais entre fases. Uma fase depende de outra somente "
+            "quando uma ação sua referencia uma ação criadora na fase anterior. "
+            "Fases independentes podem avançar em paralelo após aprovação. Nada foi executado."
         ),
     }
 

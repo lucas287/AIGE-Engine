@@ -5390,9 +5390,25 @@ def test_execution_plan_groups_actions_into_ordered_dependent_phases():
         [0], [1, 2], [3], [4], [5]
     ]
     assert [step["depends_on"] for step in plan["steps"]] == [
-        [], ["step_1"], ["step_2"], ["step_3"], ["step_4"]
+        [], ["step_1"], ["step_1", "step_2"],
+        ["step_1", "step_2"], ["step_1"]
     ]
+    assert plan["dependency_model"] == "proven_action_dependencies_dag"
+    assert plan["phase_dependency_count"] == 6
     assert "Nada foi executado" in plan["note"]
+
+
+def test_execution_plan_allows_unrelated_phases_to_advance_independently():
+    plan = main.build_execution_plan([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "set_directional_light", "entity_id": "ExistingLight"},
+    ])
+
+    world, presentation = plan["steps"]
+    assert world["phase"] == "world_construction"
+    assert presentation["phase"] == "presentation"
+    assert presentation["depends_on"] == []
+    assert plan["phase_dependency_count"] == 0
 
 
 def test_execution_plan_exposes_provable_action_level_prerequisites():
