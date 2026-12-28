@@ -1,6 +1,7 @@
 #include "aige/ai/ApprovedPlanProtocol.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 
 namespace aige {
