@@ -6,7 +6,9 @@
 #include <iterator>
 #include <cstdint>
 #include <cwchar>
+#include <vector>
 #include <windows.h>
+#include <bcrypt.h>
 
 namespace aige {
 namespace {
@@ -19,21 +21,20 @@ bool validTaskId(const std::string& taskId) {
 bool validActionCount(std::size_t actionCount) {
     return actionCount >= 1 && actionCount <= 100;
 }
+bool validSha256(const std::string& digest) {
+    return digest.size() == 64 &&
+        std::all_of(digest.begin(), digest.end(), [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+        });
 }
-
-bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
-    const std::string& taskId, std::size_t actionCount, std::string& error) {
-    error.clear();
-    if (!validTaskId(taskId) || !validActionCount(actionCount) || destination.empty()) {
-        error = "dados invalidos para confirmar a execucao do plano.";
-        return false;
-    }
+bool publishReceipt(const std::filesystem::path& destination,
+                    const std::string& contents, std::string& error) {
     std::filesystem::path temporary = destination;
     temporary += ".tmp";
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) { error = "nao foi possivel criar o recibo temporario."; return false; }
-        output << "AIGE_RESULT_V1\n" << taskId << "\napplied\n" << actionCount << "\n";
+        output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
         output.flush();
         if (!output) {
             output.close();
@@ -52,7 +53,75 @@ bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
     }
     return true;
 }
+}
 
+bool approvedPlanSha256(const std::string& contents, std::string& digest, std::string& error) {
+    digest.clear();
+    error.clear();
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    std::vector<UCHAR> hashObject;
+    std::vector<UCHAR> hashBytes;
+    DWORD objectLength = 0;
+    DWORD hashLength = 0;
+    DWORD returned = 0;
+    NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+    if (status < 0) { error = "nao foi possivel iniciar SHA-256."; return false; }
+    status = BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+        reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &returned, 0);
+    if (status >= 0) status = BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH,
+        reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength), &returned, 0);
+    if (status < 0 || objectLength == 0 || hashLength != 32) {
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+        error = "nao foi possivel consultar os parametros SHA-256.";
+        return false;
+    }
+    hashObject.resize(objectLength);
+    hashBytes.resize(hashLength);
+    status = BCryptCreateHash(algorithm, &hash, hashObject.data(), objectLength, nullptr, 0, 0);
+    if (status >= 0 && !contents.empty()) {
+        status = BCryptHashData(hash, reinterpret_cast<PUCHAR>(
+            const_cast<char*>(contents.data())), static_cast<ULONG>(contents.size()), 0);
+    }
+    if (status >= 0) status = BCryptFinishHash(hash, hashBytes.data(), hashLength, 0);
+    if (hash) BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (status < 0) { error = "falha ao calcular SHA-256 do plano."; return false; }
+    static constexpr char hex[] = "0123456789abcdef";
+    digest.reserve(64);
+    for (UCHAR byte : hashBytes) {
+        digest.push_back(hex[(byte >> 4) & 0x0f]);
+        digest.push_back(hex[byte & 0x0f]);
+    }
+    return true;
+}
+
+bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
+    const std::string& taskId, std::size_t actionCount, std::string& error) {
+    error.clear();
+    if (!validTaskId(taskId) || !validActionCount(actionCount) || destination.empty()) {
+        error = "dados invalidos para confirmar a execucao do plano.";
+        return false;
+    }
+    std::ostringstream output;
+    output << "AIGE_RESULT_V1\n" << taskId << "\napplied\n" << actionCount << "\n";
+    return publishReceipt(destination, output.str(), error);
+}
+
+bool writeApprovedPlanReceipt(const std::filesystem::path& destination,
+    const std::string& taskId, std::size_t actionCount,
+    const std::string& sha256, std::string& error) {
+    error.clear();
+    if (!validTaskId(taskId) || !validActionCount(actionCount) ||
+        !validSha256(sha256) || destination.empty()) {
+        error = "dados invalidos para confirmar a execucao do plano com hash.";
+        return false;
+    }
+    std::ostringstream output;
+    output << "AIGE_RESULT_V2\n" << taskId << "\napplied\n"
+           << actionCount << "\n" << sha256 << "\n";
+    return publishReceipt(destination, output.str(), error);
+}
 
 ApprovedPlanClaimResult claimApprovedPlanFile(
     const std::filesystem::path& approvedPlan,
@@ -61,10 +130,6 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
     std::string& error) {
     contents.clear();
     error.clear();
-
-    // Serialize claims across threads and editor processes. The filesystem
-    // existence check and rename must be one critical section: MoveFileExW
-    // alone does not provide the no-replace claim guarantee on Windows.
     const std::wstring mutexPrefix = L"Local\\AIGE_ApprovedPlanClaim_";
     if (approvedPlan.empty() || processingPlan.empty()) {
         error = "caminho vazio ao reservar o plano aprovado.";
@@ -119,16 +184,12 @@ ApprovedPlanClaimResult claimApprovedPlanFile(
         }
         return ApprovedPlanClaimResult::NoApprovedPlan;
     }
-    // Claim the file before reading it. This guarantees the bytes executed are
-    // the bytes atomically moved into the processing slot, not a stale pre-claim read.
-    if (!MoveFileExW(approvedPlan.c_str(), processingPlan.c_str(),
-                     MOVEFILE_WRITE_THROUGH)) {
+    if (!MoveFileExW(approvedPlan.c_str(), processingPlan.c_str(), MOVEFILE_WRITE_THROUGH)) {
         const DWORD winError = GetLastError();
         error = "nao foi possivel reservar o plano para processamento (Windows error " +
             std::to_string(static_cast<unsigned long>(winError)) + ").";
         return ApprovedPlanClaimResult::ClaimFailed;
     }
-
     const auto size = std::filesystem::file_size(processingPlan, filesystemError);
     if (filesystemError || size == 0 || size > 32 * 1024) {
         error = "arquivo vazio, inacessivel ou maior que 32 KB.";
@@ -160,16 +221,33 @@ ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
         return ApprovedPlanRecoveryResult::NoProcessingPlan;
 
     std::ifstream input(processingPlan, std::ios::binary);
+    if (!input) {
+        error = "nao foi possivel abrir o plano interrompido.";
+        return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
+    }
+    const std::string contents((std::istreambuf_iterator<char>(input)),
+                               std::istreambuf_iterator<char>());
+    const bool readFailed = input.bad();
+    input.close();
+    if (readFailed || contents.empty() || contents.size() > 32 * 1024) {
+        error = "nao foi possivel ler o plano interrompido integralmente.";
+        return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
+    }
+    std::istringstream document(contents);
     std::string taskId;
     std::vector<ApprovedPlanAction> actions;
-    if (!input || !readApprovedPlanDocument(input, taskId, actions, error)) {
+    if (!readApprovedPlanDocument(document, taskId, actions, error)) {
         if (error.empty()) error = "nao foi possivel ler o plano interrompido.";
         return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
     }
-    input.close();
-
-    if (!approvedPlanReceiptMatches(receipt, taskId, actions.size())) {
-        error = "nao existe recibo correspondente a tarefa interrompida.";
+    std::string digest;
+    if (!approvedPlanSha256(contents, digest, error))
+        return ApprovedPlanRecoveryResult::ReceiptMismatch;
+    // V2 binds recovery to every byte of the exact claimed plan. V1 remains
+    // readable for projects interrupted by older Editor builds.
+    if (!approvedPlanReceiptMatches(receipt, taskId, actions.size(), digest) &&
+        !approvedPlanReceiptMatches(receipt, taskId, actions.size())) {
+        error = "nao existe recibo correspondente ao conteudo exato da tarefa interrompida.";
         return ApprovedPlanRecoveryResult::ReceiptMismatch;
     }
     std::filesystem::remove(processingPlan, filesystemError);
@@ -187,6 +265,20 @@ bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
     if (!input) return false;
     std::ostringstream expected;
     expected << "AIGE_RESULT_V1\n" << taskId << "\napplied\n" << actionCount << "\n";
+    const std::string actual((std::istreambuf_iterator<char>(input)),
+                             std::istreambuf_iterator<char>());
+    return !input.bad() && actual == expected.str();
+}
+
+bool approvedPlanReceiptMatches(const std::filesystem::path& receipt,
+    const std::string& taskId, std::size_t actionCount, const std::string& sha256) {
+    if (!validTaskId(taskId) || !validActionCount(actionCount) ||
+        !validSha256(sha256) || receipt.empty()) return false;
+    std::ifstream input(receipt, std::ios::binary);
+    if (!input) return false;
+    std::ostringstream expected;
+    expected << "AIGE_RESULT_V2\n" << taskId << "\napplied\n"
+             << actionCount << "\n" << sha256 << "\n";
     const std::string actual((std::istreambuf_iterator<char>(input)),
                              std::istreambuf_iterator<char>());
     return !input.bad() && actual == expected.str();

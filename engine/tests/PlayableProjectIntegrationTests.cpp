@@ -326,7 +326,7 @@ int main(int argc, char** argv) {
           "reopen the project and confirm the generated scene remains the startup scene");
 
     check(completeApprovedPlan(prepared, projectRoot, error) &&
-          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()) &&
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size(), prepared.contentSha256) &&
           !fs::exists(processingPlanPath),
           "production coordinator publishes success only after scene and project persistence");
     Scene defaultSceneAfterReopen;
@@ -920,7 +920,7 @@ int main(int argc, char** argv) {
     const ApprovedPlanPreparation recovered = prepareApprovedPlan(projectRoot);
     check(recovered.status == ApprovedPlanPrepareStatus::Recovered &&
           !fs::exists(processingPlanPath) &&
-          approvedPlanReceiptMatches(receiptPath, taskId, actions.size()),
+          approvedPlanReceiptMatches(receiptPath, taskId, actions.size(), prepared.contentSha256),
           "production coordinator recovers a matching receipt without replaying the plan");
 
 

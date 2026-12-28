@@ -1,37 +1,29 @@
 #include "aige/ai/ApprovedPlanCoordinator.hpp"
-
 #include "aige/ai/ApprovedPlanDocument.hpp"
 #include "aige/ai/ApprovedPlanReceipt.hpp"
-
 #include <fstream>
 #include <sstream>
 #include <iterator>
 #include <system_error>
 #include <utility>
-
 namespace aige {
 namespace {
-
 bool isMissingPathError(const std::error_code& error) {
     return error == std::errc::no_such_file_or_directory ||
            error == std::errc::not_a_directory;
 }
-
 bool moveToRejected(const std::filesystem::path& processingPath,
                     const std::filesystem::path& approvedPath,
                     std::string& error) {
     std::filesystem::path rejectedPath;
     std::string quarantineError;
-    if (!quarantineApprovedPlanFile(processingPath, approvedPath,
-                                    rejectedPath, quarantineError)) {
+    if (!quarantineApprovedPlanFile(processingPath, approvedPath, rejectedPath, quarantineError)) {
         error += " Nao foi possivel preservar o plano invalido: " + quarantineError;
         return false;
     }
     return true;
 }
-
-} // namespace
-
+}
 bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
                                 const std::filesystem::path& approvedPath,
                                 std::filesystem::path& rejectedPath,
@@ -42,14 +34,10 @@ bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
         error = "caminho vazio ao preservar plano rejeitado.";
         return false;
     }
-
-    // Never destroy earlier diagnostic evidence. Keep the first rejection at
-    // .rejected and add a numeric suffix for subsequent rejected plans.
     for (std::size_t index = 0; index < 10000; ++index) {
         std::filesystem::path candidate = approvedPath;
         if (index == 0) candidate += ".rejected";
         else candidate += ".rejected." + std::to_string(index);
-
         std::error_code ec;
         const bool candidateExists = std::filesystem::exists(candidate, ec);
         if (ec) {
@@ -57,22 +45,16 @@ bool quarantineApprovedPlanFile(const std::filesystem::path& processingPath,
             return false;
         }
         if (candidateExists) continue;
-
         std::filesystem::rename(processingPath, candidate, ec);
-        if (!ec) {
-            rejectedPath = std::move(candidate);
-            return true;
-        }
+        if (!ec) { rejectedPath = std::move(candidate); return true; }
         if (ec != std::errc::file_exists && ec != std::errc::directory_not_empty) {
             error = "nao foi possivel mover o plano rejeitado: " + ec.message();
             return false;
         }
     }
-
     error = "limite de arquivos de planos rejeitados atingido.";
     return false;
 }
-
 ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& projectRoot) {
     ApprovedPlanPreparation result;
     if (projectRoot.empty()) {
@@ -80,30 +62,20 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
         result.message = "caminho do projeto vazio.";
         return result;
     }
-
     const auto aiDirectory = projectRoot / ".aige" / "ai";
     const auto approvedPath = aiDirectory / "approved.plan";
     result.processingPath = approvedPath;
     result.processingPath += ".processing";
     const auto receiptPath = aiDirectory / "last_result.txt";
-
     std::error_code ec;
     const bool aiDirectoryExists = std::filesystem::is_directory(aiDirectory, ec);
-    if (isMissingPathError(ec)) {
-        ec.clear();
-        result.status = ApprovedPlanPrepareStatus::NoWork;
-        return result;
-    }
+    if (isMissingPathError(ec)) { ec.clear(); result.status = ApprovedPlanPrepareStatus::NoWork; return result; }
     if (ec) {
         result.status = ApprovedPlanPrepareStatus::ClaimFailed;
         result.message = "nao foi possivel verificar a fila de planos aprovados: " + ec.message();
         return result;
     }
-    if (!aiDirectoryExists) {
-        result.status = ApprovedPlanPrepareStatus::NoWork;
-        return result;
-    }
-
+    if (!aiDirectoryExists) { result.status = ApprovedPlanPrepareStatus::NoWork; return result; }
     const bool processingExists = std::filesystem::is_regular_file(result.processingPath, ec);
     if (isMissingPathError(ec)) ec.clear();
     if (ec) {
@@ -113,8 +85,7 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     }
     if (processingExists) {
         std::string recoveryError;
-        const auto recovery = recoverApprovedPlanProcessingFile(
-            result.processingPath, receiptPath, recoveryError);
+        const auto recovery = recoverApprovedPlanProcessingFile(result.processingPath, receiptPath, recoveryError);
         if (recovery == ApprovedPlanRecoveryResult::Recovered) {
             result.status = ApprovedPlanPrepareStatus::Recovered;
             result.message = "recibo confirmado; marcador temporario removido.";
@@ -126,11 +97,9 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
         }
         return result;
     }
-
     std::string contents;
     std::string claimError;
-    const auto claim = claimApprovedPlanFile(
-        approvedPath, result.processingPath, contents, claimError);
+    const auto claim = claimApprovedPlanFile(approvedPath, result.processingPath, contents, claimError);
     if (claim == ApprovedPlanClaimResult::NoApprovedPlan) {
         result.status = ApprovedPlanPrepareStatus::NoWork;
         return result;
@@ -148,12 +117,9 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
     }
     if (claim != ApprovedPlanClaimResult::Claimed) {
         result.status = ApprovedPlanPrepareStatus::ClaimFailed;
-        result.message = claimError.empty()
-            ? "nao foi possivel reservar o plano aprovado."
-            : claimError;
+        result.message = claimError.empty() ? "nao foi possivel reservar o plano aprovado." : claimError;
         return result;
     }
-
     std::istringstream input(contents);
     std::string parseError;
     if (!readApprovedPlanDocument(input, result.taskId, result.actions, parseError)) {
@@ -164,32 +130,30 @@ ApprovedPlanPreparation prepareApprovedPlan(const std::filesystem::path& project
         result.actions.clear();
         return result;
     }
-
+    if (!approvedPlanSha256(contents, result.contentSha256, result.message)) {
+        result.status = ApprovedPlanPrepareStatus::ClaimFailed;
+        result.message = "nao foi possivel proteger o plano reservado: " + result.message;
+        return result;
+    }
     result.claimedContents = std::move(contents);
     result.status = ApprovedPlanPrepareStatus::Ready;
     return result;
 }
-
 bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
                           const std::filesystem::path& projectRoot,
                           std::string& error) {
     error.clear();
-    if (prepared.status != ApprovedPlanPrepareStatus::Ready ||
-        prepared.taskId.empty() || prepared.actions.empty() ||
-        prepared.processingPath.empty() || prepared.claimedContents.empty() ||
-        projectRoot.empty()) {
+    if (prepared.status != ApprovedPlanPrepareStatus::Ready || prepared.taskId.empty() ||
+        prepared.actions.empty() || prepared.processingPath.empty() ||
+        prepared.claimedContents.empty() || prepared.contentSha256.size() != 64 || projectRoot.empty()) {
         error = "estado invalido para concluir o plano aprovado.";
         return false;
     }
-
-    const auto expectedProcessingPath =
-        projectRoot / ".aige" / "ai" / "approved.plan.processing";
-    if (prepared.processingPath.lexically_normal() !=
-        expectedProcessingPath.lexically_normal()) {
+    const auto expectedProcessingPath = projectRoot / ".aige" / "ai" / "approved.plan.processing";
+    if (prepared.processingPath.lexically_normal() != expectedProcessingPath.lexically_normal()) {
         error = "marcador de processamento nao pertence ao projeto informado.";
         return false;
     }
-
     std::error_code verifyError;
     if (!std::filesystem::is_regular_file(prepared.processingPath, verifyError) || verifyError) {
         error = "marcador reservado desapareceu antes da confirmacao.";
@@ -198,18 +162,21 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
     std::ifstream processingInput(prepared.processingPath, std::ios::binary);
     const std::string currentContents((std::istreambuf_iterator<char>(processingInput)),
                                       std::istreambuf_iterator<char>());
-    if (processingInput.bad() || currentContents != prepared.claimedContents) {
+    const bool readFailed = processingInput.bad();
+    processingInput.close();
+    if (readFailed || currentContents != prepared.claimedContents) {
         error = "plano reservado mudou depois da aprovacao ou nao pode ser lido integralmente.";
         return false;
     }
-    processingInput.close();
-
-    const auto receiptPath = projectRoot / ".aige" / "ai" / "last_result.txt";
-    if (!writeApprovedPlanReceipt(receiptPath, prepared.taskId,
-                                  prepared.actions.size(), error)) {
+    std::string currentDigest;
+    if (!approvedPlanSha256(currentContents, currentDigest, error) ||
+        currentDigest != prepared.contentSha256) {
+        if (error.empty()) error = "hash do plano reservado nao corresponde ao conteudo aprovado.";
         return false;
     }
-
+    const auto receiptPath = projectRoot / ".aige" / "ai" / "last_result.txt";
+    if (!writeApprovedPlanReceipt(receiptPath, prepared.taskId, prepared.actions.size(),
+                                  prepared.contentSha256, error)) return false;
     std::error_code ec;
     std::filesystem::remove(prepared.processingPath, ec);
     if (ec || std::filesystem::exists(prepared.processingPath)) {
@@ -219,5 +186,4 @@ bool completeApprovedPlan(const ApprovedPlanPreparation& prepared,
     }
     return true;
 }
-
 } // namespace aige
