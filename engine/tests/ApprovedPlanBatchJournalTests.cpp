@@ -46,6 +46,15 @@ int main() {
           "allow only the immediate next batch after durable completion");
     check(!aige::beginApprovedPlanBatch(path, batch(2), digestB, error),
           "block replay while second batch is unresolved");
+    check(aige::completeApprovedPlanBatch(path, batch(2), digestB, error),
+          "complete the final batch of the sequence");
+    check(!aige::beginApprovedPlanBatch(path, batch(1), digestA, error),
+          "reject reuse of a completed task and batch identity");
+    const aige::ApprovedPlanBatchIdentity nextTask{
+        "task-1123456789abcdef0123456789abcdef",
+        "batch-bcdef0123456789abcdef0123456789a", 1, 1, 1};
+    check(aige::beginApprovedPlanBatch(path, nextTask, digestA, error),
+          "allow a fresh task after the previous sequence is fully completed");
 
     const auto corrupt = root / "corrupt.journal";
     { std::ofstream out(corrupt); out << "AIGE_BATCH_JOURNAL_V1\napplying\nmalformed\n"; }
