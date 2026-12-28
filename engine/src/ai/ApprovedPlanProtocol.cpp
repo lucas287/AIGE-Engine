@@ -1,4 +1,5 @@
 #include "aige/ai/ApprovedPlanProtocol.hpp"
+#include <sstream>
 
 #include <algorithm>
 #include <cstdint>
