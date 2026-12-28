@@ -3073,6 +3073,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             completion_state["stop_reason"] = "completion_context_limit"
             break
 
+        completion_state["rounds"] = completion_round + 1
         try:
             completion_proposal = generate_actions(
                 build_completion_instruction(task["instruction"], gaps),
@@ -3118,7 +3119,6 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
             completion_state["provider_error"] = str(exc)
             break
         parsed_actions = candidate_actions
-        completion_state["rounds"] = completion_round + 1
         completion_state["added_actions"] += new_action_count
 
     final_actions = [
