@@ -36,16 +36,16 @@ bool readApprovedPlanHeader(
     std::string batchId;
     std::string batchIndexLine;
     std::string batchCountLine;
-    if (header.rfind("AIGE_APPROVED_PLAN_V2\\t", 0) == 0) {
+    if (header.rfind("AIGE_APPROVED_PLAN_V2\t", 0) == 0) {
         std::istringstream fields(header);
-        std::getline(fields, version, '\\t');
-        std::getline(fields, batchId, '\\t');
-        std::getline(fields, batchIndexLine, '\\t');
-        std::getline(fields, batchCountLine, '\\t');
+        std::getline(fields, version, '\t');
+        std::getline(fields, batchId, '\t');
+        std::getline(fields, batchIndexLine, '\t');
+        std::getline(fields, batchCountLine, '\t');
         std::string extra;
         if (version != "AIGE_APPROVED_PLAN_V2" || batchId.empty() ||
             batchIndexLine.empty() || batchCountLine.empty() ||
-            std::getline(fields, extra, '\\t')) {
+            std::getline(fields, extra, '\t')) {
             error = "metadados do lote invalidos no cabecalho.";
             return false;
         }
