@@ -3049,6 +3049,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
     const bool createsScene = !actions.empty() && actions.front().type == "CREATE_SCENE";
     Scene generatedScene;
     std::filesystem::path generatedScenePath;
+    std::filesystem::path generatedProjectRoot;
     Scene* workingScene = &scene;
     if (createsScene) {
         const std::filesystem::path projectRoot = currentProject_.rootPath();
@@ -3064,6 +3065,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
                           canonicalScenes.begin(), canonicalScenes.end()).first != canonicalRoot.end()) {
             rejectPlan("pasta Scenes fora do projeto."); return;
         }
+        generatedProjectRoot = canonicalRoot;
         generatedScenePath = canonicalScenes / (actions.front().name + ".aige");
         if (std::filesystem::exists(generatedScenePath, sceneError) || sceneError) {
             rejectPlan("a cena de destino ja existe ou nao pode ser verificada."); return;
@@ -3180,7 +3182,7 @@ void Editor::processApprovedAiPlan(Scene& scene) {
         // reopening the project would silently load the old default scene.
         Project updatedProject = currentProject_;
         const auto relativeScenePath =
-            generatedScenePath.lexically_relative(currentProject_.rootPath()).generic_string();
+            generatedScenePath.lexically_relative(generatedProjectRoot).generic_string();
         std::string projectSaveError;
         const bool validStartupScenePath =
             !relativeScenePath.empty() && updatedProject.setDefaultScene(relativeScenePath);
