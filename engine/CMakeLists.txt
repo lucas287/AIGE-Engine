@@ -483,8 +483,8 @@ if(BUILD_TESTING)
         COMMAND aige_project_validation_runner_contract_tests
             $<TARGET_FILE:aige_project_validation_runner>
     )
-    # Exercise the actual Editor project-open and approved-plan processing path
-    # without creating an SDL window or an ImGui frame.
+    # Exercise the actual desktop Editor project-open and approved-plan frame path
+    # with an SDL3 OpenGL context and a rendered ImGui frame.
     add_executable(aige_editor_approved_plan_handoff_tests
         tests/EditorApprovedPlanHandoffTests.cpp
         src/platform/Window.cpp
