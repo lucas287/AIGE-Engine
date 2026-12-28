@@ -22,6 +22,9 @@ from .prefabs import build_prefab_parts
 from .environments import build_environment_prefabs
 from .settlements import build_settlement_prefabs
 from .capabilities import capability_catalog, build_task_decomposition_report
+from .plan_completion import (MAX_COMPLETION_ROUNDS, build_completion_context,
+                              build_completion_instruction, completion_candidates,
+                              merge_completion_actions)
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -3030,10 +3033,107 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail=f"Provider returned an invalid plan: {exc}") from exc
 
+    # Bounded completion passes: inspect the generated plan, ask only for
+    # requested domains that are still incomplete, then re-evaluate the merged plan.
+    # This never executes or approves actions; the normal human approval remains.
+    completion_state = {
+        "status": "review_required",
+        "rounds": 0,
+        "max_rounds": MAX_COMPLETION_ROUNDS,
+        "attempted_domains": [],
+        "added_actions": 0,
+        "duplicate_actions": 0,
+        "conflicting_actions": 0,
+        "stop_reason": "round_limit",
+    }
+    attempted_domains = set()
+    for completion_round in range(MAX_COMPLETION_ROUNDS):
+        current_actions = [
+            action.model_dump(exclude_none=True) for action in parsed_actions
+        ]
+        current_report = build_task_decomposition_report(
+            task["instruction"], inspected["files"], current_actions
+        )
+        gaps = completion_candidates(current_report, attempted_domains)
+        if not gaps:
+            completion_state["status"] = (
+                "covered" if current_report["status"] == "covered" else "review_required"
+            )
+            completion_state["stop_reason"] = (
+                "covered" if current_report["status"] == "covered" else "no_completable_gaps"
+            )
+            break
+
+        attempted_domains.update(item["domain"] for item in gaps)
+        completion_state["attempted_domains"] = sorted(attempted_domains)
+        completion_context = build_completion_context(
+            capability_catalog(), current_actions, gaps
+        )
+        if completion_context is None:
+            completion_state["stop_reason"] = "completion_context_limit"
+            break
+
+        try:
+            completion_proposal = generate_actions(
+                build_completion_instruction(task["instruction"], gaps),
+                completion_context,
+                request.provider,
+            )
+            if not isinstance(completion_proposal, list) or len(completion_proposal) > 100:
+                raise ValueError("The provider returned an invalid completion action list")
+            completion_actions = [
+                PlannedAction.model_validate(item).model_dump(exclude_none=True)
+                for item in completion_proposal
+            ]
+        except ProviderError as exc:
+            completion_state["stop_reason"] = "provider_unavailable"
+            completion_state["provider_error"] = str(exc)
+            break
+        except (ValueError, TypeError) as exc:
+            completion_state["stop_reason"] = "invalid_completion"
+            completion_state["provider_error"] = str(exc)
+            break
+
+        merged_actions, duplicate_count, conflict_count = merge_completion_actions(
+            current_actions, completion_actions
+        )
+        new_action_count = len(merged_actions) - len(current_actions)
+        completion_state["duplicate_actions"] += duplicate_count
+        completion_state["conflicting_actions"] += conflict_count
+        if new_action_count == 0:
+            completion_state["stop_reason"] = (
+                "conflicting_or_duplicate_only" if duplicate_count or conflict_count
+                else "no_new_actions"
+            )
+            break
+        if len(merged_actions) > 100:
+            completion_state["stop_reason"] = "plan_action_limit"
+            break
+
+        parsed_actions = [PlannedAction.model_validate(item) for item in merged_actions]
+        completion_state["rounds"] = completion_round + 1
+        completion_state["added_actions"] += new_action_count
+
+    final_actions = [
+        action.model_dump(exclude_none=True) for action in parsed_actions
+    ]
     decomposition_report = build_task_decomposition_report(
-        task["instruction"], inspected["files"],
-        [action.model_dump(exclude_none=True) for action in parsed_actions],
+        task["instruction"], inspected["files"], final_actions
     )
+    final_gaps = completion_candidates(decomposition_report, set())
+    completion_state["remaining_domains"] = [
+        item["domain"] for item in final_gaps
+    ]
+    if not final_gaps and decomposition_report["status"] == "covered":
+        completion_state["status"] = "covered"
+        if completion_state["stop_reason"] == "round_limit":
+            completion_state["stop_reason"] = "covered"
+    elif completion_state["stop_reason"] == "round_limit":
+        completion_state["status"] = "review_required"
+    completion_state["unsupported_domains"] = [
+        item["domain"] for item in decomposition_report["domains"]
+        if item.get("support") == "unsupported"
+    ]
     reference_report = build_plan_reference_report(
         inspected["files"],
         [action.model_dump(exclude_none=True) for action in parsed_actions],
@@ -3053,11 +3153,20 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
         task["task_decomposition_report"] = decomposition_report
+        task["plan_completion_report"] = completion_state
         task["plan_reference_report"] = reference_report
         task["updated_at"] = datetime.now(timezone.utc).isoformat()
         task_path(task_id).write_text(
             json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        audit({
+            "event": "ai_plan_completion_finished",
+            "task_id": task_id,
+            "status": completion_state["status"],
+            "rounds": completion_state["rounds"],
+            "added_actions": completion_state["added_actions"],
+            "stop_reason": completion_state["stop_reason"],
+        })
         audit({
             "event": "project_context_report_created",
             "task_id": task_id,
@@ -3067,6 +3176,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         })
         result["project_context_report"] = context_report
         result["task_decomposition_report"] = decomposition_report
+        result["plan_completion_report"] = completion_state
         result["plan_reference_report"] = reference_report
         return result
     except HTTPException as exc:
