@@ -5395,6 +5395,10 @@ def test_execution_plan_groups_actions_into_ordered_dependent_phases():
     ]
     assert plan["dependency_model"] == "proven_action_dependencies_dag"
     assert plan["phase_dependency_count"] == 6
+    assert plan["execution_waves"] == [
+        ["step_1"], ["step_2", "step_5"], ["step_3", "step_4"]
+    ]
+    assert plan["execution_wave_count"] == 3
     assert "Nada foi executado" in plan["note"]
 
 
@@ -5409,6 +5413,21 @@ def test_execution_plan_allows_unrelated_phases_to_advance_independently():
     assert presentation["phase"] == "presentation"
     assert presentation["depends_on"] == []
     assert plan["phase_dependency_count"] == 0
+    assert plan["execution_waves"] == [["step_1", "step_2"]]
+    assert plan["execution_wave_count"] == 1
+
+
+def test_execution_waves_reject_unknown_dependencies_and_cycles():
+    with pytest.raises(ValueError, match="unknown prerequisite"):
+        main.build_execution_waves([
+            {"id": "step_1", "depends_on": ["missing"]}
+        ])
+
+    with pytest.raises(ValueError, match="contain a cycle"):
+        main.build_execution_waves([
+            {"id": "step_1", "depends_on": ["step_2"]},
+            {"id": "step_2", "depends_on": ["step_1"]},
+        ])
 
 
 def test_execution_plan_exposes_provable_action_level_prerequisites():
