@@ -69,28 +69,28 @@ CAPABILITY_REGISTRY = {
         "label": "Health and combat", "support": "lua_composition",
         "request_terms": ("combate", "luta", "ataque", "atacar", "dano", "arma", "armas", "combat", "weapon", "damage"),
         "action_groups": ({"set_health"}, {"create_lua_script", "attach_lua_script", "update_lua_script"}),
-        "api_groups": (r"entity\\.(?:damage_entity|damage)\\s*\\(",),
+        "api_groups": (r"entity\.(?:damage_entity|damage)\s*\(",),
         "note": "Health components and damage APIs can be composed in Lua; weapon systems and advanced combat are not native features.",
     },
     "inventory": {
         "label": "Inventory", "support": "lua_composition",
         "request_terms": ("inventário", "inventario", "inventory", "itens", "item", "equipamento", "equipment"),
         "action_groups": ({"create_lua_script", "attach_lua_script", "update_lua_script"},),
-        "api_groups": (r"entity\\.(?:add_item|add_item_to|get_item_count|remove_item)\\s*\\(",),
+        "api_groups": (r"entity\.(?:add_item|add_item_to|get_item_count|remove_item)\s*\(",),
         "note": "Inventory components can be created and manipulated through Lua item APIs.",
     },
     "gathering": {
         "label": "Gathering and resources", "support": "lua_composition",
         "request_terms": ("coleta", "coletar", "mineração", "mineracao", "minerar", "gathering", "gather", "mining", "resource"),
         "action_groups": ({"set_interactable"}, {"create_lua_script", "attach_lua_script", "update_lua_script"}),
-        "api_groups": (r"function\\s+OnInteract\\s*\\(", r"entity\\.add_item_to\\s*\\("),
+        "api_groups": (r"function\s+OnInteract\s*\(", r"entity\.add_item_to\s*\("),
         "note": "Interactable components and item-transfer callbacks can implement resource harvesting.",
     },
     "crafting": {
         "label": "Crafting", "support": "lua_composition",
         "request_terms": ("crafting", "fabricar", "fabricação", "fabricacao", "forja", "forging", "receita", "recipe"),
         "action_groups": ({"create_lua_script", "attach_lua_script", "update_lua_script"},),
-        "api_groups": (r"entity\\.remove_item\\s*\\(", r"entity\\.add_item\\s*\\("),
+        "api_groups": (r"entity\.remove_item\s*\(", r"entity\.add_item\s*\("),
         "note": "Crafting recipes can be implemented with Lua inventory APIs; no native recipe editor exists yet.",
     },
     "progression": {
@@ -103,7 +103,7 @@ CAPABILITY_REGISTRY = {
         "label": "Enemy AI", "support": "lua_composition",
         "request_terms": ("ia inimiga", "ia dos inimigos", "inteligência inimiga", "inteligencia inimiga", "enemy ai", "enemy", "enemies", "inimigo", "inimigos", "boss"),
         "action_groups": ({"set_health"}, {"set_physics"}, {"create_lua_script", "attach_lua_script", "update_lua_script"}),
-        "api_groups": (r"entity\\.find_nearest_health_entity\\s*\\(", r"entity\\.damage_entity\\s*\\(", r"physics\\.move_character\\s*\\("),
+        "api_groups": (r"entity\.find_nearest_health_entity\s*\(", r"entity\.damage_entity\s*\(", r"physics\.move_character\s*\("),
         "note": "Basic chase and attack behavior can be scripted; advanced navigation, boss phases, and behavior trees are not implemented.",
     },
     "npc_ai": {
@@ -183,7 +183,7 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             source = item.get("content")
             if isinstance(source, str):
                 script_sources.append(source)
-    script_source = "\\n".join(script_sources)
+    script_source = "\n".join(script_sources)
 
     file_evidence = []
     for item in files:
