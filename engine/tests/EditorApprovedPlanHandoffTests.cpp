@@ -150,9 +150,16 @@ int main(int argc, char** argv) {
               std::isfinite(transform->value.position.z),
               "real AI Player transform contains finite coordinates");
 
+        Project reopenedProject;
+        std::string projectReloadError;
+        const bool projectReloaded = Project::open(root, reopenedProject, &projectReloadError);
+        check(projectReloaded &&
+              reopenedProject.defaultScene() == "Scenes/GeneratedWorld.aige",
+              "generated scene is persisted as the project's startup scene");
+
         Scene reopenedScene;
-        const bool sceneLoaded =
-            reopenedScene.loadFromFile((root / "Scenes" / "GeneratedWorld.aige").string());
+        const bool sceneLoaded = projectReloaded &&
+            reopenedScene.loadFromFile((root / reopenedProject.defaultScene()).string());
         bool playerPersisted = false;
         if (sceneLoaded) {
             for (const EntityId id : reopenedScene.entities()) {
