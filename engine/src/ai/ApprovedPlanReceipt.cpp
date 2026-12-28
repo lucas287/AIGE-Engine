@@ -221,9 +221,13 @@ ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
         return ApprovedPlanRecoveryResult::NoProcessingPlan;
 
     std::ifstream input(processingPlan, std::ios::binary);
+    if (!input) {
+        error = "nao foi possivel abrir o plano interrompido.";
+        return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
+    }
     const std::string contents((std::istreambuf_iterator<char>(input)),
                                std::istreambuf_iterator<char>());
-    if (!input || input.bad() || contents.empty() || contents.size() > 32 * 1024) {
+    if (input.bad() || contents.empty() || contents.size() > 32 * 1024) {
         error = "nao foi possivel ler o plano interrompido integralmente.";
         return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
     }
