@@ -11,7 +11,7 @@ void check(bool value, const char* label) {
 }
 aige::ApprovedPlanBatchIdentity batch(std::size_t index, std::size_t count = 3) {
     return {"task-0123456789abcdef0123456789abcdef",
-            "batch-abcdef0123456789abcdef01234567", index, count, 40};
+            "batch-abcdef0123456789abcdef0123456789", index, count, 40};
 }
 }
 
