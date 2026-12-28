@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         argc == 2 && std::string(argv[1]) == "--headless-fixture";
     const bool externalProject = argc == 2 && !headlessFixture;
     if (argc > 2) {
-        std::cerr << "Usage: aige_editor_approved_plan_handoff_tests [existing-project-root|--headless-fixture]\\n";
+        std::cerr << "Usage: aige_editor_approved_plan_handoff_tests [existing-project-root|--headless-fixture]\n";
         return 2;
     }
     const fs::path root = externalProject
@@ -90,11 +90,11 @@ int main(int argc, char** argv) {
         const std::string fixtureTaskId =
             "task-0123456789abcdef0123456789abcdef";
         const std::string fixturePlan =
-            "AIGE_APPROVED_PLAN_V1\\n" +
-            fixtureTaskId + "\\n" +
-            "2\\n" +
-            "CREATE_ENTITY\\tPlayer\\n" +
-            "SET_TRANSFORM\\tPlayer\\t2.0\\t3.0\\t4.0\\t\\t\\t\\t1.0\\t1.0\\t1.0\\n";
+            "AIGE_APPROVED_PLAN_V1\n" +
+            fixtureTaskId + "\n" +
+            "2\n" +
+            "CREATE_ENTITY\tPlayer\n" +
+            "SET_TRANSFORM\tPlayer\t2.0\t3.0\t4.0\t\t\t\t1.0\t1.0\t1.0\n";
         check(writeFile(root / ".aige" / "ai" / "approved.plan", fixturePlan),
               "write a headless fixture into the real Editor AI queue");
     }
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
         check(validHandoff,
               "read and validate the exact real-provider task identity from approved.plan");
         if (!validHandoff) {
-            std::cerr << "[ERROR] Invalid approved.plan header: " << planError << '\\n';
+            std::cerr << "[ERROR] Invalid approved.plan header: " << planError << '\n';
             return 1;
         }
         editor.processApprovedAiPlan(scene);
