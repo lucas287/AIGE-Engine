@@ -120,15 +120,18 @@ int main(int argc, char** argv) {
             readApprovedPlanHeader(planInput, taskId, actionCount, planError);
         check(validHandoff,
               "read and validate the exact real-provider task identity from approved.plan");
+        // Windows cannot atomically rename a file while this test still holds
+        // its read handle open; release it before the production queue claim.
+        planInput.close();
         if (!validHandoff) {
             std::cerr << "[ERROR] Invalid approved.plan header: " << planError << '\n';
             return 1;
         }
         editor.processApprovedAiPlan(scene);
-        std::cout << "[EDITOR STATUS] " << editor.statusMessage() << '\\n';
+        std::cout << "[EDITOR STATUS] " << editor.statusMessage() << '\n';
         std::cout << "[HANDOFF STATE] approved=" << fs::exists(approvedPath)
                   << " processing=" << fs::exists(processingPath)
-                  << " receipt=" << fs::exists(receiptPath) << '\\n';
+                  << " receipt=" << fs::exists(receiptPath) << '\n';
 
         EntityId player = InvalidEntity;
         for (const EntityId id : scene.entities()) {
