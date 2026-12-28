@@ -227,7 +227,9 @@ ApprovedPlanRecoveryResult recoverApprovedPlanProcessingFile(
     }
     const std::string contents((std::istreambuf_iterator<char>(input)),
                                std::istreambuf_iterator<char>());
-    if (input.bad() || contents.empty() || contents.size() > 32 * 1024) {
+    const bool readFailed = input.bad();
+    input.close();
+    if (readFailed || contents.empty() || contents.size() > 32 * 1024) {
         error = "nao foi possivel ler o plano interrompido integralmente.";
         return ApprovedPlanRecoveryResult::InvalidProcessingPlan;
     }
