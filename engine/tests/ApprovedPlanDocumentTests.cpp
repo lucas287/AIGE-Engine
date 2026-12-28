@@ -26,7 +26,7 @@ int main() {
     using namespace aige;
     {
         const std::string v2 =
-            "AIGE_APPROVED_PLAN_V2\\tbatch-abcdef0123456789abcdef0123456789\\t2\\t3\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-abcdef0123456789abcdef0123456789\t2\t3\n"
             "task-0123456789abcdef0123456789abcdef\n"
             "1\n"
             "CREATE_ENTITY\tPlayer\n";
@@ -43,7 +43,7 @@ int main() {
     }
     {
         const std::string invalid =
-            "AIGE_APPROVED_PLAN_V2\\tbatch-abcdef0123456789abcdef0123456789\\t3\\t2\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-abcdef0123456789abcdef0123456789\t3\t2\n"
             "task-0123456789abcdef0123456789abcdef\n"
             "1\n"
             "CREATE_ENTITY\tPlayer\n";
@@ -57,7 +57,7 @@ int main() {
     }
     {
         const std::string malformed =
-            "AIGE_APPROVED_PLAN_V2\\tbatch-invalid\\t1\\t2\n"
+            "AIGE_APPROVED_PLAN_V2\tbatch-invalid\t1\t2\n"
             "task-0123456789abcdef0123456789abcdef\n"
             "1\n"
             "CREATE_ENTITY\tPlayer\n";
