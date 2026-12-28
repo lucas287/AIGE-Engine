@@ -13,7 +13,7 @@ MAX_COMPLETION_CONTEXT_BYTES = 60 * 1024
 
 
 def completion_candidates(report: dict, attempted_domains: set[str]) -> list[dict]:
-    """Return requested, implemented-or-composable gaps not yet retried."""
+    """Return requested, implemented-or-composable gaps, excluding optional prior attempts."""
     candidates = []
     for domain in report.get("domains", []):
         if not isinstance(domain, dict):
