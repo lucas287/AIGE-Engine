@@ -104,6 +104,42 @@ def test_capability_catalog_is_public_and_matches_plan_coverage_registry():
     assert capabilities["enemy_ai"]["required_lua_api_patterns"]
 
 
+def test_generate_plan_passes_authoritative_capability_catalog_to_provider(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+
+    def fake_generate(instruction, context, provider):
+        captured["instruction"] = instruction
+        captured["context"] = context
+        captured["provider"] = provider
+        return [{"type": "create_entity", "name": "Player"}]
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar Player"
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "mock"},
+    )
+
+    assert response.status_code == 200, response.text
+    catalog_record = next(
+        item for item in captured["context"]
+        if item["path"] == "__aige_capability_catalog__.json"
+    )
+    catalog = json.loads(catalog_record["content"])
+    domains = {item["domain"]: item for item in catalog["capabilities"]}
+    assert domains["inventory"]["support"] == "lua_composition"
+    assert domains["multiplayer"]["support"] == "unsupported"
+    assert captured["provider"] == "mock"
+
+
 def test_task_decomposition_report_requires_real_inline_lua_evidence_for_composed_gameplay():
     report = main.build_task_decomposition_report(
         "Criar combate, inventário, coleta e crafting",
