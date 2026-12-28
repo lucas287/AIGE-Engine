@@ -38,7 +38,7 @@ def test_task_decomposition_report_flags_requested_scope_without_actions():
 
     by_domain = {item["domain"]: item for item in report["domains"]}
     assert report["status"] == "review_required"
-    assert by_domain["player"]["status"] == "planned"
+    assert by_domain["player"]["status"] == "partial"
     assert by_domain["physics"]["status"] == "missing"
     assert by_domain["gameplay"]["status"] == "existing_evidence"
     assert by_domain["camera"]["status"] == "missing"
