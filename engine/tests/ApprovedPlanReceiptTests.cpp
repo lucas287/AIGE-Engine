@@ -171,7 +171,7 @@ int main() {
     check(completed,
           "coordinator publishes success receipt and completes queue lifecycle");
     check(!fs::exists(prepared.processingPath) &&
-          aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18),
+          aige::approvedPlanReceiptMatches(coordinatedAi / "last_result.txt", taskId, 18, prepared.contentSha256),
           "coordinator removes processing marker only after matching durable receipt");
 
     const fs::path wrongRoot = root / "wrong_project_root";
