@@ -3008,7 +3008,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         if len(existing_static_colliders) >= 500:
             break
 
-    if scene_summaries and len(context) < 30:
+    if scene_summaries and len(context) < 29:
         scene_context = {"path": "__aige_scene_structure__.json",
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
         if total_bytes + len(scene_context["content"].encode("utf-8")) <= context_budget_bytes:
