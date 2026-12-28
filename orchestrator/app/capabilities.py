@@ -204,8 +204,8 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             for group in spec["action_groups"]
         ]
         api_evidence = [
-            any(re.search(pattern, script_source, re.IGNORECASE) for pattern in group)
-            for group in spec["api_groups"]
+            bool(re.search(pattern, script_source, re.IGNORECASE))
+            for pattern in spec["api_groups"]
         ]
         evidence_paths = [
             path for path, evidence in file_evidence
