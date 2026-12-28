@@ -47,14 +47,28 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     using namespace aige;
 
-    const bool externalProject = argc == 2;
+    const bool headlessFixture =
+        argc == 2 && std::string(argv[1]) == "--headless-fixture";
+    const bool externalProject = argc == 2 && !headlessFixture;
     if (argc > 2) {
-        std::cerr << "Usage: aige_editor_approved_plan_handoff_tests [existing-project-root]\\n";
+        std::cerr << "Usage: aige_editor_approved_plan_handoff_tests [existing-project-root|--headless-fixture]\\n";
         return 2;
     }
     const fs::path root = externalProject
         ? fs::path(argv[1])
-        : fs::temp_directory_path() / "AIGE_EditorApprovedPlanHandoff";
+        : fs::temp_directory_path() /
+            (headlessFixture ? "AIGE_HeadlessEditorApprovedPlanHandoff"
+                             : "AIGE_EditorApprovedPlanHandoff");
+    struct TemporaryProjectCleanup {
+        fs::path path;
+        bool enabled;
+        ~TemporaryProjectCleanup() {
+            if (enabled) {
+                std::error_code cleanupError;
+                fs::remove_all(path, cleanupError);
+            }
+        }
+    } cleanup{root, headlessFixture};
     std::error_code error;
     if (!externalProject) {
         fs::remove_all(root, error);
@@ -72,10 +86,22 @@ int main(int argc, char** argv) {
               "create a real project for the editor handoff test");
     }
 
-    // The live-provider path uses the production Editor queue consumer directly.
-    // It deliberately does not require an OpenGL driver, so the real generated
-    // plan can be executed on headless CI and validated by the gameplay runner.
-    if (externalProject) {
+    if (headlessFixture) {
+        const std::string fixtureTaskId =
+            "task-0123456789abcdef0123456789abcdef";
+        const std::string fixturePlan =
+            "AIGE_APPROVED_PLAN_V1\\n" +
+            fixtureTaskId + "\\n" +
+            "2\\n" +
+            "CREATE_ENTITY\\tPlayer\\n" +
+            "SET_TRANSFORM\\tPlayer\\t2.0\\t3.0\\t4.0\\t\\t\\t\\t1.0\\t1.0\\t1.0\\n";
+        check(writeFile(root / ".aige" / "ai" / "approved.plan", fixturePlan),
+              "write a headless fixture into the real Editor AI queue");
+    }
+
+    // Both the live-provider path and the CI fixture use the production Editor
+    // queue consumer directly, without requiring an OpenGL driver.
+    if (externalProject || headlessFixture) {
         Scene scene;
         Editor editor;
         const bool projectOpened = editor.openProjectFromPath(scene, root.string());
