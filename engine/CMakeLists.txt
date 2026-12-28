@@ -326,7 +326,7 @@ if(BUILD_TESTING)
         "${LUA_INCLUDE_DIR}"
         "${GLM_INCLUDE_DIR}"
     )
-    target_link_libraries(aige_playable_project_integration_tests PRIVATE "${LUA_LIBRARY}")
+    target_link_libraries(aige_playable_project_integration_tests PRIVATE "${LUA_LIBRARY}" bcrypt)
     target_compile_definitions(aige_playable_project_integration_tests PRIVATE AIGE_SOURCE_DIR="${AIGE_ROOT}")
 
     add_executable(aige_melee_combat_script_tests
