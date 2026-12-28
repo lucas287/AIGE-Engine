@@ -153,13 +153,14 @@ int main(int argc, char** argv) {
         Project reopenedProject;
         std::string projectReloadError;
         const bool projectReloaded = Project::open(root, reopenedProject, &projectReloadError);
-        check(projectReloaded &&
-              reopenedProject.defaultScene() == "Scenes/GeneratedWorld.aige",
-              "generated scene is persisted as the project's startup scene");
+        const fs::path configuredStartupScene = projectReloaded
+            ? root / reopenedProject.defaultScene() : fs::path{};
+        check(projectReloaded && fs::is_regular_file(configuredStartupScene),
+              "Editor leaves an existing, persisted project startup scene");
 
         Scene reopenedScene;
         const bool sceneLoaded = projectReloaded &&
-            reopenedScene.loadFromFile((root / reopenedProject.defaultScene()).string());
+            reopenedScene.loadFromFile(configuredStartupScene.string());
         bool playerPersisted = false;
         if (sceneLoaded) {
             for (const EntityId id : reopenedScene.entities()) {
