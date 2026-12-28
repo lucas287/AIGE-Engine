@@ -92,7 +92,8 @@ int main(int argc, char** argv) {
         const std::string fixturePlan =
             "AIGE_APPROVED_PLAN_V1\n" +
             fixtureTaskId + "\n" +
-            "2\n" +
+            "3\n" +
+            "CREATE_SCENE\tMain\n" +
             "CREATE_ENTITY\tPlayer\n" +
             "SET_TRANSFORM\tPlayer\t2.0\t3.0\t4.0\t\t\t\t1.0\t1.0\t1.0\n";
         check(writeFile(root / ".aige" / "ai" / "approved.plan", fixturePlan),
