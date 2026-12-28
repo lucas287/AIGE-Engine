@@ -15,6 +15,7 @@ def test_task_decomposition_report_matches_requested_domains_to_actions():
             {"type": "create_terrain"},
             {"type": "create_composite"},
             {"type": "create_entity"},
+            {"type": "create_primitive"},
             {"type": "set_camera"},
             {"type": "set_directional_light"},
         ],
