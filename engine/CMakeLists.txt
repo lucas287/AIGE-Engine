@@ -543,5 +543,11 @@ if(BUILD_TESTING)
     add_test(NAME aige_editor_approved_plan_handoff_tests
         COMMAND aige_editor_approved_plan_handoff_tests
     )
+    # A hosted Windows runner can create an SDL context while exposing only
+    # legacy OpenGL entry points. Treat that environment limitation as skipped,
+    # not as a false pass; capable machines still execute the full frame test.
+    set_tests_properties(aige_editor_approved_plan_handoff_tests
+        PROPERTIES SKIP_RETURN_CODE 77
+    )
 
 endif()
