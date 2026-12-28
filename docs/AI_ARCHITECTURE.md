@@ -49,3 +49,15 @@ The orchestrator persists queued tasks, exposes a bounded project file inventory
 Repair scope is existing C/C++ source under the configured engine source root; traversal, symbolic links, new/deleted files, build configuration, dependency changes and shell commands are excluded. Passing CTest is not proof of correct gameplay or rendering; those still require end-to-end validation.
 
 The native editor's ImGui AI panel provides a one-click `POST /api/repairs/check` flow. It runs the fixed CTest suite, proposes a bounded patch only on failure, displays the response, and waits for explicit user approval before applying and retesting. The panel does not silently apply AI output.
+
+
+### Dependency-aware execution phases
+
+The execution preview keeps a stable presentation order but no longer treats that
+order as a mandatory serial schedule. Each phase exposes its action indices and
+depends only on other phases that contain proven prerequisites in the action-level
+dependency graph (for example, a script phase that targets an entity created by the
+world phase). Independent phases can therefore be reviewed or advanced in parallel
+after approval, while entity/script creation dependencies remain explicit.
+This is scheduling metadata only: it does not execute actions or bypass the
+existing whole-plan approval and editor handoff safeguards.
