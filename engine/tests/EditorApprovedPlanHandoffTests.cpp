@@ -53,6 +53,23 @@ int main() {
         return 1;
     }
 
+    // SDL window creation can succeed even when the context is not current on
+    // the calling thread. Make that precondition explicit before initializing
+    // ImGui's OpenGL loader, and fail with a useful SDL diagnostic if it fails.
+    const bool contextCurrent =
+        SDL_GL_MakeCurrent(window.native(), window.context()) &&
+        SDL_GL_GetCurrentContext() == window.context();
+    if (!contextCurrent) {
+        std::cerr << "[ERROR] Could not make the SDL OpenGL context current: "
+                  << SDL_GetError() << '\n';
+    }
+    check(contextCurrent, "make the SDL3 OpenGL context current before Editor initialization");
+    if (!contextCurrent) {
+        window.destroy();
+        fs::remove_all(root, error);
+        return 1;
+    }
+
     Scene scene;
     Editor editor;
     const bool editorInitialized = editor.initialize(window);
