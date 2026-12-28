@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
             "AIGE_APPROVED_PLAN_V1\n" +
             fixtureTaskId + "\n" +
             "3\n" +
-            "CREATE_SCENE\tMain\n" +
+            "CREATE_SCENE\tGeneratedWorld\n" +
             "CREATE_ENTITY\tPlayer\n" +
             "SET_TRANSFORM\tPlayer\t2.0\t3.0\t4.0\t\t\t\t1.0\t1.0\t1.0\n";
         check(writeFile(root / ".aige" / "ai" / "approved.plan", fixturePlan),
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
 
         Scene reopenedScene;
         const bool sceneLoaded =
-            reopenedScene.loadFromFile((root / "Scenes" / "Main.aige").string());
+            reopenedScene.loadFromFile((root / "Scenes" / "GeneratedWorld.aige").string());
         bool playerPersisted = false;
         if (sceneLoaded) {
             for (const EntityId id : reopenedScene.entities()) {
