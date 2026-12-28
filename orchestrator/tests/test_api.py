@@ -46,6 +46,25 @@ def test_task_decomposition_report_flags_requested_scope_without_actions():
     assert report["missing_domain_count"] == 2
 
 
+def test_task_decomposition_report_distinguishes_scene_saving_from_player_save_slots():
+    project_save = main.build_task_decomposition_report(
+        "Salvar a cena do projeto",
+        [],
+        [{"type": "create_scene", "name": "SavedScene"}],
+    )
+    assert "persistence" not in {
+        item["domain"] for item in project_save["domains"]
+    }
+
+    player_save = main.build_task_decomposition_report(
+        "Salvar progresso do jogador",
+        [],
+        [],
+    )
+    domains = {item["domain"]: item for item in player_save["domains"]}
+    assert domains["persistence"]["support"] == "unsupported"
+
+
 def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_runtime_support():
     report = main.build_task_decomposition_report(
         "Criar um RPG survival com combate, inventário, coleta, crafting, progressão, "
