@@ -5447,13 +5447,13 @@ def test_partition_action_batches_splits_large_independent_plans_stably():
 
 def test_partition_action_batches_never_splits_a_prerequisite_range():
     dependencies = [
-        {"action_index": 2, "depends_on_action_indices": [0]},
+        {"action_index": 3, "depends_on_action_indices": [0]},
         {"action_index": 6, "depends_on_action_indices": [4]},
     ]
 
-    batches = main.partition_action_batches(9, dependencies, max_actions=4)
+    batches = main.partition_action_batches(8, dependencies, max_actions=3)
 
-    assert batches == [[0, 1, 2], [3, 4, 5, 6], [7, 8]]
+    assert batches == [[0, 1], [2, 3], [4, 5, 6], [7]]
     for dependency in dependencies:
         dependent_batch = next(i for i, batch in enumerate(batches)
                                if dependency["action_index"] in batch)
