@@ -25,6 +25,53 @@ std::string document(const std::string& count, const std::string& body) {
 int main() {
     using namespace aige;
     {
+        const std::string v2 =
+            "AIGE_APPROVED_PLAN_V2\\n"
+            "task-0123456789abcdef0123456789abcdef\\n"
+            "batch-abcdef0123456789abcdef0123456789\\n"
+            "2\\n3\\n1\\n"
+            "CREATE_ENTITY\\tPlayer\\n";
+        std::istringstream input(v2);
+        std::string taskId, error;
+        std::vector<ApprovedPlanAction> actions;
+        ApprovedPlanBatchIdentity batch;
+        const bool parsed = readApprovedPlanDocument(input, taskId, actions, error, &batch);
+        check(parsed && taskId == batch.taskId &&
+              batch.batchId == "batch-abcdef0123456789abcdef0123456789" &&
+              batch.batchIndex == 2 && batch.batchCount == 3 &&
+              batch.actionCount == 1 && actions.size() == 1,
+              "read V2 plan and preserve its exact approved batch identity");
+    }
+    {
+        const std::string invalid =
+            "AIGE_APPROVED_PLAN_V2\\n"
+            "task-0123456789abcdef0123456789abcdef\\n"
+            "batch-abcdef0123456789abcdef0123456789\\n"
+            "3\\n2\\n1\\n"
+            "CREATE_ENTITY\\tPlayer\\n";
+        std::istringstream input(invalid);
+        std::string taskId, error;
+        std::vector<ApprovedPlanAction> actions;
+        ApprovedPlanBatchIdentity batch;
+        check(!readApprovedPlanDocument(input, taskId, actions, error, &batch) &&
+              actions.empty(),
+              "reject a V2 batch index outside its declared sequence");
+    }
+    {
+        const std::string malformed =
+            "AIGE_APPROVED_PLAN_V2\\n"
+            "task-0123456789abcdef0123456789abcdef\\n"
+            "batch-invalid\\n"
+            "1\\n2\\n1\\n"
+            "CREATE_ENTITY\\tPlayer\\n";
+        std::istringstream input(malformed);
+        std::string taskId, error;
+        std::vector<ApprovedPlanAction> actions;
+        ApprovedPlanBatchIdentity batch;
+        check(!readApprovedPlanDocument(input, taskId, actions, error, &batch),
+              "reject malformed V2 batch identifiers");
+    }
+    {
         std::istringstream input(document("3",
             "CREATE_SCENE\tDemo\n"
             "CREATE_ENTITY\tPlayer\n"
