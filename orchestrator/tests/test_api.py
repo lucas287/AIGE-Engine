@@ -65,17 +65,19 @@ def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_r
 
     by_domain = {item["domain"]: item for item in report["domains"]}
     unsupported = {
-        "combat", "inventory", "gathering", "crafting", "progression",
-        "enemy_ai", "npc_ai", "persistence", "multiplayer", "audio",
+        "progression", "persistence", "multiplayer", "audio",
         "animation", "navigation",
     }
+    script_composable = {"combat", "inventory", "gathering", "crafting", "enemy_ai"}
     assert unsupported.issubset(by_domain)
+    assert script_composable.issubset(by_domain)
     assert all(by_domain[name]["status"] == "unsupported" for name in unsupported)
-    assert all(by_domain[name]["action_indices"] == [] for name in unsupported)
+    assert all(by_domain[name]["support"] == "lua_composition" for name in script_composable)
+    assert all(by_domain[name]["status"] == "partial" for name in script_composable)
     assert report["unsupported_domain_count"] == len(unsupported)
+    assert report["partial_domain_count"] >= len(script_composable)
     assert report["status"] == "review_required"
-    assert all("no dedicated supported editor action" in by_domain[name]["note"]
-               for name in unsupported)
+    assert all("not implemented" in by_domain[name]["note"] for name in unsupported)
 
 
 def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
@@ -88,6 +90,41 @@ def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
     assert report["requested_domain_count"] == 0
     assert report["domains"] == []
     assert report["status"] == "covered"
+
+
+def test_capability_catalog_is_public_and_matches_plan_coverage_registry():
+    response = client.get("/api/capabilities")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["version"] == 1
+    capabilities = {item["domain"]: item for item in body["capabilities"]}
+    assert capabilities["inventory"]["support"] == "lua_composition"
+    assert capabilities["gathering"]["support"] == "lua_composition"
+    assert capabilities["multiplayer"]["support"] == "unsupported"
+    assert capabilities["enemy_ai"]["required_lua_api_patterns"]
+
+
+def test_task_decomposition_report_requires_real_inline_lua_evidence_for_composed_gameplay():
+    report = main.build_task_decomposition_report(
+        "Criar combate, inventário, coleta e crafting",
+        [],
+        [
+            {"type": "set_health", "entity_id": "Player"},
+            {"type": "set_interactable", "entity_id": "Wood"},
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_content": (
+                 "function OnInteract(id) entity.add_item_to(id, 'wood', 1) end\n"
+                 "entity.remove_item('wood', 1); entity.add_item('axe', 1)\n"
+                 "entity.damage_entity('Enemy', 10)"
+             )},
+        ],
+    )
+    domains = {item["domain"]: item for item in report["domains"]}
+    assert domains["combat"]["status"] == "planned"
+    assert domains["inventory"]["status"] == "planned"
+    assert domains["gathering"]["status"] == "planned"
+    assert domains["crafting"]["status"] == "planned"
+    assert report["unsupported_domain_count"] == 0
 
 
 def test_project_context_report_marks_complete_context_and_tracks_relationships():
