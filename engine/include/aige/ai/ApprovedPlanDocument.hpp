@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aige/ai/ApprovedPlanAction.hpp"
+#include "aige/ai/ApprovedPlanBatch.hpp"
 
 #include <istream>
 #include <string>
@@ -14,7 +15,8 @@ bool readApprovedPlanDocument(
     std::istream& input,
     std::string& taskId,
     std::vector<ApprovedPlanAction>& actions,
-    std::string& error
+    std::string& error,
+    ApprovedPlanBatchIdentity* batchIdentity = nullptr
 );
 
 } // namespace aige
