@@ -227,6 +227,10 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             status = "missing"
         domains.append({
             "domain": domain,
+            "action_indices": [index for index, action in enumerate(actions)
+                              if isinstance(action, dict) and action.get("type") in {
+                                  action_type for group in spec["action_groups"] for action_type in group
+                              }],
             "label": spec["label"],
             "support": spec["support"],
             "status": status,
