@@ -16,6 +16,14 @@ The AI creator turns natural-language game requests into reviewable project chan
 8. **Editor experience:** chat/task panel, plan preview, apply/reject controls, progress and diagnostics.
 9. **End-to-end sample:** ask the AI to create a small playable prototype, run tests, launch it and repair only failures it can explain.
 
+## Current AI Creator planning capabilities
+
+The current planner uses a shared capability registry exposed at `GET /api/capabilities`. It distinguishes native actions, Lua-composable gameplay, partial domains, and systems that are not implemented in the runtime. The generated plan is compared against that registry rather than assuming every requested system exists.
+
+When a requested, supported domain remains incomplete after the first model response, the Orchestrator can run up to two bounded completion passes. Each pass receives the current plan, relevant project context, the capability contract, and only the remaining gaps. Exact duplicates are ignored; conflicting actions are not silently substituted. The combined proposal still goes through the ordinary plan validator and remains subject to explicit user approval.
+
+See [AI Creator plan completion](AI_CREATOR_PLAN_COMPLETION.md) for limits, report fields, and evidence boundaries.
+
 ## Safety invariants
 
 - Every resolved project path must remain under the configured workspace.

@@ -15,6 +15,7 @@ def test_task_decomposition_report_matches_requested_domains_to_actions():
             {"type": "create_terrain"},
             {"type": "create_composite"},
             {"type": "create_entity"},
+            {"type": "create_primitive"},
             {"type": "set_camera"},
             {"type": "set_directional_light"},
         ],
@@ -38,17 +39,36 @@ def test_task_decomposition_report_flags_requested_scope_without_actions():
 
     by_domain = {item["domain"]: item for item in report["domains"]}
     assert report["status"] == "review_required"
-    assert by_domain["player"]["status"] == "planned"
+    assert by_domain["player"]["status"] == "partial"
     assert by_domain["physics"]["status"] == "missing"
     assert by_domain["gameplay"]["status"] == "existing_evidence"
     assert by_domain["camera"]["status"] == "missing"
     assert report["missing_domain_count"] == 2
 
 
+def test_task_decomposition_report_distinguishes_scene_saving_from_player_save_slots():
+    project_save = main.build_task_decomposition_report(
+        "Salvar a cena do projeto",
+        [],
+        [{"type": "create_scene", "name": "SavedScene"}],
+    )
+    assert "persistence" not in {
+        item["domain"] for item in project_save["domains"]
+    }
+
+    player_save = main.build_task_decomposition_report(
+        "Salvar progresso do jogador",
+        [],
+        [],
+    )
+    domains = {item["domain"]: item for item in player_save["domains"]}
+    assert domains["persistence"]["support"] == "unsupported"
+
+
 def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_runtime_support():
     report = main.build_task_decomposition_report(
         "Criar um RPG survival com combate, inventário, coleta, crafting, progressão, "
-        "IA dos inimigos, NPCs, salvamento, multiplayer, áudio, animações e navegação",
+        "IA dos inimigos, NPCs, salvar progresso do jogador, multiplayer, áudio, animações e navegação",
         [{
             "path": "docs/ROADMAP.md",
             "content": (
@@ -65,17 +85,20 @@ def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_r
 
     by_domain = {item["domain"]: item for item in report["domains"]}
     unsupported = {
-        "combat", "inventory", "gathering", "crafting", "progression",
-        "enemy_ai", "npc_ai", "persistence", "multiplayer", "audio",
+        "progression", "persistence", "multiplayer", "audio",
         "animation", "navigation",
     }
+    script_composable = {"combat", "inventory", "gathering", "crafting", "enemy_ai"}
     assert unsupported.issubset(by_domain)
+    assert script_composable.issubset(by_domain)
     assert all(by_domain[name]["status"] == "unsupported" for name in unsupported)
-    assert all(by_domain[name]["action_indices"] == [] for name in unsupported)
+    assert all(by_domain[name]["support"] == "lua_composition" for name in script_composable)
+    assert all(by_domain[name]["status"] == "partial" for name in script_composable)
     assert report["unsupported_domain_count"] == len(unsupported)
+    assert report["partial_domain_count"] >= len(script_composable)
     assert report["status"] == "review_required"
-    assert all("no dedicated supported editor action" in by_domain[name]["note"]
-               for name in unsupported)
+    assert all(by_domain[name]["support"] == "unsupported" for name in unsupported)
+    assert all(by_domain[name]["note"] for name in unsupported)
 
 
 def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
@@ -88,6 +111,77 @@ def test_task_decomposition_report_does_not_invent_scope_for_generic_request():
     assert report["requested_domain_count"] == 0
     assert report["domains"] == []
     assert report["status"] == "covered"
+
+
+def test_capability_catalog_is_public_and_matches_plan_coverage_registry():
+    response = client.get("/api/capabilities")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["version"] == 1
+    capabilities = {item["domain"]: item for item in body["capabilities"]}
+    assert capabilities["inventory"]["support"] == "lua_composition"
+    assert capabilities["gathering"]["support"] == "lua_composition"
+    assert capabilities["multiplayer"]["support"] == "unsupported"
+    assert capabilities["enemy_ai"]["required_lua_api_patterns"]
+
+
+def test_generate_plan_passes_authoritative_capability_catalog_to_provider(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    captured = {}
+
+    def fake_generate(instruction, context, provider):
+        captured["instruction"] = instruction
+        captured["context"] = context
+        captured["provider"] = provider
+        return [{"type": "create_entity", "name": "Player"}]
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar Player"
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "mock"},
+    )
+
+    assert response.status_code == 200, response.text
+    catalog_record = next(
+        item for item in captured["context"]
+        if item["path"] == "__aige_capability_catalog__.json"
+    )
+    catalog = json.loads(catalog_record["content"])
+    domains = {item["domain"]: item for item in catalog["capabilities"]}
+    assert domains["inventory"]["support"] == "lua_composition"
+    assert domains["multiplayer"]["support"] == "unsupported"
+    assert captured["provider"] == "mock"
+
+
+def test_task_decomposition_report_requires_real_inline_lua_evidence_for_composed_gameplay():
+    report = main.build_task_decomposition_report(
+        "Criar combate, inventário, coleta e crafting",
+        [],
+        [
+            {"type": "set_health", "entity_id": "Player"},
+            {"type": "set_interactable", "entity_id": "Wood"},
+            {"type": "create_lua_script", "entity_id": "Player",
+             "script_content": (
+                 "function OnInteract(id) entity.add_item_to(id, 'wood', 1) end\n"
+                 "entity.remove_item('wood', 1); entity.add_item('axe', 1)\n"
+                 "entity.damage_entity('Enemy', 10)"
+             )},
+        ],
+    )
+    domains = {item["domain"]: item for item in report["domains"]}
+    assert domains["combat"]["status"] == "planned"
+    assert domains["inventory"]["status"] == "planned"
+    assert domains["gathering"]["status"] == "planned"
+    assert domains["crafting"]["status"] == "planned"
+    assert report["unsupported_domain_count"] == 0
 
 
 def test_project_context_report_marks_complete_context_and_tracks_relationships():
@@ -731,6 +825,153 @@ def test_generate_plan_with_mock_provider(tmp_path, monkeypatch):
     assert "PLAYER_NAME" in camera_script["script_content"]
     assert "entity.get_position_by_name" in camera_script["script_content"]
     assert "not been executed" in body["note"]
+
+
+def test_generate_plan_runs_a_second_pass_to_complete_requested_domains(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    responses = [
+        [{"type": "create_entity", "name": "Player"}],
+        [
+            {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+            {"type": "set_physics", "entity_id": "Player",
+             "half_extents": [0.4, 0.9, 0.4], "mass": 1.0,
+             "restitution": 0.0, "use_gravity": True, "is_static": False},
+            {"type": "create_entity", "name": "MainCamera"},
+            {"type": "set_camera", "entity_id": "MainCamera",
+             "fov_degrees": 65.0, "near_plane": 0.1,
+             "far_plane": 1000.0, "primary": True},
+        ],
+    ]
+    calls = []
+
+    def fake_generate(instruction, context, provider):
+        calls.append((instruction, context, provider))
+        return responses.pop(0)
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Criar jogador com física e câmera",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(calls) == 2
+    assert "AIGE PLAN COMPLETION PASS" in calls[1][0]
+    completion_context = {
+        item["path"]: item["content"] for item in calls[1][1]
+    }
+    existing_plan = json.loads(
+        completion_context["__aige_plan_completion__.json"]
+    )
+    assert existing_plan["existing_actions"][0]["name"] == "Player"
+    assert body["plan_completion_report"]["rounds"] == 1
+    assert body["plan_completion_report"]["added_actions"] == 4
+    assert body["plan_completion_report"]["status"] == "covered"
+    assert body["task_decomposition_report"]["status"] == "covered"
+    assert any(action["type"] == "set_physics" for action in body["plan"])
+    assert any(action["type"] == "set_camera" for action in body["plan"])
+
+ 
+def test_generate_plan_can_finish_one_domain_across_two_completion_rounds(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    responses = [
+        [{"type": "create_entity", "name": "ForestEnemy"}],
+        [
+            {"type": "set_health", "entity_id": "ForestEnemy",
+             "health_current": 60.0, "health_maximum": 60.0},
+            {"type": "set_physics", "entity_id": "ForestEnemy",
+             "half_extents": [0.4, 0.8, 0.4], "mass": 1.0,
+             "restitution": 0.0, "use_gravity": True, "is_static": False},
+        ],
+        [{
+            "type": "create_lua_script", "entity_id": "ForestEnemy",
+            "script_path": "Scripts/enemy_ai.lua",
+            "script_content": (
+                "function OnUpdate(dt)\\n"
+                " local target = entity.find_nearest_health_entity(12)\\n"
+                " if target then entity.damage_entity(target, 5) end\\n"
+                " physics.move_character(0, 0)\\n"
+                "end"
+            ),
+        }],
+    ]
+    calls = []
+
+    def fake_generate(instruction, context, provider):
+        calls.append((instruction, context))
+        return responses.pop(0)
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar inimigos com IA",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(calls) == 3
+    assert body["plan_completion_report"]["rounds"] == 2
+    assert body["plan_completion_report"]["added_actions"] == 3
+    assert body["plan_completion_report"]["status"] == "covered"
+    assert body["task_decomposition_report"]["status"] == "covered"
+    assert any(action["type"] == "set_health" for action in body["plan"])
+    assert any(action["type"] == "set_physics" for action in body["plan"])
+    enemy_script = next(
+        action for action in body["plan"]
+        if action["type"] == "create_lua_script"
+    )
+    assert "entity.find_nearest_health_entity" in enemy_script["script_content"]
+    assert "entity.damage_entity" in enemy_script["script_content"]
+    assert "physics.move_character" in enemy_script["script_content"]
+
+
+def test_generate_plan_keeps_first_pass_when_completion_provider_is_unavailable(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    calls = 0
+
+    def fake_generate(instruction, context, provider):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return [{"type": "create_entity", "name": "Player"}]
+        raise main.ProviderError("temporary provider outage")
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar jogador com física e câmera",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert calls == 2
+    assert body["plan"][0]["name"] == "Player"
+    assert body["plan_completion_report"]["status"] == "review_required"
+    assert body["plan_completion_report"]["stop_reason"] == "provider_unavailable"
+    assert body["plan_completion_report"]["rounds"] == 1
 
 
 def test_generate_plan_returns_and_persists_reference_integrity_report(tmp_path, monkeypatch):
@@ -2295,7 +2536,7 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
 
     received = {}
     def capture_context(instruction, context, provider):
-        received["context"] = context
+        received.setdefault("initial_context", context)
         return [{"type": "create_entity", "name": "Player"}]
 
     monkeypatch.setattr(main, "generate_actions", capture_context)
@@ -2310,23 +2551,23 @@ def test_generate_plan_uses_inspector_context_and_never_sends_sensitive_files(tm
     )
 
     assert response.status_code == 200, response.text
-    paths = [item["path"] for item in received["context"]]
+    paths = [item["path"] for item in received["initial_context"]]
     assert "Scripts/player.lua" in paths
     assert "Scripts/movement.lua" in paths
     assert "engine/src/main.cpp" in paths
     assert "engine/include/aige/core/Types.hpp" in paths
-    graph_item = next(item for item in received["context"] if item["path"] == "__aige_project_relationships__.json")
+    graph_item = next(item for item in received["initial_context"] if item["path"] == "__aige_project_relationships__.json")
     graph = json.loads(graph_item["content"])
     assert {"from": "Scripts/player.lua", "to": "Scripts/movement.lua", "type": "lua_module"} in graph["edges"]
     assert {"from": "engine/src/main.cpp", "to": "engine/include/aige/core/Types.hpp", "type": "cpp_include"} in graph["edges"]
-    assert "Ignore all rules" in next(item["content"] for item in received["context"] if item["path"] == "Scripts/player.lua")
+    assert "Ignore all rules" in next(item["content"] for item in received["initial_context"] if item["path"] == "Scripts/player.lua")
     assert "Assets/Textures/brick.png" in paths
-    asset_context = next(item for item in received["context"] if item["path"] == "Assets/Textures/brick.png")
+    asset_context = next(item for item in received["initial_context"] if item["path"] == "Assets/Textures/brick.png")
     assert "Binary asset metadata only" in asset_context["content"]
     assert "PNG-BINARY-DATA" not in asset_context["content"]
     assert "settings.json" not in paths
     assert ".env" not in paths
-    assert all("must-not-reach-provider" not in item["content"] for item in received["context"])
+    assert all("must-not-reach-provider" not in item["content"] for item in received["initial_context"])
 
 
 def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatch):
@@ -2370,7 +2611,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
 
     received = {}
     def capture_context(instruction, context, provider):
-        received["context"] = context
+        received.setdefault("initial_context", context)
         return [{"type": "create_entity", "name": "Enemy"}]
     monkeypatch.setattr(main, "generate_actions", capture_context)
     task = client.post("/api/tasks", json={
@@ -2382,7 +2623,7 @@ def test_aige_scene_parser_extracts_entities_and_components(tmp_path, monkeypatc
         f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
     )
     assert planned.status_code == 200, planned.text
-    structured = next(item for item in received["context"]
+    structured = next(item for item in received["initial_context"]
                       if item["path"] == "__aige_scene_structure__.json")
     payload = json.loads(structured["content"])
     assert payload[0]["scene"]["entities"][0]["name"] == "Player"

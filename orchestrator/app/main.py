@@ -21,6 +21,10 @@ from .placement import solve_construction_placement
 from .prefabs import build_prefab_parts
 from .environments import build_environment_prefabs
 from .settlements import build_settlement_prefabs
+from .capabilities import capability_catalog, build_task_decomposition_report
+from .plan_completion import (MAX_COMPLETION_ROUNDS, build_completion_context,
+                              build_completion_instruction, completion_candidates,
+                              merge_completion_actions)
 
 app = FastAPI(title="AIGE Orchestrator", version="0.3.0")
 BASE = Path(__file__).resolve().parents[2]
@@ -785,6 +789,12 @@ def read_task(task_id: str) -> dict:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Task not found")
     return json.loads(path.read_text(encoding="utf-8"))
+
+@app.get("/api/capabilities")
+def get_capabilities():
+    """Expose the same capability contract used by plan coverage validation."""
+    return capability_catalog()
+
 
 @app.get("/health")
 def health():
@@ -2694,117 +2704,6 @@ def rank_project_context_candidates(instruction: str, files: list[dict]) -> list
 
     return sorted(files, key=lambda item: (-score(item)[0], score(item)[1]))
 
-def build_task_decomposition_report(instruction: str, files: list[dict],
-                                      actions: list[dict]) -> dict:
-    """Compare requested game-development domains with inspected state and proposed actions."""
-    domain_rules = {
-        "world": ("mundo", "world", "mapa", "map", "ambiente", "environment", "floresta", "forest", "terreno", "terrain"),
-        "structures": ("casa", "house", "constru", "build", "base", "abrigo", "shelter", "ponte", "bridge", "vila", "village"),
-        "player": ("jogador", "player", "personagem", "character", "protagonista"),
-        "camera": ("camera", "câmera", "terceira pessoa", "primeira pessoa", "third person", "first person"),
-        "physics": ("fisica", "física", "physics", "colis", "collision", "gravidade", "gravity", "pulo", "jump"),
-        "gameplay": ("gameplay", "movimento", "movement", "controle", "controller", "mecânica", "mechanic", "script", "lua"),
-        "lighting": ("luz", "ilumina", "light", "lighting"),
-        "assets": ("modelo", "model", "textura", "texture", "malha", "mesh", "asset", "recurso"),
-        "combat": ("combate", "luta", "ataque", "atacar", "dano", "arma", "armas", "combat", "weapon", "damage"),
-        "inventory": ("inventário", "inventario", "inventory", "itens", "item", "equipamento", "equipment"),
-        "gathering": ("coleta", "coletar", "mineração", "mineracao", "minerar", "gathering", "gather", "mining", "resource"),
-        "crafting": ("crafting", "fabricar", "fabricação", "fabricacao", "forja", "forging", "receita", "recipe"),
-        "progression": ("progressão", "progressao", "experiência", "experiencia", "experience", "skill tree", "level", "nível", "nivel"),
-        "enemy_ai": ("ia inimiga", "ia dos inimigos", "inteligência inimiga", "inteligencia inimiga", "enemy ai", "enemy", "enemies", "inimigo", "inimigos", "boss"),
-        "npc_ai": ("npc", "personagem não jogável", "personagem nao jogavel", "rotina de npc", "npc routine"),
-        "persistence": ("persistência", "persistencia", "salvamento", "salvar", "salvar progresso", "save game", "savegame", "save/load", "load game"),
-        "multiplayer": ("multiplayer", "multijogador", "co-op", "coop", "network", "rede", "servidor", "server"),
-        "audio": ("áudio", "audio", "som", "sound", "música", "musica"),
-        "animation": ("animação", "animacao", "animações", "animacoes", "animation", "animar", "skeleton", "rigging"),
-        "navigation": ("navegação", "navegacao", "navigation", "navmesh", "pathfinding"),
-    }
-    action_domains = {
-        "world": {"create_terrain"},
-        "structures": {"create_composite", "create_primitive"},
-        "player": {"create_entity", "create_primitive", "set_transform"},
-        "camera": {"set_camera", "create_lua_script", "attach_lua_script"},
-        "physics": {"set_physics"},
-        "gameplay": {"create_lua_script", "update_lua_script", "attach_lua_script"},
-        "lighting": {"set_directional_light"},
-        "assets": {"set_mesh", "set_material"},
-        # These systems have no dedicated engine/editor action yet. A mention in
-        # documentation or a Lua file is not evidence that the runtime supports them.
-        "combat": set(),
-        "inventory": set(),
-        "gathering": set(),
-        "crafting": set(),
-        "progression": set(),
-        "enemy_ai": set(),
-        "npc_ai": set(),
-        "persistence": set(),
-        "multiplayer": set(),
-        "audio": set(),
-        "animation": set(),
-        "navigation": set(),
-    }
-    text = str(instruction or "").casefold()
-    requested = [
-        domain for domain, terms in domain_rules.items()
-        if any(term in text for term in terms)
-    ]
-    action_types = [item.get("type") for item in actions if isinstance(item, dict)]
-    file_evidence = []
-    for item in files:
-        if not isinstance(item, dict):
-            continue
-        summary = item.get("scene_summary")
-        evidence_text = str(item.get("path", "")) + " " + str(item.get("content", ""))
-        if isinstance(summary, dict):
-            evidence_text += " " + json.dumps(summary.get("entities", []), ensure_ascii=False)
-        file_evidence.append((str(item.get("path", "")), evidence_text.casefold()))
-
-    domains = []
-    for domain in requested:
-        terms = domain_rules[domain]
-        evidence_paths = [
-            path for path, evidence in file_evidence
-            if any(term in evidence for term in terms)
-        ][:12]
-        action_indices = [
-            index for index, action_type in enumerate(action_types)
-            if action_type in action_domains[domain]
-        ]
-        supported_actions = action_domains[domain]
-        status = (
-            "planned" if action_indices else
-            "unsupported" if not supported_actions else
-            "existing_evidence" if evidence_paths else "missing"
-        )
-        domains.append({
-            "domain": domain,
-            "status": status,
-            "evidence_paths": evidence_paths,
-            "action_indices": action_indices,
-            "note": (
-                "Requested capability has proposed actions."
-                if status == "planned" else
-                "no dedicated supported editor action exists for this gameplay system yet; documentation or script mentions do not prove runtime support."
-                if status == "unsupported" else
-                "Related project evidence exists, but this plan adds no action for this domain."
-                if status == "existing_evidence" else
-                "No matching project evidence or proposed action was found; review whether this scope was omitted."
-            ),
-        })
-    return {
-        "status": "review_required" if any(item["status"] in {"missing", "unsupported"} for item in domains) else "covered",
-        "requested_domain_count": len(domains),
-        "planned_domain_count": sum(item["status"] == "planned" for item in domains),
-        "existing_evidence_domain_count": sum(item["status"] == "existing_evidence" for item in domains),
-        "missing_domain_count": sum(item["status"] == "missing" for item in domains),
-        "unsupported_domain_count": sum(item["status"] == "unsupported" for item in domains),
-        "domains": domains,
-        "analysis_mode": "deterministic_keyword_and_action_coverage",
-        "note": "This is a bounded coverage hint, not proof of feature completeness or runtime correctness.",
-    }
-
-
-
 def build_plan_reference_report(files: list[dict], actions: list[dict]) -> dict:
     """Report whether planned entity and Lua-script references have known targets."""
     project_entities = set()
@@ -3037,6 +2936,14 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     add_structured_scene_summaries(inspected["files"])
     context = []
     total_bytes = 0
+    capability_context = {
+        "path": "__aige_capability_catalog__.json",
+        "content": json.dumps(capability_catalog(), ensure_ascii=False),
+    }
+    capability_context_bytes = len(capability_context["content"].encode("utf-8"))
+    # Reserve context space and one slot so the model always receives the
+    # same authoritative capability contract used by deterministic coverage.
+    context_budget_bytes = 65536 - capability_context_bytes
     candidates = rank_project_context_candidates(
         task["instruction"], inspected["files"]
     )
@@ -3050,7 +2957,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 f"Category: asset. Size: {item['size']} bytes.]"
             )
         encoded_size = len(content.encode("utf-8"))
-        if len(context) >= 30 or total_bytes + encoded_size > 65536:
+        if len(context) >= 29 or total_bytes + encoded_size > context_budget_bytes:
             continue
         context.append({"path": item["path"], "content": content})
         total_bytes += encoded_size
@@ -3059,7 +2966,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         "path": "__aige_project_relationships__.json",
         "content": json.dumps(relationships, ensure_ascii=False),
     }
-    if len(context) < 30 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= 65536:
+    if len(context) < 29 and total_bytes + len(relationship_context["content"].encode("utf-8")) <= context_budget_bytes:
         context.append(relationship_context)
         total_bytes += len(relationship_context["content"].encode("utf-8"))
     scene_summaries = [
@@ -3104,12 +3011,15 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         if len(existing_static_colliders) >= 500:
             break
 
-    if scene_summaries and len(context) < 30:
+    if scene_summaries and len(context) < 29:
         scene_context = {"path": "__aige_scene_structure__.json",
                          "content": json.dumps(scene_summaries, ensure_ascii=False)}
-        if total_bytes + len(scene_context["content"].encode("utf-8")) <= 65536:
+        if total_bytes + len(scene_context["content"].encode("utf-8")) <= context_budget_bytes:
             context.append(scene_context)
             total_bytes += len(scene_context["content"].encode("utf-8"))
+    if len(context) < 30 and total_bytes + capability_context_bytes <= 65536:
+        context.append(capability_context)
+        total_bytes += capability_context_bytes
     context_report = build_project_context_report(
         inspected, context, total_bytes, relationships
     )
@@ -3123,10 +3033,114 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail=f"Provider returned an invalid plan: {exc}") from exc
 
+    # Bounded completion passes: inspect the generated plan, ask only for
+    # requested domains that are still incomplete, then re-evaluate the merged plan.
+    # This never executes or approves actions; the normal human approval remains.
+    completion_state = {
+        "status": "review_required",
+        "rounds": 0,
+        "max_rounds": MAX_COMPLETION_ROUNDS,
+        "attempted_domains": [],
+        "added_actions": 0,
+        "duplicate_actions": 0,
+        "conflicting_actions": 0,
+        "stop_reason": "round_limit",
+    }
+    attempted_domains = set()
+    for completion_round in range(MAX_COMPLETION_ROUNDS):
+        current_actions = [
+            action.model_dump(exclude_none=True) for action in parsed_actions
+        ]
+        current_report = build_task_decomposition_report(
+            task["instruction"], inspected["files"], current_actions
+        )
+        gaps = completion_candidates(current_report, set())
+        if not gaps:
+            completion_state["status"] = (
+                "covered" if current_report["status"] == "covered" else "review_required"
+            )
+            completion_state["stop_reason"] = (
+                "covered" if current_report["status"] == "covered" else "no_completable_gaps"
+            )
+            break
+
+        attempted_domains.update(item["domain"] for item in gaps)
+        completion_state["attempted_domains"] = sorted(attempted_domains)
+        completion_context = build_completion_context(
+            capability_catalog(), current_actions, gaps, context
+        )
+        if completion_context is None:
+            completion_state["stop_reason"] = "completion_context_limit"
+            break
+
+        completion_state["rounds"] = completion_round + 1
+        try:
+            completion_proposal = generate_actions(
+                build_completion_instruction(task["instruction"], gaps),
+                completion_context,
+                request.provider,
+            )
+            if not isinstance(completion_proposal, list) or len(completion_proposal) > 100:
+                raise ValueError("The provider returned an invalid completion action list")
+            completion_actions = [
+                PlannedAction.model_validate(item).model_dump(exclude_none=True)
+                for item in completion_proposal
+            ]
+        except ProviderError as exc:
+            completion_state["stop_reason"] = "provider_unavailable"
+            completion_state["provider_error"] = str(exc)
+            break
+        except (ValueError, TypeError) as exc:
+            completion_state["stop_reason"] = "invalid_completion"
+            completion_state["provider_error"] = str(exc)
+            break
+
+        merged_actions, duplicate_count, conflict_count = merge_completion_actions(
+            current_actions, completion_actions
+        )
+        new_action_count = len(merged_actions) - len(current_actions)
+        completion_state["duplicate_actions"] += duplicate_count
+        completion_state["conflicting_actions"] += conflict_count
+        if new_action_count == 0:
+            completion_state["stop_reason"] = (
+                "conflicting_or_duplicate_only" if duplicate_count or conflict_count
+                else "no_new_actions"
+            )
+            break
+        if len(merged_actions) > 100:
+            completion_state["stop_reason"] = "plan_action_limit"
+            break
+
+        candidate_actions = [PlannedAction.model_validate(item) for item in merged_actions]
+        try:
+            validate_plan_reference_order(candidate_actions)
+        except ValueError as exc:
+            completion_state["stop_reason"] = "invalid_completion_references"
+            completion_state["provider_error"] = str(exc)
+            break
+        parsed_actions = candidate_actions
+        completion_state["added_actions"] += new_action_count
+
+    final_actions = [
+        action.model_dump(exclude_none=True) for action in parsed_actions
+    ]
     decomposition_report = build_task_decomposition_report(
-        task["instruction"], inspected["files"],
-        [action.model_dump(exclude_none=True) for action in parsed_actions],
+        task["instruction"], inspected["files"], final_actions
     )
+    final_gaps = completion_candidates(decomposition_report, set())
+    completion_state["remaining_domains"] = [
+        item["domain"] for item in final_gaps
+    ]
+    if not final_gaps and decomposition_report["status"] == "covered":
+        completion_state["status"] = "covered"
+        if completion_state["stop_reason"] == "round_limit":
+            completion_state["stop_reason"] = "covered"
+    elif completion_state["stop_reason"] == "round_limit":
+        completion_state["status"] = "review_required"
+    completion_state["unsupported_domains"] = [
+        item["domain"] for item in decomposition_report["domains"]
+        if item.get("support") == "unsupported"
+    ]
     reference_report = build_plan_reference_report(
         inspected["files"],
         [action.model_dump(exclude_none=True) for action in parsed_actions],
@@ -3146,11 +3160,20 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
         task["task_decomposition_report"] = decomposition_report
+        task["plan_completion_report"] = completion_state
         task["plan_reference_report"] = reference_report
         task["updated_at"] = datetime.now(timezone.utc).isoformat()
         task_path(task_id).write_text(
             json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        audit({
+            "event": "ai_plan_completion_finished",
+            "task_id": task_id,
+            "status": completion_state["status"],
+            "rounds": completion_state["rounds"],
+            "added_actions": completion_state["added_actions"],
+            "stop_reason": completion_state["stop_reason"],
+        })
         audit({
             "event": "project_context_report_created",
             "task_id": task_id,
@@ -3160,6 +3183,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         })
         result["project_context_report"] = context_report
         result["task_decomposition_report"] = decomposition_report
+        result["plan_completion_report"] = completion_state
         result["plan_reference_report"] = reference_report
         return result
     except HTTPException as exc:
