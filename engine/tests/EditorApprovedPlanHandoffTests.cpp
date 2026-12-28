@@ -1,3 +1,4 @@
+#include "aige/ai/ApprovedPlanProtocol.hpp"
 #include "aige/editor/Editor.hpp"
 #include "aige/project/Project.hpp"
 #include "imgui.h"
@@ -85,14 +86,17 @@ int main(int argc, char** argv) {
         const fs::path processingPath = root / ".aige" / "ai" / "approved.plan.processing";
         const fs::path receiptPath = root / ".aige" / "ai" / "last_result.txt";
         std::ifstream planInput(approvedPath, std::ios::binary);
-        std::string header;
         std::string taskId;
-        std::getline(planInput, header);
-        std::getline(planInput, taskId);
-        const bool validHandoff = header == "AIGE_APPROVED_PLAN_V1" && !taskId.empty();
+        std::size_t actionCount = 0;
+        std::string planError;
+        const bool validHandoff =
+            readApprovedPlanHeader(planInput, taskId, actionCount, planError);
         check(validHandoff,
-              "read the exact real-provider task identity from approved.plan");
-        if (!validHandoff) return 1;
+              "read and validate the exact real-provider task identity from approved.plan");
+        if (!validHandoff) {
+            std::cerr << "[ERROR] Invalid approved.plan header: " << planError << '\\n';
+            return 1;
+        }
         editor.processApprovedAiPlan(scene);
 
         EntityId player = InvalidEntity;
