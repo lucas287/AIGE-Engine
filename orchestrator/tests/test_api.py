@@ -862,6 +862,66 @@ def test_generate_plan_runs_a_second_pass_to_complete_requested_domains(tmp_path
     assert any(action["type"] == "set_camera" for action in body["plan"])
 
  
+def test_generate_plan_can_finish_one_domain_across_two_completion_rounds(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    responses = [
+        [{"type": "create_entity", "name": "ForestEnemy"}],
+        [
+            {"type": "set_health", "entity_id": "ForestEnemy",
+             "health_current": 60.0, "health_maximum": 60.0},
+            {"type": "set_physics", "entity_id": "ForestEnemy",
+             "half_extents": [0.4, 0.8, 0.4], "mass": 1.0,
+             "restitution": 0.0, "use_gravity": True, "is_static": False},
+        ],
+        [{
+            "type": "create_lua_script", "entity_id": "ForestEnemy",
+            "script_path": "Scripts/enemy_ai.lua",
+            "script_content": (
+                "function OnUpdate(dt)\\n"
+                " local target = entity.find_nearest_health_entity(12)\\n"
+                " if target then entity.damage_entity(target, 5) end\\n"
+                " physics.move_character(0, 0)\\n"
+                "end"
+            ),
+        }],
+    ]
+    calls = []
+
+    def fake_generate(instruction, context, provider):
+        calls.append((instruction, context))
+        return responses.pop(0)
+
+    monkeypatch.setattr(main, "generate_actions", fake_generate)
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar inimigos com IA",
+    }).json()["task_id"]
+
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan", json={"provider": "mock"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(calls) == 3
+    assert body["plan_completion_report"]["rounds"] == 2
+    assert body["plan_completion_report"]["added_actions"] == 3
+    assert body["plan_completion_report"]["status"] == "covered"
+    assert body["task_decomposition_report"]["status"] == "covered"
+    assert any(action["type"] == "set_health" for action in body["plan"])
+    assert any(action["type"] == "set_physics" for action in body["plan"])
+    enemy_script = next(
+        action for action in body["plan"]
+        if action["type"] == "create_lua_script"
+    )
+    assert "entity.find_nearest_health_entity" in enemy_script["script_content"]
+    assert "entity.damage_entity" in enemy_script["script_content"]
+    assert "physics.move_character" in enemy_script["script_content"]
+
+
 def test_generate_plan_keeps_first_pass_when_completion_provider_is_unavailable(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
