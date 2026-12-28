@@ -1,0 +1,116 @@
+#include "aige/editor/Editor.hpp"
+#include "aige/project/Project.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+
+namespace {
+int failures = 0;
+
+void check(bool condition, const char* message) {
+    if (condition) std::cout << "[PASS] " << message << '\n';
+    else {
+        std::cerr << "[FAIL] " << message << '\n';
+        ++failures;
+    }
+}
+
+bool writeFile(const std::filesystem::path& path, const std::string& contents) {
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) return false;
+    std::ofstream output(path, std::ios::binary);
+    if (!output) return false;
+    output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    return output.good();
+}
+}
+
+int main() {
+    namespace fs = std::filesystem;
+    using namespace aige;
+
+    const fs::path root = fs::temp_directory_path() / "AIGE_EditorApprovedPlanHandoff";
+    std::error_code error;
+    fs::remove_all(root, error);
+    error.clear();
+
+    Project project;
+    std::string projectError;
+    check(Project::create(root, "EditorHandoff", project, &projectError),
+          "create a real project for the editor handoff test");
+
+    Scene scene;
+    Editor editor;
+    check(editor.openProjectFromPath(scene, root.string()),
+          "open the project through the production Editor project-opening path");
+
+    const std::string taskId = "task-0123456789abcdef0123456789abcdef";
+    const std::string plan =
+        "AIGE_APPROVED_PLAN_V1\n" +
+        taskId + "\n" +
+        "2\n" +
+        "CREATE_ENTITY\tGeneratedPlayer\n" +
+        "SET_TRANSFORM\tGeneratedPlayer\t2.0\t3.0\t4.0\t\t\t\t1.0\t1.0\t1.0\n";
+    const fs::path aiDirectory = root / ".aige" / "ai";
+    const fs::path approvedPath = aiDirectory / "approved.plan";
+    const fs::path processingPath = aiDirectory / "approved.plan.processing";
+    const fs::path receiptPath = aiDirectory / "last_result.txt";
+    check(writeFile(approvedPath, plan),
+          "write the serialized approved.plan into the opened project's AI queue");
+
+    editor.processApprovedAiPlan(scene);
+
+    EntityId generated = InvalidEntity;
+    for (const EntityId id : scene.entities()) {
+        const NameComponent* name = scene.name(id);
+        if (name && name->value == "GeneratedPlayer") {
+            generated = id;
+            break;
+        }
+    }
+    const TransformComponent* transform =
+        generated == InvalidEntity ? nullptr : scene.transform(generated);
+    check(generated != InvalidEntity && transform != nullptr,
+          "production Editor processing creates the approved entity in the live scene");
+    check(transform &&
+          transform->value.position.x == 2.0f &&
+          transform->value.position.y == 3.0f &&
+          transform->value.position.z == 4.0f,
+          "production Editor processing applies the approved transform");
+
+    Scene reopenedScene;
+    const bool scenePersisted =
+        reopenedScene.loadFromFile((root / "Scenes" / "Main.aige").string());
+    bool persistedEntity = false;
+    if (scenePersisted) {
+        for (const EntityId id : reopenedScene.entities()) {
+            const NameComponent* name = reopenedScene.name(id);
+            if (name && name->value == "GeneratedPlayer") {
+                const TransformComponent* saved = reopenedScene.transform(id);
+                persistedEntity = saved &&
+                    saved->value.position.x == 2.0f &&
+                    saved->value.position.y == 3.0f &&
+                    saved->value.position.z == 4.0f;
+                break;
+            }
+        }
+    }
+    check(persistedEntity,
+          "the Editor-saved scene reopens with the generated entity and transform");
+
+    std::ifstream receiptInput(receiptPath, std::ios::binary);
+    const std::string receipt{
+        std::istreambuf_iterator<char>(receiptInput),
+        std::istreambuf_iterator<char>()};
+    check(receipt.find(taskId) != std::string::npos,
+          "the Editor publishes a success receipt for the exact approved task");
+    check(!fs::exists(approvedPath) && !fs::exists(processingPath),
+          "the Editor consumes the approved queue and removes its processing marker");
+
+    fs::remove_all(root, error);
+    return failures == 0 ? 0 : 1;
+}

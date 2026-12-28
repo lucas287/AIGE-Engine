@@ -21,6 +21,8 @@ public:
     bool initialize(Window& window);
     void beginFrame();
     void render(Scene& scene);
+    bool openProjectFromPath(Scene& scene, const std::string& path);
+    void processApprovedAiPlan(Scene& scene);
     void updatePhysics(Scene& scene, float deltaSeconds);
     void updateScripts(Scene& scene, float deltaSeconds);
     void stopPlayMode(Scene& scene);
@@ -141,7 +143,6 @@ private:
     void requestOpenProjectDialog();
     void requestImportAssetDialog();
     bool createProjectFromForm(Scene& scene);
-    bool openProjectFromPath(Scene& scene, const std::string& path);
     void processFileDialogResult(Scene& scene);
     bool saveSceneToPath(Scene& scene, const std::string& path);
     bool loadSceneFromPath(Scene& scene, const std::string& path);
@@ -153,7 +154,6 @@ private:
     void undo(Scene& scene);
     void redo(Scene& scene);
 
-    void processApprovedAiPlan(Scene& scene);
     bool startPlayMode(Scene& scene);
     void drawMenuBar(Scene& scene);
     void drawProjectDialog(Scene& scene);

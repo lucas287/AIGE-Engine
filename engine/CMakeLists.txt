@@ -483,4 +483,65 @@ if(BUILD_TESTING)
         COMMAND aige_project_validation_runner_contract_tests
             $<TARGET_FILE:aige_project_validation_runner>
     )
+    # Exercise the actual Editor project-open and approved-plan processing path
+    # without creating an SDL window or an ImGui frame.
+    add_executable(aige_editor_approved_plan_handoff_tests
+        tests/EditorApprovedPlanHandoffTests.cpp
+        src/platform/Window.cpp
+        src/core/Log.cpp
+        src/project/Project.cpp
+        src/project/RecentProjects.cpp
+        src/assets/AssetRegistry.cpp
+        src/assets/ObjLoader.cpp
+        src/assets/ImageLoader.cpp
+        src/scene/Scene.cpp
+        src/physics/PhysicsWorld.cpp
+        src/terrain/Heightfield.cpp
+        src/renderer/Renderer.cpp
+        src/renderer/MeshPicking.cpp
+        src/scripting/LuaRuntime.cpp
+        src/scripting/ScriptSystem.cpp
+        src/editor/Editor.cpp
+        src/ai/ApprovedPlanProtocol.cpp
+        src/ai/ApprovedPlanFields.cpp
+        src/ai/ApprovedPlanAction.cpp
+        src/ai/ApprovedPlanExecutor.cpp
+        src/ai/ApprovedPlanReceipt.cpp
+        src/ai/ApprovedPlanCoordinator.cpp
+        src/ai/ApprovedPlanDocument.cpp
+        src/ai/ConstructionPlacement.cpp
+        external/imgui/imgui.cpp
+        external/imgui/imgui_draw.cpp
+        external/imgui/imgui_tables.cpp
+        external/imgui/imgui_widgets.cpp
+        external/imgui/backends/imgui_impl_sdl3.cpp
+        external/imgui/backends/imgui_impl_opengl3.cpp
+    )
+    target_include_directories(aige_editor_approved_plan_handoff_tests PRIVATE
+        include
+        "${LUA_INCLUDE_DIR}"
+        "${GLM_INCLUDE_DIR}"
+        external/glad/include
+        external/imgui
+        external/imgui/backends
+        external/stb
+    )
+    target_link_libraries(aige_editor_approved_plan_handoff_tests PRIVATE
+        SDL3::SDL3
+        "${LUA_LIBRARY}"
+        aige_glad
+        winhttp
+    )
+    target_compile_definitions(aige_editor_approved_plan_handoff_tests PRIVATE
+        AIGE_SOURCE_DIR="${AIGE_ROOT}"
+    )
+    if(MSVC)
+        target_compile_options(aige_editor_approved_plan_handoff_tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(aige_editor_approved_plan_handoff_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME aige_editor_approved_plan_handoff_tests
+        COMMAND aige_editor_approved_plan_handoff_tests
+    )
+
 endif()
