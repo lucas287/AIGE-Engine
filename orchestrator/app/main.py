@@ -714,7 +714,7 @@ class PlanRequest(BaseModel):
     scene_obstacle_context_complete: bool = True
 
 class GeneratePlanRequest(BaseModel):
-    provider: Literal["mock", "openai"] = "mock"
+    provider: Literal["mock", "openai", "ollama"] = "mock"
 
 class ApprovalRequest(BaseModel):
     confirm: bool = False
