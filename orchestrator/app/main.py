@@ -3336,21 +3336,21 @@ def publish_staged_editor_batch(task_id: str, task: dict, batch_index: int) -> d
         if not isinstance(action, list) or not action:
             raise HTTPException(status_code=409, detail="Staged editor action is malformed")
         selected.append(tuple(action))
-    lines = [f"AIGE_APPROVED_PLAN_V2\\t{batch_id}\\t{batch_index}\\t{len(batches)}",
+    lines = [f"AIGE_APPROVED_PLAN_V2\t{batch_id}\t{batch_index}\t{len(batches)}",
              task_id, str(len(selected))]
     selected_assets = []
     for action in selected:
         if action[0] == "CREATE_PRIMITIVE":
             _, target, _primitive, asset_path = action
-            lines.append("\\t".join(("SET_MESH", target, asset_path)))
+            lines.append("\t".join(("SET_MESH", target, asset_path)))
             selected_assets.append(asset_path)
         elif action[0] == "CREATE_LUA_SCRIPT":
             _, target, asset_path, _content = action
-            lines.append("\\t".join(("ATTACH_LUA_SCRIPT", target, asset_path)))
+            lines.append("\t".join(("ATTACH_LUA_SCRIPT", target, asset_path)))
             selected_assets.append(asset_path)
         else:
-            lines.append("\\t".join(action))
-    payload = "\\n".join(lines) + "\\n"
+            lines.append("\t".join(action))
+    payload = "\n".join(lines) + "\n"
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     root = task_project_root(task)
