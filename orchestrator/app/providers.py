@@ -236,7 +236,7 @@ end
                 "messages": payload["messages"],
                 "format": ACTION_SCHEMA,
                 "stream": False,
-                "options": {"temperature": 0.2},
+                "options": {"temperature": 0.2, "num_ctx": int(os.getenv("OLLAMA_NUM_CTX", "16384"))},
             }
             response = httpx.post(
                 f"{base_url}/api/chat",
