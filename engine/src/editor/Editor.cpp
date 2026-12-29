@@ -618,6 +618,31 @@ bool postOrchestrator(const std::wstring& path, const std::string& body,
     }
     return true;
 }
+
+std::string pollOrchestratorTask(const std::string& taskId) {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        std::string response, error;
+        const std::wstring endpoint = L"/api/tasks/" +
+            std::wstring(taskId.begin(), taskId.end());
+        if (!postOrchestrator(endpoint, "", response, error, L"GET")) return error;
+        const std::string status = readJsonString(response, "status");
+        if (status == "applied") return "APPLIED";
+        if (status != "approved") {
+            return "Estado inesperado da tarefa: " + response.substr(0, 300);
+        }
+        const std::string verification = readJsonValue(response, "staged_batch_verification");
+        if (readJsonValue(verification, "verified") == "true") {
+            const std::string published = readJsonValue(response, "published_batch");
+            const std::string batchIndex = readJsonValue(published, "batch_index");
+            const std::string batchCount = readJsonValue(published, "batch_count");
+            if (!batchIndex.empty() && !batchCount.empty() && batchIndex != batchCount) {
+                return "BATCH_READY:" + batchIndex + ":" + batchCount;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+    return "TIMEOUT";
+}
 }
 
 bool Editor::initialize(Window& window) {
@@ -2129,17 +2154,7 @@ void Editor::drawAiPanel() {
                     const std::string taskId = aiTaskId_;
                     aiJobKind_ = 3;
                     aiJob_ = std::async(std::launch::async, [taskId]() {
-                        for (int attempt = 0; attempt < 40; ++attempt) {
-                            std::string response, error;
-                            const std::wstring endpoint = L"/api/tasks/" +
-                                std::wstring(taskId.begin(), taskId.end());
-                            if (!postOrchestrator(endpoint, "", response, error, L"GET")) return error;
-                            const std::string status = readJsonString(response, "status");
-                            if (status == "applied") return std::string("APPLIED");
-                            if (status != "approved") return std::string("Estado inesperado da tarefa: ") + response.substr(0, 300);
-                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                        }
-                        return std::string("TIMEOUT");
+                        return pollOrchestratorTask(taskId);
                     });
                 } else {
                     aiJobStatus_ = result;
@@ -2292,17 +2307,7 @@ void Editor::drawAiPanel() {
                     aiJobKind_ = 3;
                     aiJobStatus_ = "Verificando se a cena foi atualizada...";
                     aiJob_ = std::async(std::launch::async, [taskId]() {
-                        for (int attempt = 0; attempt < 40; ++attempt) {
-                            std::string response, error;
-                            const std::wstring endpoint = L"/api/tasks/" +
-                                std::wstring(taskId.begin(), taskId.end());
-                            if (!postOrchestrator(endpoint, "", response, error, L"GET")) return error;
-                            const std::string status = readJsonString(response, "status");
-                            if (status == "applied") return std::string("APPLIED");
-                            if (status != "approved") return std::string("Estado inesperado da tarefa: ") + response.substr(0, 300);
-                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                        }
-                        return std::string("TIMEOUT");
+                        return pollOrchestratorTask(taskId);
                     });
                 }
                 ImGui::EndDisabled();
