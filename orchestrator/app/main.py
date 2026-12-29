@@ -3360,6 +3360,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task = read_task(task_id)
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
+        result["execution_plan"] = task["execution_plan"]
         task["task_decomposition_report"] = decomposition_report
         task["plan_completion_report"] = completion_state
         task["plan_reference_report"] = reference_report
