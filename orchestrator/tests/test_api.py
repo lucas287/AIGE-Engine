@@ -1825,8 +1825,22 @@ def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch)
     assert approved.status_code == 200
     assert approved.json()["status"] == "approved"
 
-    result = project / ".aige" / "ai" / "last_result.txt"
-    result.write_text(f"AIGE_RESULT_V1\n{task_id}\napplied\n1\n", encoding="utf-8")
+    published = approved.json()["published_batch"]
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
+            "1", "1", "1", published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join([
+            "AIGE_RESULT_V2", task_id, "applied", "1",
+            published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
     applied = client.get(f"/api/tasks/{task_id}").json()
     assert applied["status"] == "applied"
     assert applied["applied_action_count"] == 1
@@ -5402,10 +5416,21 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
         "end"
     )
 
-    # Simulate the native editor's receipt only after the approved handoff exists.
-    receipt = project / ".aige" / "ai" / "last_result.txt"
-    receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n6\n",
+    # Simulate the native editor's content-bound V2 journal and receipt.
+    published = approved.json()["published_batch"]
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
+            "1", "1", "6", published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join([
+            "AIGE_RESULT_V2", task_id, "applied", "6",
+            published["content_sha256"], "",
+        ]),
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
