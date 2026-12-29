@@ -6566,3 +6566,72 @@ def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypa
     transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
     assert transforms
     assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)
+
+
+
+def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "staged_demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "staged_demo", "instruction": "Create a large world in staged batches"
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    actions = [{"type": "create_entity", "name": f"Entity_{index}"} for index in range(101)]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    state = approved.json()["staged_batch_state"]
+    assert len(state["batches"]) == 2
+    assert approved.json()["published_batch"]["batch_index"] == 1
+    assert approved.json()["published_batch"]["action_count"] == 100
+
+    ai_dir = project / ".aige" / "ai"
+    handoff = ai_dir / "approved.plan"
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\\t")
+    assert header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[2:] == ["1", "2"]
+    assert int(lines[2]) == 100
+    assert len(lines[3:]) == 100
+
+    blocked = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "previous_batch_not_verified"
+
+    digest = state["batch_digests"]["1"]
+    batch_id = state["batch_id"]
+    handoff.unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "1", "2", "100", digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", digest, ""]),
+        encoding="utf-8",
+    )
+
+    next_batch = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert next_batch.status_code == 200, next_batch.text
+    assert next_batch.json()["published_batch"]["batch_index"] == 2
+    assert next_batch.json()["published_batch"]["action_count"] == 1
+    second_lines = handoff.read_text(encoding="utf-8").splitlines()
+    second_header = second_lines[0].split("\\t")
+    assert second_header[1] == batch_id
+    assert second_header[2:] == ["2", "2"]
+    assert int(second_lines[2]) == 1
+    assert second_lines[3] == "CREATE_ENTITY\\tEntity_100"
