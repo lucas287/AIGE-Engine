@@ -5843,6 +5843,9 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+    assert "complete plan may contain up to 1000 native actions" in system_prompt
+    assert "each dependency-safe Editor handoff batch must remain at or below 100 actions" in system_prompt
+    assert "the entire plan including all non-blueprint actions must remain at or below 100 actions" not in system_prompt
 
 
 def _assert_live_plan_references_are_ordered(actions):
