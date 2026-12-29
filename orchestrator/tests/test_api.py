@@ -5953,6 +5953,78 @@ def _assert_live_player_controller(actions):
     return script
 
 
+def _assert_live_survival_combat_and_gathering(actions):
+    """Require a real enemy combat loop and a one-time collectible resource."""
+    player_script = _get_live_player_script_action(actions).get("script_content") or ""
+    for token in (
+        "input.bind_action('attack','mouse:left')",
+        "input.was_action_pressed('attack')",
+        "entity.find_nearest_health_entity",
+        "entity.damage_entity",
+    ):
+        assert token in player_script, f"Player combat controller is missing: {token}"
+
+    enemy_names = {
+        action.get("name") for action in actions
+        if action.get("type") == "create_entity"
+    }
+    assert "ForestEnemy" in enemy_names, "Live plan did not create ForestEnemy"
+    enemy_health = next((
+        action for action in actions
+        if action.get("type") == "set_health"
+        and action.get("entity_id") == "ForestEnemy"
+    ), None)
+    assert enemy_health is not None and enemy_health.get("health_maximum", 0) > 0, (
+        "Live plan did not configure enemy health"
+    )
+    enemy_physics = next((
+        action for action in actions
+        if action.get("type") == "set_physics"
+        and action.get("entity_id") == "ForestEnemy"
+    ), None)
+    assert enemy_physics is not None and enemy_physics.get("is_static") is False, (
+        "Enemy must have dynamic physics to move"
+    )
+    enemy_script_action = next((
+        action for action in actions
+        if action.get("type") == "create_lua_script"
+        and action.get("entity_id") == "ForestEnemy"
+    ), None)
+    assert enemy_script_action is not None, "Live plan did not generate enemy AI"
+    enemy_script = enemy_script_action.get("script_content") or ""
+    for token in (
+        "function OnUpdate",
+        "entity.find_nearest_health_entity",
+        "entity.damage_entity",
+        "physics.move_character",
+    ):
+        assert token in enemy_script, f"Enemy AI is missing required behavior: {token}"
+
+    assert "WoodResource" in enemy_names, "Live plan did not create a collectible resource"
+    resource_interaction = next((
+        action for action in actions
+        if action.get("type") == "set_interactable"
+        and action.get("entity_id") == "WoodResource"
+        and action.get("interactable_enabled") is True
+    ), None)
+    assert resource_interaction is not None, "WoodResource is not interactable"
+    resource_script_action = next((
+        action for action in actions
+        if action.get("type") == "create_lua_script"
+        and action.get("entity_id") == "WoodResource"
+    ), None)
+    assert resource_script_action is not None, "Live plan did not generate resource pickup behavior"
+    resource_script = resource_script_action.get("script_content") or ""
+    for token in (
+        "function OnInteract(interactorId)",
+        "entity.add_item_to(interactorId",
+        "entity.set_interactable_enabled(false)",
+    ):
+        assert token in resource_script, f"Resource pickup script is missing: {token}"
+    assert len(enemy_script.encode("utf-8")) < 16 * 1024
+    assert len(resource_script.encode("utf-8")) < 16 * 1024
+
+
 def test_live_player_script_selection_requires_exactly_one_script():
     action = {
         "type": "create_lua_script",
@@ -6121,18 +6193,27 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
         (
             "Create a tiny but complete playable third-person 3D survival prototype "
             "in the current scene. Include a visible walkable ground with static "
-            "collision, a visible Player with dynamic gravity-enabled physics, a "
-            "Lua controller that supports directional movement and jumping using "
-            "documented AIGE APIs. Use the exact input action names moveforward, "
-            "movebackward, moveleft, moveright, and jump. Call physics.move_character "
-            "for movement and physics.jump when jump is pressed. One primary "
-            "third-person follow camera and a "
-            "directional light. Reuse the default camera and light when present. "
-            "Create a new Lua follow-camera script for Main Camera; do not attach "
-            "an unverified existing camera script. The script must implement "
-            "OnUpdate, read the Player position by name, and update camera position "
-            "and rotation. "
-            "Keep the scene small and the plan below 40 actions."
+            "collision, a visible Player with dynamic gravity-enabled physics and "
+            "health, and a Lua controller that supports directional movement and "
+            "jumping using documented AIGE APIs. Use the exact input action names "
+            "moveforward, movebackward, moveleft, moveright, and jump. Call "
+            "physics.move_character for movement and physics.jump when jump is "
+            "pressed. Add mouse-left combat: bind the attack action with "
+            "input.bind_action('attack','mouse:left'), find the nearest health "
+            "entity in range, and damage it. Create a visible ForestEnemy with "
+            "dynamic gravity-enabled physics, health, and a Lua AI script that "
+            "finds the nearest health entity, approaches it with "
+            "physics.move_character, and attacks at close range using "
+            "entity.damage_entity. Add a visible WoodResource with an enabled "
+            "InteractableComponent and a Lua OnInteract(interactorId) script "
+            "that gives wood to the interactor with entity.add_item_to and then "
+            "disables the resource so it can only be collected once. Configure "
+            "one primary third-person follow camera and a directional light. "
+            "Reuse the default camera and light when present. Create a new Lua "
+            "follow-camera script for Main Camera; do not attach an unverified "
+            "existing camera script. The script must implement OnUpdate, read "
+            "the Player position by name, and update camera position and rotation. "
+            "Keep the scene small and the plan below 60 actions."
         ),
         [
             {
@@ -6148,7 +6229,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     )
 
     assert isinstance(actions, list) and actions, "Live provider returned no actions"
-    assert len(actions) <= 40, f"Live plan exceeded its requested budget: {len(actions)} actions"
+    assert len(actions) <= 60, f"Live plan exceeded its requested budget: {len(actions)} actions"
     assert all(isinstance(action, dict) and isinstance(action.get("type"), str) for action in actions)
 
     # Validate every live response against the exact action model used by the API.
@@ -6194,6 +6275,7 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
     script_content = _assert_live_player_controller(actions)
 
     _assert_live_camera_script(actions)
+    _assert_live_survival_combat_and_gathering(actions)
 
     static_body_ids = {
         action.get("entity_id")
