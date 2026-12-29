@@ -207,4 +207,4 @@ O script:
 - entrega a proposta aprovada ao Editor nativo e executa o validador de gameplay no projeto gerado;
 - exige evidencias de movimento WASD, pulo, camera seguindo o jogador, combate contra `ForestEnemy` e coleta de `WoodResource`.
 
-A chamada ao provedor real pode consumir creditos da API. A compilacao acontece antes da chamada; se a compilacao falhar, o teste com API nao sera iniciado. O teste do Editor requer Windows com sessao grafica/OpenGL disponivel. O script nao mescla PRs nem altera a chave local.
+A chamada ao provedor real pode consumir creditos da API. A compilacao acontece antes da chamada; se a compilacao falhar, o teste com API nao sera iniciado. O caminho de handoff usa o consumidor de fila do Editor em modo de teste, sem abrir janela SDL ou exigir driver OpenGL; o runtime e validado separadamente pelo executavel headless. O script nao mescla PRs nem altera a chave local.
