@@ -675,6 +675,42 @@ def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
     assert len(response.json()["plan"]) == 2
     assert "not been executed" in response.json()["note"]
 
+def test_plan_accepts_more_than_one_editor_batch_for_preview_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar um conjunto grande de entidades"
+    }).json()["task_id"]
+
+    actions = [
+        {"type": "create_entity", "name": f"Entity_{index:03d}"}
+        for index in range(205)
+    ]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "planned"
+    assert body["execution_plan"]["batch_preview"] == {
+        "max_actions_per_batch": 100,
+        "batch_count": 3,
+        "batches": [
+            {"batch_index": 1, "action_indices": list(range(100)), "action_count": 100},
+            {"batch_index": 2, "action_indices": list(range(100, 200)), "action_count": 100},
+            {"batch_index": 3, "action_indices": list(range(200, 205)), "action_count": 5},
+        ],
+    }
+
+    # Planning is not execution: the existing one-shot approval endpoint still
+    # refuses to publish more than one native Editor batch.
+    approval = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approval.status_code == 422
+    assert "between 1 and 100 actions" in approval.json()["detail"]
+
+
 def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
