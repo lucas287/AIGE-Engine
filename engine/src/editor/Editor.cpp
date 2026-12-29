@@ -2322,7 +2322,7 @@ void Editor::drawAiPanel() {
                             std::string response, error;
                             const std::wstring endpoint = L"/api/tasks/" +
                                 std::wstring(taskId.begin(), taskId.end()) + L"/approve-next-batch";
-                            if (!postOrchestrator(endpoint, "{\\"confirm\\":true}", response, error)) return error;
+                            if (!postOrchestrator(endpoint, "{\"confirm\":true}", response, error)) return error;
                             return pollOrchestratorTask(taskId);
                         });
                     }
