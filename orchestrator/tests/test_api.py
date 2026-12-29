@@ -6709,6 +6709,9 @@ def test_staged_batch_publishes_generated_primitive_only_when_its_batch_is_appro
     assert approved.status_code == 200, approved.text
     state = approved.json()["staged_batch_state"]
     assert [batch["action_count"] for batch in state["batches"]] == [100, 2]
+    assert "editor_actions" not in state
+    assert "generated_assets" not in state
+    assert state["generated_asset_count"] == 1
 
     asset_path = f"AIGE_Generated/{task_id}_cube_101.obj"
     generated_file = project / "Assets" / asset_path
