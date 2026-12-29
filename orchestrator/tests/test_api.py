@@ -1827,6 +1827,7 @@ def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch)
 
     published = approved.json()["published_batch"]
     ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
     (ai_dir / "batch.journal").write_text(
         "\n".join([
             "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
