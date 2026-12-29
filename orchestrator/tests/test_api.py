@@ -705,11 +705,12 @@ def test_plan_accepts_more_than_one_editor_batch_for_preview_only(tmp_path, monk
         ],
     }
 
-    # Planning is not execution: the existing one-shot approval endpoint still
-    # refuses to publish more than one native Editor batch.
+    # Approval publishes only the first bounded batch; later batches remain gated.
     approval = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    assert approval.status_code == 422
-    assert "between 1 and 100 actions" in approval.json()["detail"]
+    assert approval.status_code == 200, approval.text
+    assert approval.json()["published_batch"]["batch_index"] == 1
+    assert approval.json()["published_batch"]["action_count"] == 100
+    assert approval.json()["staged_batch_state"]["next_batch_index"] == 2
 
 
 def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
@@ -6596,7 +6597,7 @@ def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path,
     ai_dir = project / ".aige" / "ai"
     handoff = ai_dir / "approved.plan"
     lines = handoff.read_text(encoding="utf-8").splitlines()
-    header = lines[0].split("\\t")
+    header = lines[0].split("\t")
     assert header[0] == "AIGE_APPROVED_PLAN_V2"
     assert header[2:] == ["1", "2"]
     assert int(lines[2]) == 100
@@ -6612,14 +6613,14 @@ def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path,
     batch_id = state["batch_id"]
     handoff.unlink()
     (ai_dir / "batch.journal").write_text(
-        "\\n".join([
+        "\n".join([
             "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
             "1", "2", "100", digest, "",
         ]),
         encoding="utf-8",
     )
     (ai_dir / "last_result.txt").write_text(
-        "\\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", digest, ""]),
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", digest, ""]),
         encoding="utf-8",
     )
 
@@ -6630,8 +6631,8 @@ def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path,
     assert next_batch.json()["published_batch"]["batch_index"] == 2
     assert next_batch.json()["published_batch"]["action_count"] == 1
     second_lines = handoff.read_text(encoding="utf-8").splitlines()
-    second_header = second_lines[0].split("\\t")
+    second_header = second_lines[0].split("\t")
     assert second_header[1] == batch_id
     assert second_header[2:] == ["2", "2"]
     assert int(second_lines[2]) == 1
-    assert second_lines[3] == "CREATE_ENTITY\\tEntity_100"
+    assert second_lines[3] == "CREATE_ENTITY\tEntity_100"
