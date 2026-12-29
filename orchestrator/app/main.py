@@ -3227,8 +3227,8 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
     try:
         proposed = generate_actions(task["instruction"], context, request.provider)
         parsed_actions = [PlannedAction.model_validate(item) for item in proposed]
-        if not 1 <= len(parsed_actions) <= 100:
-            raise ValueError("The provider returned an invalid action count")
+        if not 1 <= len(parsed_actions) <= 1000:
+            raise ValueError("The provider returned an invalid action count (maximum 1000)")
     except ProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (ValueError, TypeError) as exc:
@@ -3308,7 +3308,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
                 else "no_new_actions"
             )
             break
-        if len(merged_actions) > 100:
+        if len(merged_actions) > 1000:
             completion_state["stop_reason"] = "plan_action_limit"
             break
 
@@ -3360,6 +3360,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         task = read_task(task_id)
         task["project_context_report"] = context_report
         task["execution_plan"] = build_execution_plan(task.get("plan", []))
+        result["execution_plan"] = task["execution_plan"]
         task["task_decomposition_report"] = decomposition_report
         task["plan_completion_report"] = completion_state
         task["plan_reference_report"] = reference_report

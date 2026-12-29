@@ -5843,6 +5843,9 @@ def test_openai_plan_prompt_documents_existing_interaction_inventory_and_health_
     assert "Use consumables only when the Player already has a HealthComponent" in system_prompt
     assert "When a survival request asks for harvestable resources" in system_prompt
     assert "local collected guard" in system_prompt
+    assert "complete plan may contain up to 1000 native actions" in system_prompt
+    assert "each dependency-safe Editor handoff batch must remain at or below 100 actions" in system_prompt
+    assert "the entire plan including all non-blueprint actions must remain at or below 100 actions" not in system_prompt
 
 
 def _assert_live_plan_references_are_ordered(actions):
@@ -6742,3 +6745,35 @@ def test_staged_batch_publishes_generated_primitive_only_when_its_batch_is_appro
     handoff_lines = (ai_dir / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert handoff_lines[0].split("\t")[2:] == ["2", "2"]
     assert handoff_lines[4] == f"SET_MESH\tPlayer\t{asset_path}"
+
+
+def test_generate_plan_accepts_more_than_one_handoff_batch(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    actions = [
+        {"type": "create_entity", "name": f"Generated_{index:03d}"}
+        for index in range(101)
+    ]
+    monkeypatch.setattr(main, "generate_actions", lambda instruction, context, provider: actions)
+
+    task_id = client.post("/api/tasks", json={
+        "project": "demo",
+        "instruction": "Create a large set of independent level props",
+    }).json()["task_id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/generate-plan",
+        json={"provider": "mock"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["plan"]) == 101
+    assert body["execution_plan"]["action_count"] == 101
+    preview = body["execution_plan"]["batch_preview"]
+    assert preview["max_actions_per_batch"] == 100
+    assert preview["batch_count"] == 2
+    assert [batch["action_count"] for batch in preview["batches"]] == [100, 1]
