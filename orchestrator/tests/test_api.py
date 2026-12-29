@@ -3767,7 +3767,7 @@ def test_openai_planner_prompt_guides_structural_buildings_and_static_collision(
     assert "never auto-place the player" in system_prompt
 
 
-def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_overflow(tmp_path, monkeypatch):
+def test_composite_blueprint_can_cross_single_handoff_budget_and_previews_batches(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
     monkeypatch.setattr(main, "WORKSPACE", workspace)
@@ -3800,8 +3800,12 @@ def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_
         {"type": "create_composite", "name": "Structure", "parts": parts},
         {"type": "create_entity", "name": "Player"},
     ]})
-    assert over_budget.status_code == 422
-    assert "100 editor actions" in over_budget.text
+    assert over_budget.status_code == 200, over_budget.text
+    expanded_large = over_budget.json()["plan"]
+    assert len(expanded_large) == 101
+    preview = over_budget.json()["batch_preview"]
+    assert preview["batch_count"] == 2
+    assert [batch["action_count"] for batch in preview["batches"]] == [100, 1]
 
 
 def test_environment_plan_expands_multiple_structures_at_distinct_world_origins(tmp_path, monkeypatch):
