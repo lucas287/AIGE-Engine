@@ -2003,6 +2003,53 @@ def get_task(task_id: str):
     if task.get("status") == "approved":
         root = task_project_root(task)
         task["handoff_state"] = editor_handoff_state(root)
+        staged = task.get("staged_batch_state")
+        if isinstance(staged, dict):
+            batches = staged.get("batches")
+            current_index = staged.get("current_batch_index")
+            digest = staged.get("batch_digests", {}).get(str(current_index))
+            if (isinstance(batches, list) and type(current_index) is int
+                    and 1 <= current_index <= len(batches) and isinstance(digest, str)):
+                try:
+                    from .batch_handoff import verify_completed_batch
+                    previous = batches[current_index - 1]
+                    verification = verify_completed_batch(
+                        root / ".aige" / "ai",
+                        task_id=task_id,
+                        batch_id=staged.get("batch_id"),
+                        batch_index=current_index,
+                        batch_count=len(batches),
+                        action_count=previous.get("action_count"),
+                        content_sha256=digest,
+                    )
+                except (KeyError, TypeError, ValueError):
+                    verification = {"verified": False, "reason": "invalid_staged_batch_state"}
+                task["staged_batch_verification"] = verification
+                if verification.get("verified"):
+                    if current_index == len(batches):
+                        now = datetime.now(timezone.utc).isoformat()
+                        task["status"] = "applied"
+                        if task.get("repair_proposal_status") == "approved":
+                            task["repair_proposal_status"] = "applied"
+                            history = task.get("repair_history", [])
+                            if isinstance(history, list) and history and isinstance(history[-1], dict):
+                                history[-1]["status"] = "applied"
+                                history[-1]["applied_at"] = now
+                        task["handoff_state"] = "applied"
+                        task["applied_at"] = now
+                        task["updated_at"] = now
+                        task["applied_action_count"] = sum(
+                            batch.get("action_count", 0) for batch in batches
+                            if isinstance(batch, dict)
+                        )
+                        task["note"] = "AIGE confirmed that every approved staged batch was applied to the project scene."
+                        task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+                        audit({"event": "staged_plan_applied", "task_id": task_id,
+                               "batch_count": len(batches),
+                               "action_count": task["applied_action_count"]})
+                    else:
+                        task["handoff_state"] = "batch_applied_waiting_approval"
+                return task
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -3671,7 +3718,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if not editor_actions:
         raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
 
-    root = project_path(task["project"])
+    root = task_project_root(task)
     aige_dir = root / ".aige"
     resolved_aige_dir = aige_dir.resolve()
     if root not in resolved_aige_dir.parents:
