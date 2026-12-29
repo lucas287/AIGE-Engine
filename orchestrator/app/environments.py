@@ -6,6 +6,60 @@ import random
 _ENVIRONMENT_TYPES = {"forest", "rocky", "camp", "ruins"}
 
 
+def _sample_natural_position(
+    rng: random.Random,
+    origin: list[float],
+    radius: float,
+    density: int,
+    placed: list[tuple[float, float]],
+) -> tuple[float, float]:
+    """Place natural props with spacing while preserving a clearing and a winding trail."""
+    clearing_radius = radius * 0.16
+    trail_half_width = max(1.0, radius * 0.055)
+    minimum_spacing = max(1.0, radius / math.sqrt(max(1, density)) * 0.45)
+
+    def candidate() -> tuple[float, float]:
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        distance = radius * math.sqrt(rng.random())
+        return (
+            origin[0] + math.cos(angle) * distance,
+            origin[2] + math.sin(angle) * distance,
+        )
+
+    def reserved(x: float, z: float) -> bool:
+        dx, dz = x - origin[0], z - origin[2]
+        # Keep the center readable as a player-sized clearing.
+        if dx * dx + dz * dz < clearing_radius * clearing_radius:
+            return True
+        # A gently bending, continuous corridor remains open through the area.
+        trail_center_z = origin[2] + 0.12 * dx
+        return abs(z - trail_center_z) < trail_half_width
+
+    best: tuple[float, float] | None = None
+    best_spacing = -1.0
+    for _ in range(120):
+        x, z = candidate()
+        if reserved(x, z):
+            continue
+        nearest = min(
+            (math.hypot(x - px, z - pz) for px, pz in placed),
+            default=minimum_spacing,
+        )
+        if nearest >= minimum_spacing:
+            return x, z
+        if nearest > best_spacing:
+            best, best_spacing = (x, z), nearest
+
+    # Dense, small areas still receive the requested number of props. If the
+    # spacing target cannot be met, choose the best non-reserved candidate.
+    if best is not None:
+        return best
+
+    # At the extreme allowed density/radius combinations the reserved areas
+    # can consume the available disk; fall back to a bounded disk sample.
+    return candidate()
+
+
 def build_environment_prefabs(
     environment_type: str,
     name: str,
@@ -40,26 +94,35 @@ def build_environment_prefabs(
         "ruins": ["wall", "wall", "rock", "crate", "watchtower"],
     }
     objects = []
+    placed: list[tuple[float, float]] = []
     for index in range(density):
         prefab = layouts[environment_type][index % len(layouts[environment_type])]
         if environment_type == "camp":
             # Keep the campfire near the center; distribute supplies around it.
             angle = (2.0 * math.pi * index / max(1, density)) + rng.uniform(-0.12, 0.12)
             distance = 1.5 if prefab == "campfire" else radius * (0.28 + 0.22 * rng.random())
+            x = origin[0] + math.cos(angle) * distance
+            z = origin[2] + math.sin(angle) * distance
         elif environment_type == "ruins":
             angle = (2.0 * math.pi * index / max(1, density)) + rng.uniform(-0.08, 0.08)
             distance = radius * (0.35 + 0.25 * rng.random())
+            x = origin[0] + math.cos(angle) * distance
+            z = origin[2] + math.sin(angle) * distance
+        elif environment_type in {"forest", "rocky"}:
+            x, z = _sample_natural_position(rng, origin, float(radius), density, placed)
         else:
             angle = rng.uniform(0.0, 2.0 * math.pi)
             distance = radius * math.sqrt(rng.random())
-        x = round(origin[0] + math.cos(angle) * distance, 6)
-        z = round(origin[2] + math.sin(angle) * distance, 6)
+            x = origin[0] + math.cos(angle) * distance
+            z = origin[2] + math.sin(angle) * distance
+
+        placed.append((x, z))
         scale_factor = round(rng.uniform(0.8, 1.25), 6)
         objects.append({
             "type": "create_prefab",
             "name": f"{name}_{index + 1:02d}",
             "prefab_type": prefab,
-            "position": [x, origin[1], z],
+            "position": [round(x, 6), origin[1], round(z, 6)],
             "scale": [scale_factor, scale_factor, scale_factor],
             **({"terrain_entity_id": terrain_entity_id} if terrain_entity_id else {}),
         })
