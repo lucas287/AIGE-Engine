@@ -709,12 +709,12 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
 
 class PlanRequest(BaseModel):
     actions: list[PlannedAction] = Field(min_length=1, max_length=1000)
-    provider: Literal["mock", "openai"] = "mock"
+    provider: Literal["mock", "openai", "ollama"] = "mock"
     existing_static_colliders: list[dict] = Field(default_factory=list, max_length=500)
     scene_obstacle_context_complete: bool = True
 
 class GeneratePlanRequest(BaseModel):
-    provider: Literal["mock", "openai"] = "mock"
+    provider: Literal["mock", "openai", "ollama"] = "mock"
 
 class ApprovalRequest(BaseModel):
     confirm: bool = False

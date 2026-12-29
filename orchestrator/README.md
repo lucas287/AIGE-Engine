@@ -6,7 +6,8 @@ The orchestrator is the local AI planning service for AIGE. It proposes bounded 
 
 - Python 3.10+
 - AIGE built and running on the same computer
-- An OpenAI API key only if you want AI-generated plans (the mock provider works without a key)
+- Ollama installed and running for local AI-generated plans (default model: `llama3.1:8b`); no API key or paid credits are required.
+- An OpenAI API key only if you choose the OpenAI provider. The mock provider also works without a key.
 
 ## Configure the workspace
 
@@ -14,7 +15,7 @@ The service and editor must see the same project files on the same machine.
 
 1. Copy `.env.example` to `.env`.
 2. Set `AIGE_WORKSPACE` to the **absolute path of the folder that contains your AIGE projects**. For example, if your project is `C:\\AIGEProjects\\MeuJogo`, set the workspace to `C:\\AIGEProjects`.
-3. If using OpenAI, set `OPENAI_API_KEY` in `.env`. Never commit this file or share the key.
+3. For local AI, keep Ollama running and set `OLLAMA_BASE_URL` / `OLLAMA_MODEL` if you need values other than the defaults. No API key is needed. If using OpenAI instead, set `OPENAI_API_KEY` in `.env`. Never commit this file or share the key.
 4. Open that same project folder in the AIGE editor.
 
 ## Start on Windows
@@ -38,7 +39,7 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 
 1. Create/open a project in AIGE and make sure the orchestrator workspace points to its parent folder.
 2. Create a task with `POST /api/tasks`, supplying the project folder name and a short instruction.
-3. Generate a proposal with `POST /api/tasks/{task_id}/generate-plan` and provider `mock` first.
+3. Generate a proposal with `POST /api/tasks/{task_id}/generate-plan`. Choose `ollama` for local generation, `openai` for the paid API, or `mock` for the deterministic test fixture. The Ollama provider calls `http://127.0.0.1:11434/api/chat` with the action JSON schema and does not require an API key.
 4. Inspect the returned plan. Approval is a separate, explicit request: `POST /api/tasks/{task_id}/approve` with `{"confirm": true}`.
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor. An `update_lua_script` action can replace an existing UTF-8 Lua file under `Assets/Scripts` (up to 16 KB): the planner captures its SHA-256 snapshot and a unified diff, approval rejects stale or symlinked files, and the original bytes are backed up under `.aige/ai/backups/<task_id>` before the editor reattaches the updated script.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.

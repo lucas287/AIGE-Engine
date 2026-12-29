@@ -102,7 +102,7 @@ private:
     float terrainAmplitude_{4.0f};
     float terrainFrequency_{0.08f};
     bool aiPanelOpen_{true};
-    int aiProvider_{0}; // 0 = OpenAI, 1 = mock
+    int aiProvider_{0}; // 0 = OpenAI, 1 = Ollama local, 2 = mock
     char aiInstruction_[4096]{};
     std::future<std::string> aiJob_;
     std::string aiTaskId_;
