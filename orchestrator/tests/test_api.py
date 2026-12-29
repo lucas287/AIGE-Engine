@@ -675,6 +675,43 @@ def test_plan_is_validated_and_saved_without_execution(tmp_path, monkeypatch):
     assert len(response.json()["plan"]) == 2
     assert "not been executed" in response.json()["note"]
 
+def test_plan_accepts_more_than_one_editor_batch_for_preview_only(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    (workspace / "demo").mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+    task_id = client.post("/api/tasks", json={
+        "project": "demo", "instruction": "Criar um conjunto grande de entidades"
+    }).json()["task_id"]
+
+    actions = [
+        {"type": "create_entity", "name": f"Entity_{index:03d}"}
+        for index in range(205)
+    ]
+    response = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "planned"
+    preview = main.build_execution_plan(body["plan"])["batch_preview"]
+    assert preview == {
+        "max_actions_per_batch": 100,
+        "batch_count": 3,
+        "batches": [
+            {"batch_index": 1, "action_indices": list(range(100)), "action_count": 100},
+            {"batch_index": 2, "action_indices": list(range(100, 200)), "action_count": 100},
+            {"batch_index": 3, "action_indices": list(range(200, 205)), "action_count": 5},
+        ],
+    }
+
+    # Planning is not execution: the existing one-shot approval endpoint still
+    # refuses to publish more than one native Editor batch.
+    approval = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approval.status_code == 422
+    assert "between 1 and 100 actions" in approval.json()["detail"]
+
+
 def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
@@ -3730,7 +3767,7 @@ def test_openai_planner_prompt_guides_structural_buildings_and_static_collision(
     assert "never auto-place the player" in system_prompt
 
 
-def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_overflow(tmp_path, monkeypatch):
+def test_composite_blueprint_can_cross_single_handoff_budget_and_previews_batches(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
     monkeypatch.setattr(main, "WORKSPACE", workspace)
@@ -3763,8 +3800,12 @@ def test_composite_blueprint_uses_exactly_one_hundred_action_budget_and_rejects_
         {"type": "create_composite", "name": "Structure", "parts": parts},
         {"type": "create_entity", "name": "Player"},
     ]})
-    assert over_budget.status_code == 422
-    assert "100 editor actions" in over_budget.text
+    assert over_budget.status_code == 200, over_budget.text
+    expanded_large = over_budget.json()["plan"]
+    assert len(expanded_large) == 101
+    preview = main.build_execution_plan(expanded_large)["batch_preview"]
+    assert preview["batch_count"] == 2
+    assert [batch["action_count"] for batch in preview["batches"]] == [100, 1]
 
 
 def test_environment_plan_expands_multiple_structures_at_distinct_world_origins(tmp_path, monkeypatch):

@@ -708,7 +708,7 @@ def build_construction_report(actions: list[dict], spatial_warnings: list[dict],
 
 
 class PlanRequest(BaseModel):
-    actions: list[PlannedAction] = Field(min_length=1, max_length=100)
+    actions: list[PlannedAction] = Field(min_length=1, max_length=1000)
     provider: Literal["mock", "openai"] = "mock"
     existing_static_colliders: list[dict] = Field(default_factory=list, max_length=500)
     scene_obstacle_context_complete: bool = True
@@ -2301,8 +2301,8 @@ def propose_plan(task_id: str, request: PlanRequest):
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         source_actions.extend(PlannedAction.model_validate(item) for item in generated)
-    if len(source_actions) > 100:
-        raise HTTPException(status_code=422, detail="Expanded environment exceeds the 100-action plan limit")
+    if len(source_actions) > 1000:
+        raise HTTPException(status_code=422, detail="Expanded environment exceeds the 1000-action planning limit")
     validated = []
     normalized_actions = []
     composite_colliders = []
@@ -2563,8 +2563,8 @@ def propose_plan(task_id: str, request: PlanRequest):
                       "available existing scene and current-plan static colliders; scene context was truncated"),
         })
 
-    if len(normalized_actions) > 100:
-        raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 100 editor actions")
+    if len(normalized_actions) > 1000:
+        raise HTTPException(status_code=422, detail="Expanded plan cannot contain more than 1000 planning actions")
     for action in normalized_actions:
         item = action.model_dump(exclude_none=True)
         if action.type in {"create_scene", "create_entity"} and not action.name:
