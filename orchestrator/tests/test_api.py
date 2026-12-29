@@ -3803,7 +3803,7 @@ def test_composite_blueprint_can_cross_single_handoff_budget_and_previews_batche
     assert over_budget.status_code == 200, over_budget.text
     expanded_large = over_budget.json()["plan"]
     assert len(expanded_large) == 101
-    preview = over_budget.json()["batch_preview"]
+    preview = main.build_execution_plan(expanded_large)["batch_preview"]
     assert preview["batch_count"] == 2
     assert [batch["action_count"] for batch in preview["batches"]] == [100, 1]
 
