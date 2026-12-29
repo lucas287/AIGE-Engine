@@ -138,7 +138,7 @@ def test_lua_repair_requires_editor_receipt_and_validation_before_retry(tmp_path
     published = approved.json()["published_batch"]
     (ai_dir / "approved.plan").unlink()
     (ai_dir / "batch.journal").write_text(
-        "\\n".join([
+        "\n".join([
             "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
             "1", "1", str(approved.json()["editor_action_count"]),
             published["content_sha256"], "",
@@ -146,7 +146,7 @@ def test_lua_repair_requires_editor_receipt_and_validation_before_retry(tmp_path
         encoding="utf-8",
     )
     (ai_dir / "last_result.txt").write_text(
-        "\\n".join([
+        "\n".join([
             "AIGE_RESULT_V2", task_id, "applied",
             str(approved.json()["editor_action_count"]),
             published["content_sha256"], "",
