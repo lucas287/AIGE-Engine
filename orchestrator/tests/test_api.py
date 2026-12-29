@@ -5420,6 +5420,7 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
     # Simulate the native editor's content-bound V2 journal and receipt.
     published = approved.json()["published_batch"]
     ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
     (ai_dir / "batch.journal").write_text(
         "\n".join([
             "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
