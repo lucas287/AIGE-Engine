@@ -266,6 +266,13 @@ int main(int argc, char** argv) {
             if (!before) return false;
             const glm::vec3 origin = before->value.position;
             const float yaw = before->value.rotationEuler.y;
+            // Isolate each key probe from momentum left by the previous probe.
+            // Otherwise an inverted binding can appear correct because residual
+            // velocity continues moving the player along the expected axis.
+            auto* movementBody = physics.rigidBody(playerId);
+            if (!movementBody) return false;
+            movementBody->velocity.x = 0.0f;
+            movementBody->velocity.z = 0.0f;
             float localX = 0.0f;
             float localZ = 0.0f;
             if (key == "W") localZ = -1.0f;

@@ -187,3 +187,24 @@ Scene diagnostics may include a repair_preview for conservative physics/camera a
 Uma proposta numérica compatível pode ser aplicada por `POST /api/projects/{project}/scene-repairs/{proposal_id}/approve` com `{"confirm":true}`. A aplicação verifica o hash exato da cena, a versão do formato, o valor original do campo, valida a cena resultante e guarda uma cópia byte a byte antes de gravar. Os tipos atualmente aplicáveis são massa dinâmica, restituição, FOV e plano distante da câmera. Outros achados continuam apenas como prévias.
 
 Para desfazer uma aplicação, use `POST /api/projects/{project}/scene-repairs/{proposal_id}/restore` com `{"confirm":true}`. A restauração só ocorre se o backup corresponder ao hash original e a cena atual ainda corresponder ao hash produzido pela correção. Se alguém editar a cena depois da aplicação, a restauração retorna conflito e preserva essas edições. Propostas restauradas não podem ser reaplicadas nem restauradas novamente.
+
+
+## Teste real de sobrevivência no Windows
+
+Depois de configurar `orchestrator\\.env` com `OPENAI_API_KEY` e criar o ambiente Python com `start_windows.bat`, execute no terminal integrado do VS Code ou no PowerShell. O teste de handoff e a validacao de gameplay rodam em modo headless; nao e necessario abrir uma janela SDL/OpenGL do Editor:
+
+```powershell
+cd C:\\Users\\<usuario>\\Downloads\\AIGE-Engine
+powershell -ExecutionPolicy Bypass -File .\\orchestrator\\run_live_survival_test_windows.ps1
+```
+
+O script:
+
+- le a chave somente do arquivo local `.env` (nunca a imprime);
+- configura e compila a engine em Release;
+- localiza os executaveis nativos de handoff do Editor e de validacao do projeto;
+- executa exclusivamente o teste opt-in que solicita ao provedor OpenAI um prototipo 3D de sobrevivencia;
+- entrega a proposta aprovada ao Editor nativo e executa o validador de gameplay no projeto gerado;
+- exige evidencias de movimento WASD, pulo, camera seguindo o jogador, combate contra `ForestEnemy` e coleta de `WoodResource`.
+
+A chamada ao provedor real pode consumir creditos da API. A compilacao acontece antes da chamada; se a compilacao falhar, o teste com API nao sera iniciado. O caminho de handoff usa o consumidor de fila do Editor em modo de teste, sem abrir janela SDL ou exigir driver OpenGL; o runtime e validado separadamente pelo executavel headless. O script nao mescla PRs nem altera a chave local.
