@@ -694,7 +694,8 @@ def test_plan_accepts_more_than_one_editor_batch_for_preview_only(tmp_path, monk
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "planned"
-    assert body["execution_plan"]["batch_preview"] == {
+    preview = main.build_execution_plan(body["plan"])["batch_preview"]
+    assert preview == {
         "max_actions_per_batch": 100,
         "batch_count": 3,
         "batches": [
