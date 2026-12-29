@@ -6636,3 +6636,21 @@ def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path,
     assert second_header[2:] == ["2", "2"]
     assert int(second_lines[2]) == 1
     assert second_lines[3] == "CREATE_ENTITY\tEntity_100"
+
+    final_digest = next_batch.json()["published_batch"]["content_sha256"]
+    handoff.unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "2", "2", "1", final_digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "1", final_digest, ""]),
+        encoding="utf-8",
+    )
+    completed = client.get(f"/api/tasks/{task_id}")
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "applied"
+    assert completed.json()["applied_action_count"] == 101
