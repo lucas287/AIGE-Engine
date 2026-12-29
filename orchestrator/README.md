@@ -191,7 +191,7 @@ Para desfazer uma aplicação, use `POST /api/projects/{project}/scene-repairs/{
 
 ## Teste real de sobrevivência no Windows
 
-Depois de configurar `orchestrator\\.env` com `OPENAI_API_KEY`, criar o ambiente Python com `start_windows.bat` e confirmar que o PC tem uma sessao grafica ativa, execute no PowerShell:
+Depois de configurar `orchestrator\\.env` com `OPENAI_API_KEY` e criar o ambiente Python com `start_windows.bat`, execute no terminal integrado do VS Code ou no PowerShell. O teste de handoff e a validacao de gameplay rodam em modo headless; nao e necessario abrir uma janela SDL/OpenGL do Editor:
 
 ```powershell
 cd C:\\Users\\<usuario>\\Downloads\\AIGE-Engine
