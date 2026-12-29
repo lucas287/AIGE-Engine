@@ -6654,3 +6654,61 @@ def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path,
     assert completed.status_code == 200
     assert completed.json()["status"] == "applied"
     assert completed.json()["applied_action_count"] == 101
+
+
+
+def test_staged_batch_publishes_generated_primitive_only_when_its_batch_is_approved(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "asset_demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "asset_demo", "instruction": "Create entities and a mesh in stages"
+    }).json()["task_id"]
+    actions = [
+        {"type": "create_entity", "name": f"Entity_{index}"}
+        for index in range(100)
+    ]
+    actions.extend([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+    ])
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    state = approved.json()["staged_batch_state"]
+    assert [batch["action_count"] for batch in state["batches"]] == [100, 2]
+
+    asset_path = f"AIGE_Generated/{task_id}_cube_101.obj"
+    generated_file = project / "Assets" / asset_path
+    assert not generated_file.exists()
+
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
+    first_digest = state["batch_digests"]["1"]
+    batch_id = state["batch_id"]
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "1", "2", "100", first_digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", first_digest, ""]),
+        encoding="utf-8",
+    )
+
+    second = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert second.status_code == 200, second.text
+    assert generated_file.is_file()
+    assert generated_file.read_text(encoding="utf-8").startswith("# AIGE generated cube")
+    handoff_lines = (ai_dir / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert handoff_lines[0].split("\t")[2:] == ["2", "2"]
+    assert handoff_lines[3] == f"SET_MESH\tPlayer\t{asset_path}"
