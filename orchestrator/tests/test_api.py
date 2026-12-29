@@ -6025,6 +6025,56 @@ def _assert_live_survival_combat_and_gathering(actions):
     assert len(resource_script.encode("utf-8")) < 16 * 1024
 
 
+def test_live_survival_combat_and_gathering_contract_accepts_complete_gameplay_loop():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_content": (
+             "function OnStart() input.bind_action('attack','mouse:left') end "
+             "function OnUpdate(dt) if input.was_action_pressed('attack') then "
+             "local id=entity.find_nearest_health_entity(2.5) "
+             "if id then entity.damage_entity(id,25) end end end"
+         )},
+        {"type": "create_entity", "name": "ForestEnemy"},
+        {"type": "set_health", "entity_id": "ForestEnemy",
+         "health_current": 60, "health_maximum": 60},
+        {"type": "set_physics", "entity_id": "ForestEnemy",
+         "is_static": False, "use_gravity": True},
+        {"type": "create_lua_script", "entity_id": "ForestEnemy",
+         "script_content": (
+             "function OnUpdate(dt) local id=entity.find_nearest_health_entity(12) "
+             "if id then physics.move_character(1,0); entity.damage_entity(id,10) end end"
+         )},
+        {"type": "create_entity", "name": "WoodResource"},
+        {"type": "set_interactable", "entity_id": "WoodResource",
+         "interactable_enabled": True},
+        {"type": "create_lua_script", "entity_id": "WoodResource",
+         "script_content": (
+             "function OnInteract(interactorId) "
+             "entity.add_item_to(interactorId,'wood',3) "
+             "entity.set_interactable_enabled(false) end"
+         )},
+    ]
+    _assert_live_survival_combat_and_gathering(actions)
+
+
+def test_live_survival_combat_and_gathering_contract_rejects_non_collectible_resource():
+    actions = [
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_lua_script", "entity_id": "Player",
+         "script_content": "input.bind_action('attack','mouse:left') input.was_action_pressed('attack') entity.find_nearest_health_entity entity.damage_entity"},
+        {"type": "create_entity", "name": "ForestEnemy"},
+        {"type": "set_health", "entity_id": "ForestEnemy", "health_maximum": 60},
+        {"type": "set_physics", "entity_id": "ForestEnemy", "is_static": False},
+        {"type": "create_lua_script", "entity_id": "ForestEnemy",
+         "script_content": "function OnUpdate() entity.find_nearest_health_entity physics.move_character entity.damage_entity end"},
+        {"type": "create_entity", "name": "WoodResource"},
+        {"type": "set_interactable", "entity_id": "WoodResource", "interactable_enabled": True},
+    ]
+    with pytest.raises(AssertionError, match="resource pickup behavior"):
+        _assert_live_survival_combat_and_gathering(actions)
+
+
 def test_live_player_script_selection_requires_exactly_one_script():
     action = {
         "type": "create_lua_script",
