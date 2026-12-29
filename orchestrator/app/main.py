@@ -790,6 +790,21 @@ def read_task(task_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Task not found")
     return json.loads(path.read_text(encoding="utf-8"))
 
+
+def public_task_view(task: dict) -> dict:
+    """Omit staged executable payloads from API responses while retaining progress metadata."""
+    response = dict(task)
+    staged = task.get("staged_batch_state")
+    if isinstance(staged, dict):
+        public_staged = {
+            key: value for key, value in staged.items()
+            if key not in {"editor_actions", "generated_assets"}
+        }
+        assets = staged.get("generated_assets")
+        public_staged["generated_asset_count"] = len(assets) if isinstance(assets, dict) else 0
+        response["staged_batch_state"] = public_staged
+    return response
+
 @app.get("/api/capabilities")
 def get_capabilities():
     """Expose the same capability contract used by plan coverage validation."""
@@ -2003,6 +2018,87 @@ def get_task(task_id: str):
     if task.get("status") == "approved":
         root = task_project_root(task)
         task["handoff_state"] = editor_handoff_state(root)
+        staged = task.get("staged_batch_state")
+        if isinstance(staged, dict):
+            batches = staged.get("batches")
+            current_index = staged.get("current_batch_index")
+            digest = staged.get("batch_digests", {}).get(str(current_index))
+            if (isinstance(batches, list) and type(current_index) is int
+                    and 1 <= current_index <= len(batches) and isinstance(digest, str)):
+                try:
+                    from .batch_handoff import verify_completed_batch
+                    previous = batches[current_index - 1]
+                    verification = verify_completed_batch(
+                        root / ".aige" / "ai",
+                        task_id=task_id,
+                        batch_id=staged.get("batch_id"),
+                        batch_index=current_index,
+                        batch_count=len(batches),
+                        action_count=previous.get("action_count"),
+                        content_sha256=digest,
+                    )
+                except (KeyError, TypeError, ValueError):
+                    verification = {"verified": False, "reason": "invalid_staged_batch_state"}
+                task["staged_batch_verification"] = verification
+                if verification.get("verified"):
+                    if current_index == len(batches):
+                        now = datetime.now(timezone.utc).isoformat()
+                        task["status"] = "applied"
+                        if task.get("repair_proposal_status") == "approved":
+                            task["repair_proposal_status"] = "applied"
+                            history = task.get("repair_history", [])
+                            if isinstance(history, list) and history and isinstance(history[-1], dict):
+                                history[-1]["status"] = "applied"
+                                history[-1]["applied_at"] = now
+                        task["handoff_state"] = "applied"
+                        task["applied_at"] = now
+                        task["updated_at"] = now
+                        task["applied_action_count"] = sum(
+                            batch.get("action_count", 0) for batch in batches
+                            if isinstance(batch, dict)
+                        )
+                        task["note"] = "AIGE confirmed that every approved staged batch was applied to the project scene."
+                        task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+                        audit({"event": "staged_plan_applied", "task_id": task_id,
+                               "batch_count": len(batches),
+                               "action_count": task["applied_action_count"]})
+                    else:
+                        task["handoff_state"] = "batch_applied_waiting_approval"
+                return public_task_view(task)
+        published = task.get("published_batch")
+        if isinstance(published, dict) and not isinstance(task.get("staged_batch_state"), dict):
+            try:
+                from .batch_handoff import verify_completed_batch
+                verification = verify_completed_batch(
+                    root / ".aige" / "ai",
+                    task_id=task_id,
+                    batch_id=published.get("batch_id"),
+                    batch_index=published.get("batch_index"),
+                    batch_count=published.get("batch_count"),
+                    action_count=published.get("action_count"),
+                    content_sha256=published.get("content_sha256"),
+                )
+            except (KeyError, TypeError, ValueError):
+                verification = {"verified": False, "reason": "invalid_published_batch_state"}
+            task["staged_batch_verification"] = verification
+            if verification.get("verified"):
+                now = datetime.now(timezone.utc).isoformat()
+                applied_count = published["action_count"]
+                task["status"] = "applied"
+                if task.get("repair_proposal_status") == "approved":
+                    task["repair_proposal_status"] = "applied"
+                    history = task.get("repair_history", [])
+                    if isinstance(history, list) and history and isinstance(history[-1], dict):
+                        history[-1]["status"] = "applied"
+                        history[-1]["applied_at"] = now
+                task["handoff_state"] = "applied"
+                task["applied_at"] = now
+                task["updated_at"] = now
+                task["applied_action_count"] = applied_count
+                task["note"] = "AIGE confirmed that the approved V2 batch was applied to the project scene."
+                task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+                audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
+            return task
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -3310,6 +3406,106 @@ def policy():
     }
 
 
+def publish_staged_editor_batch(task_id: str, task: dict, batch_index: int) -> dict:
+    """Publish exactly one explicitly approved batch and its generated assets."""
+    state = task.get("staged_batch_state")
+    if not isinstance(state, dict):
+        raise HTTPException(status_code=409, detail="Task has no staged batch sequence")
+    batches = state.get("batches")
+    actions = state.get("editor_actions")
+    generated_assets = state.get("generated_assets")
+    batch_id = state.get("batch_id")
+    if (not isinstance(batches, list) or not isinstance(actions, list)
+            or not isinstance(generated_assets, dict)
+            or not isinstance(batch_id, str)
+            or not 1 <= batch_index <= len(batches)):
+        raise HTTPException(status_code=409, detail="Staged batch state is invalid")
+    batch = batches[batch_index - 1]
+    indices = batch.get("action_indices") if isinstance(batch, dict) else None
+    if not isinstance(indices, list) or not indices:
+        raise HTTPException(status_code=409, detail="Staged batch is empty or malformed")
+    selected = []
+    for index in indices:
+        if type(index) is not int or not 0 <= index < len(actions):
+            raise HTTPException(status_code=409, detail="Staged batch action index is invalid")
+        action = actions[index]
+        if not isinstance(action, list) or not action:
+            raise HTTPException(status_code=409, detail="Staged editor action is malformed")
+        selected.append(tuple(action))
+    lines = [f"AIGE_APPROVED_PLAN_V2\t{batch_id}\t{batch_index}\t{len(batches)}",
+             task_id, str(len(selected))]
+    selected_assets = []
+    for action in selected:
+        if action[0] == "CREATE_PRIMITIVE":
+            _, target, _primitive, asset_path = action
+            lines.append("\t".join(("SET_MESH", target, asset_path)))
+            selected_assets.append(asset_path)
+        elif action[0] == "CREATE_LUA_SCRIPT":
+            _, target, asset_path, _content = action
+            lines.append("\t".join(("ATTACH_LUA_SCRIPT", target, asset_path)))
+            selected_assets.append(asset_path)
+        else:
+            lines.append("\t".join(action))
+    payload = "\n".join(lines) + "\n"
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    root = task_project_root(task)
+    ai_dir = root / ".aige" / "ai"
+    resolved_ai_dir = ai_dir.resolve()
+    if root not in resolved_ai_dir.parents:
+        raise HTTPException(status_code=400, detail="AI handoff directory escapes the project")
+    ai_dir.mkdir(parents=True, exist_ok=True)
+    plan_file = ai_dir / "approved.plan"
+    if plan_file.exists() or plan_file.is_symlink():
+        raise HTTPException(status_code=409, detail="An approved plan is already waiting for the editor")
+
+    assets_root = (root / "Assets").resolve()
+    if root not in assets_root.parents:
+        raise HTTPException(status_code=400, detail="Assets directory escapes the project")
+    created_files = []
+    temporary_file = ai_dir / f"{task_id}.batch-{batch_index}.tmp"
+    try:
+        for asset_path in selected_assets:
+            relative = Path(asset_path)
+            if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+                raise HTTPException(status_code=422, detail="Generated asset path is unsafe")
+            candidate = assets_root.joinpath(*relative.parts)
+            cursor = assets_root
+            for part in relative.parts:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    raise HTTPException(status_code=422, detail="Generated asset path cannot contain symlinks")
+            resolved_parent = candidate.parent.resolve()
+            if assets_root != resolved_parent and assets_root not in resolved_parent.parents:
+                raise HTTPException(status_code=422, detail="Generated asset path escapes Assets")
+            final_path = resolved_parent / candidate.name
+            content = generated_assets.get(asset_path)
+            if not isinstance(content, str):
+                raise HTTPException(status_code=409, detail="Generated asset content is missing")
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+            with final_path.open("x", encoding="utf-8", newline="") as handle:
+                created_files.append(final_path)
+                handle.write(content)
+        temporary_file.write_text(payload, encoding="utf-8")
+        os.replace(temporary_file, plan_file)
+    except Exception as exc:
+        temporary_file.unlink(missing_ok=True)
+        for created in reversed(created_files):
+            created.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail="Could not publish staged editor batch") from exc
+
+    state.setdefault("batch_digests", {})[str(batch_index)] = digest
+    state["current_batch_index"] = batch_index
+    state["next_batch_index"] = batch_index + 1
+    return {
+        "batch_id": batch_id, "batch_index": batch_index,
+        "batch_count": len(batches), "action_count": len(selected),
+        "content_sha256": digest,
+    }
+
+
 @app.post("/api/tasks/{task_id}/approve")
 def approve_plan(task_id: str, request: ApprovalRequest):
     """Approve a bounded editor plan and publish a one-shot local handoff file."""
@@ -3571,7 +3767,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
     if not editor_actions:
         raise HTTPException(status_code=422, detail="Approved plan contains no supported editor actions")
 
-    root = project_path(task["project"])
+    root = task_project_root(task)
     aige_dir = root / ".aige"
     resolved_aige_dir = aige_dir.resolve()
     if root not in resolved_aige_dir.parents:
@@ -3651,8 +3847,49 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             raise HTTPException(status_code=409, detail=f"Refusing to overwrite existing asset: {asset_path}")
         generated_files.append((final_path, content))
 
-    if not editor_actions or len(editor_actions) > 100:
-        raise HTTPException(status_code=422, detail="Approved editor batch must contain between 1 and 100 actions")
+    if not editor_actions:
+        raise HTTPException(status_code=422, detail="Approved editor batch must contain at least one action")
+    if len(editor_actions) > 100:
+        if script_updates or len(editor_actions) != len(task["plan"]):
+            raise HTTPException(
+                status_code=422,
+                detail="Large staged plans require one-to-one native actions and cannot replace existing Lua scripts",
+            )
+        preview = build_execution_plan(task["plan"])["batch_preview"]
+        batch_id = f"batch-{uuid4().hex}"
+        generated_assets = {}
+        for final_path, content in generated_files:
+            try:
+                asset_path = final_path.relative_to((root / "Assets").resolve()).as_posix()
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Generated asset path escapes Assets") from exc
+            generated_assets[asset_path] = content
+        task["staged_batch_state"] = {
+            "batch_id": batch_id,
+            "batches": preview["batches"],
+            "editor_actions": [list(action) for action in editor_actions],
+            "generated_assets": generated_assets,
+            "batch_digests": {},
+            "current_batch_index": 0,
+            "next_batch_index": 1,
+        }
+        published = publish_staged_editor_batch(task_id, task, 1)
+        now = datetime.now(timezone.utc).isoformat()
+        task["status"] = "approved"
+        task["approved_at"] = now
+        task["updated_at"] = now
+        task["editor_action_count"] = len(editor_actions)
+        task["published_batch"] = published
+        task["note"] = (
+            f"Batch 1/{preview['batch_count']} was explicitly approved and published. "
+            "The next batch remains locked until the Editor receipt and journal are verified."
+        )
+        task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+        audit({"event": "plan_batch_approved", "task_id": task_id,
+               "batch_index": 1, "batch_count": preview["batch_count"],
+               "action_count": published["action_count"]})
+        return public_task_view(task)
+
     batch_id = f"batch-{uuid4().hex}"
     lines = [f"AIGE_APPROVED_PLAN_V2\t{batch_id}\t1\t1", task_id, str(len(editor_actions))]
     for action in editor_actions:
@@ -3665,6 +3902,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         else:
             lines.append("\t".join(action))
     payload = "\n".join(lines) + "\n"
+    content_sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
     created_files = []
     applied_updates = []
@@ -3725,6 +3963,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             history[-1]["approved_at"] = now
     task["updated_at"] = now
     task["editor_action_count"] = len(editor_actions)
+    task["published_batch"] = {
+        "batch_id": batch_id, "batch_index": 1, "batch_count": 1,
+        "action_count": len(editor_actions), "content_sha256": content_sha256,
+    }
     task["note"] = "Human-approved plan published to the local editor bridge. Waiting for AIGE to apply it."
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({
@@ -3732,6 +3974,60 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         "updated_lua_scripts": [item[0] for item in script_updates],
     })
     return task
+
+
+@app.post("/api/tasks/{task_id}/approve-next-batch")
+def approve_next_batch(task_id: str, request: ApprovalRequest):
+    """Explicitly approve the next staged batch after verifying the prior Editor receipt."""
+    if request.confirm is not True:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+    task = read_task(task_id)
+    state = task.get("staged_batch_state")
+    if task.get("status") != "approved" or not isinstance(state, dict):
+        raise HTTPException(status_code=409, detail="Task has no active staged approval sequence")
+    batches = state.get("batches")
+    current_index = state.get("current_batch_index")
+    next_index = state.get("next_batch_index")
+    if (not isinstance(batches, list) or type(current_index) is not int
+            or type(next_index) is not int or next_index != current_index + 1
+            or not 1 <= current_index <= len(batches)):
+        raise HTTPException(status_code=409, detail="Staged batch sequence state is invalid")
+    if next_index > len(batches):
+        raise HTTPException(status_code=409, detail="All batches have already been published")
+    digest = state.get("batch_digests", {}).get(str(current_index))
+    previous = batches[current_index - 1]
+    try:
+        from .batch_handoff import verify_completed_batch
+        root = task_project_root(task)
+        result = verify_completed_batch(
+            root / ".aige" / "ai",
+            task_id=task_id,
+            batch_id=state["batch_id"],
+            batch_index=current_index,
+            batch_count=len(batches),
+            action_count=previous["action_count"],
+            content_sha256=digest,
+        )
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=409, detail="Previous batch verification data is invalid")
+    if not result.get("verified"):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "previous_batch_not_verified", "reason": result.get("reason")},
+        )
+    published = publish_staged_editor_batch(task_id, task, next_index)
+    now = datetime.now(timezone.utc).isoformat()
+    task["updated_at"] = now
+    task["published_batch"] = published
+    task["note"] = (
+        f"Batch {next_index}/{len(batches)} was explicitly approved and published. "
+        "The following batch remains locked until this batch is verified."
+    )
+    task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+    audit({"event": "plan_batch_approved", "task_id": task_id,
+           "batch_index": next_index, "batch_count": len(batches),
+           "action_count": published["action_count"]})
+    return public_task_view(task)
 
 
 app.include_router(repairs_router)

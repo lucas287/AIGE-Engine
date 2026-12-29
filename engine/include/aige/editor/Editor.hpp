@@ -110,6 +110,7 @@ private:
     std::string aiJobStatus_;
     int aiJobKind_{0};
     bool aiPlanApproved_{false};
+    bool aiNextBatchReady_{false};
     std::string aiRepairId_;
     std::string aiRepairPreview_;
     std::string aiRepairStatus_;

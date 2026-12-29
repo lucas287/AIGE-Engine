@@ -705,11 +705,12 @@ def test_plan_accepts_more_than_one_editor_batch_for_preview_only(tmp_path, monk
         ],
     }
 
-    # Planning is not execution: the existing one-shot approval endpoint still
-    # refuses to publish more than one native Editor batch.
+    # Approval publishes only the first bounded batch; later batches remain gated.
     approval = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
-    assert approval.status_code == 422
-    assert "between 1 and 100 actions" in approval.json()["detail"]
+    assert approval.status_code == 200, approval.text
+    assert approval.json()["published_batch"]["batch_index"] == 1
+    assert approval.json()["published_batch"]["action_count"] == 100
+    assert approval.json()["staged_batch_state"]["next_batch_index"] == 2
 
 
 def test_plan_accepts_references_to_entities_created_earlier(tmp_path, monkeypatch):
@@ -1824,8 +1825,23 @@ def test_get_task_marks_matching_editor_result_as_applied(tmp_path, monkeypatch)
     assert approved.status_code == 200
     assert approved.json()["status"] == "approved"
 
-    result = project / ".aige" / "ai" / "last_result.txt"
-    result.write_text(f"AIGE_RESULT_V1\n{task_id}\napplied\n1\n", encoding="utf-8")
+    published = approved.json()["published_batch"]
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
+            "1", "1", "1", published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join([
+            "AIGE_RESULT_V2", task_id, "applied", "1",
+            published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
     applied = client.get(f"/api/tasks/{task_id}").json()
     assert applied["status"] == "applied"
     assert applied["applied_action_count"] == 1
@@ -5401,10 +5417,22 @@ def test_ai_creator_generate_approve_editor_receipt_lifecycle(tmp_path, monkeypa
         "end"
     )
 
-    # Simulate the native editor's receipt only after the approved handoff exists.
-    receipt = project / ".aige" / "ai" / "last_result.txt"
-    receipt.write_text(
-        f"AIGE_RESULT_V1\n{task_id}\napplied\n6\n",
+    # Simulate the native editor's content-bound V2 journal and receipt.
+    published = approved.json()["published_batch"]
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, published["batch_id"],
+            "1", "1", "6", published["content_sha256"], "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join([
+            "AIGE_RESULT_V2", task_id, "applied", "6",
+            published["content_sha256"], "",
+        ]),
         encoding="utf-8",
     )
     completed = client.get(f"/api/tasks/{task_id}")
@@ -6566,3 +6594,151 @@ def test_create_settlement_plan_expands_into_editable_prefabs(tmp_path, monkeypa
     transforms = [item for item in actions if item["type"] == "set_transform" and item.get("terrain_entity_id")]
     assert transforms
     assert all(item["terrain_entity_id"] == "WorldTerrain" for item in transforms)
+
+
+
+def test_large_plan_requires_verified_editor_receipt_before_next_batch(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "staged_demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    created = client.post("/api/tasks", json={
+        "project": "staged_demo", "instruction": "Create a large world in staged batches"
+    })
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    actions = [{"type": "create_entity", "name": f"Entity_{index}"} for index in range(101)]
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    state = approved.json()["staged_batch_state"]
+    assert len(state["batches"]) == 2
+    assert approved.json()["published_batch"]["batch_index"] == 1
+    assert approved.json()["published_batch"]["action_count"] == 100
+
+    ai_dir = project / ".aige" / "ai"
+    handoff = ai_dir / "approved.plan"
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    assert header[0] == "AIGE_APPROVED_PLAN_V2"
+    assert header[2:] == ["1", "2"]
+    assert int(lines[2]) == 100
+    assert len(lines[3:]) == 100
+
+    blocked = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "previous_batch_not_verified"
+
+    digest = state["batch_digests"]["1"]
+    batch_id = state["batch_id"]
+    handoff.unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "1", "2", "100", digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", digest, ""]),
+        encoding="utf-8",
+    )
+
+    next_batch = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert next_batch.status_code == 200, next_batch.text
+    assert next_batch.json()["published_batch"]["batch_index"] == 2
+    assert next_batch.json()["published_batch"]["action_count"] == 1
+    second_lines = handoff.read_text(encoding="utf-8").splitlines()
+    second_header = second_lines[0].split("\t")
+    assert second_header[1] == batch_id
+    assert second_header[2:] == ["2", "2"]
+    assert int(second_lines[2]) == 1
+    assert second_lines[3] == "CREATE_ENTITY\tEntity_100"
+
+    final_digest = next_batch.json()["published_batch"]["content_sha256"]
+    handoff.unlink()
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "2", "2", "1", final_digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "1", final_digest, ""]),
+        encoding="utf-8",
+    )
+    completed = client.get(f"/api/tasks/{task_id}")
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "applied"
+    assert completed.json()["applied_action_count"] == 101
+
+
+
+def test_staged_batch_publishes_generated_primitive_only_when_its_batch_is_approved(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    project = workspace / "asset_demo"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(main, "WORKSPACE", workspace)
+    monkeypatch.setattr(main, "TASKS", tmp_path / "tasks")
+    monkeypatch.setattr(main, "AUDIT", tmp_path / "audit.jsonl")
+
+    task_id = client.post("/api/tasks", json={
+        "project": "asset_demo", "instruction": "Create entities and a mesh in stages"
+    }).json()["task_id"]
+    actions = [
+        {"type": "create_entity", "name": f"Entity_{index}"}
+        for index in range(100)
+    ]
+    actions.extend([
+        {"type": "create_entity", "name": "Player"},
+        {"type": "create_primitive", "entity_id": "Player", "primitive": "cube"},
+    ])
+    planned = client.post(f"/api/tasks/{task_id}/plan", json={"actions": actions})
+    assert planned.status_code == 200, planned.text
+    approved = client.post(f"/api/tasks/{task_id}/approve", json={"confirm": True})
+    assert approved.status_code == 200, approved.text
+    state = approved.json()["staged_batch_state"]
+    assert [batch["action_count"] for batch in state["batches"]] == [100, 2]
+    assert "editor_actions" not in state
+    assert "generated_assets" not in state
+    assert state["generated_asset_count"] == 1
+
+    asset_path = f"AIGE_Generated/{task_id}_cube_101.obj"
+    generated_file = project / "Assets" / asset_path
+    assert not generated_file.exists()
+
+    ai_dir = project / ".aige" / "ai"
+    (ai_dir / "approved.plan").unlink()
+    first_digest = state["batch_digests"]["1"]
+    batch_id = state["batch_id"]
+    (ai_dir / "batch.journal").write_text(
+        "\n".join([
+            "AIGE_BATCH_JOURNAL_V1", "completed", task_id, batch_id,
+            "1", "2", "100", first_digest, "",
+        ]),
+        encoding="utf-8",
+    )
+    (ai_dir / "last_result.txt").write_text(
+        "\n".join(["AIGE_RESULT_V2", task_id, "applied", "100", first_digest, ""]),
+        encoding="utf-8",
+    )
+
+    second = client.post(
+        f"/api/tasks/{task_id}/approve-next-batch", json={"confirm": True}
+    )
+    assert second.status_code == 200, second.text
+    assert generated_file.is_file()
+    assert generated_file.read_text(encoding="utf-8").startswith("o AIGE_cube")
+    handoff_lines = (ai_dir / "approved.plan").read_text(encoding="utf-8").splitlines()
+    assert handoff_lines[0].split("\t")[2:] == ["2", "2"]
+    assert handoff_lines[4] == f"SET_MESH\tPlayer\t{asset_path}"

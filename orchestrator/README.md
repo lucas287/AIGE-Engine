@@ -43,6 +43,18 @@ The service listens only on localhost by default. Check `http://127.0.0.1:8765/h
 5. Keep the AIGE editor open with the project loaded. The editor bridge polls for an approved plan and can create entities, set position/rotation/scale on uniquely named entities, and attach existing Lua files from the project's `Assets` directory. `entity_id` in transform/script actions is currently the exact entity name, not a numeric ID. Rotation values are radians. The plan is validated before changes are applied. A `create_lua_script` action writes a new Lua file under `Assets` only after approval, refuses overwrites, and is converted into a regular script-attachment action for the editor. An `update_lua_script` action can replace an existing UTF-8 Lua file under `Assets/Scripts` (up to 16 KB): the planner captures its SHA-256 snapshot and a unified diff, approval rejects stale or symlinked files, and the original bytes are backed up under `.aige/ai/backups/<task_id>` before the editor reattaches the updated script.
 6. Query `GET /api/tasks/{task_id}` again. When the editor writes a matching result receipt, the task changes from `approved` to `applied`.
 
+### Large plans and staged approval
+
+Plans with more than 100 native editor actions are split into dependency-safe batches of at most 100 actions. The AI panel publishes only the first batch after the initial explicit approval. Once the editor has completed it, the Orchestrator verifies the matching completed batch journal and content-bound V2 receipt.
+
+- The Editor then shows **Aprovar proximo lote**. Each later batch requires a separate explicit approval.
+- The next batch is rejected while the previous batch is applying, has a pending handoff, or has a missing/mismatched receipt or journal.
+- Generated primitive meshes and new Lua files are written to `Assets` only when the batch that references them is approved.
+- `GET /api/tasks/{task_id}` reports `staged_batch_verification`; after the final batch is verified, the task changes to `applied`.
+- The API endpoint for each later approval is `POST /api/tasks/{task_id}/approve-next-batch` with `{"confirm": true}`.
+- Large staged plans currently require one-to-one plan/native-action mapping. Replacing existing Lua scripts in a large staged plan is rejected; use a smaller plan instead.
+- This protocol verifies the Editor's durable journal and receipt; it does not claim exactly-once execution. An unresolved applying journal blocks further batches.
+
 ## Project inspector (first stage)
 
 Use `GET /api/projects/{project}/inspect` to give the AI a bounded read-only snapshot of a project. The response includes a file manifest, counts by category, and UTF-8 source/configuration text where safe. It recognizes Lua scripts, C/C++ source, AIGE scene/project files, text metadata, and common asset formats.
