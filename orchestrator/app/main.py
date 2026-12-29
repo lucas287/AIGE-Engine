@@ -2050,6 +2050,40 @@ def get_task(task_id: str):
                     else:
                         task["handoff_state"] = "batch_applied_waiting_approval"
                 return task
+        published = task.get("published_batch")
+        if isinstance(published, dict) and not isinstance(task.get("staged_batch_state"), dict):
+            try:
+                from .batch_handoff import verify_completed_batch
+                verification = verify_completed_batch(
+                    root / ".aige" / "ai",
+                    task_id=task_id,
+                    batch_id=published.get("batch_id"),
+                    batch_index=published.get("batch_index"),
+                    batch_count=published.get("batch_count"),
+                    action_count=published.get("action_count"),
+                    content_sha256=published.get("content_sha256"),
+                )
+            except (KeyError, TypeError, ValueError):
+                verification = {"verified": False, "reason": "invalid_published_batch_state"}
+            task["staged_batch_verification"] = verification
+            if verification.get("verified"):
+                now = datetime.now(timezone.utc).isoformat()
+                applied_count = published["action_count"]
+                task["status"] = "applied"
+                if task.get("repair_proposal_status") == "approved":
+                    task["repair_proposal_status"] = "applied"
+                    history = task.get("repair_history", [])
+                    if isinstance(history, list) and history and isinstance(history[-1], dict):
+                        history[-1]["status"] = "applied"
+                        history[-1]["applied_at"] = now
+                task["handoff_state"] = "applied"
+                task["applied_at"] = now
+                task["updated_at"] = now
+                task["applied_action_count"] = applied_count
+                task["note"] = "AIGE confirmed that the approved V2 batch was applied to the project scene."
+                task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
+                audit({"event": "plan_applied", "task_id": task_id, "action_count": applied_count})
+            return task
         result_path = root / ".aige" / "ai" / "last_result.txt"
         try:
             resolved_result = result_path.resolve(strict=True)
@@ -3853,6 +3887,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         else:
             lines.append("\t".join(action))
     payload = "\n".join(lines) + "\n"
+    content_sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     temporary_file = resolved_ai_dir / f"{task_id}.tmp"
     created_files = []
     applied_updates = []
@@ -3913,6 +3948,10 @@ def approve_plan(task_id: str, request: ApprovalRequest):
             history[-1]["approved_at"] = now
     task["updated_at"] = now
     task["editor_action_count"] = len(editor_actions)
+    task["published_batch"] = {
+        "batch_id": batch_id, "batch_index": 1, "batch_count": 1,
+        "action_count": len(editor_actions), "content_sha256": content_sha256,
+    }
     task["note"] = "Human-approved plan published to the local editor bridge. Waiting for AIGE to apply it."
     task_path(task_id).write_text(json.dumps(task, ensure_ascii=False, indent=2), encoding="utf-8")
     audit({
