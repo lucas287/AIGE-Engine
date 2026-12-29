@@ -6708,7 +6708,7 @@ def test_staged_batch_publishes_generated_primitive_only_when_its_batch_is_appro
     )
     assert second.status_code == 200, second.text
     assert generated_file.is_file()
-    assert generated_file.read_text(encoding="utf-8").startswith("# AIGE generated cube")
+    assert generated_file.read_text(encoding="utf-8").startswith("o AIGE_cube")
     handoff_lines = (ai_dir / "approved.plan").read_text(encoding="utf-8").splitlines()
     assert handoff_lines[0].split("\t")[2:] == ["2", "2"]
     assert handoff_lines[3] == f"SET_MESH\tPlayer\t{asset_path}"
