@@ -2145,11 +2145,13 @@ void Editor::drawAiPanel() {
                     aiTaskId_ = id;
                     aiPlanPreview_ = result;
                     aiPlanApproved_ = false;
+                    aiNextBatchReady_ = false;
                     aiJobStatus_ = "Plano gerado. Revise antes de aprovar.";
                 } else aiJobStatus_ = result;
             } else if (aiJobKind_ == 2) {
                 if (result == "APPROVED") {
                     aiPlanApproved_ = true;
+                    aiNextBatchReady_ = false;
                     aiJobStatus_ = "Plano aprovado. Aguardando a AIGE aplicar na cena...";
                     const std::string taskId = aiTaskId_;
                     aiJobKind_ = 3;
@@ -2160,15 +2162,23 @@ void Editor::drawAiPanel() {
                     aiJobStatus_ = result;
                     aiPlanApproved_ = false;
                 }
-            } else if (aiJobKind_ == 3) {
+            } else if (aiJobKind_ == 3 || aiJobKind_ == 8) {
                 if (result == "APPLIED") {
+                    aiNextBatchReady_ = false;
                     aiJobStatus_ = "Concluido! A IA aplicou as acoes na cena.";
                     aiPlanPreview_.clear();
                     aiTaskId_.clear();
                     aiPlanApproved_ = false;
+                } else if (result.rfind("BATCH_READY:", 0) == 0) {
+                    aiNextBatchReady_ = true;
+                    std::string progress = result.substr(12);
+                    std::replace(progress.begin(), progress.end(), ':', '/');
+                    aiJobStatus_ = "Lote " + progress + " concluido. Aprove o proximo lote para continuar.";
                 } else if (result == "TIMEOUT") {
+                    aiNextBatchReady_ = false;
                     aiJobStatus_ = "Plano aprovado. O editor ainda nao confirmou a aplicacao. Clique em Verificar aplicacao.";
                 } else {
+                    aiNextBatchReady_ = false;
                     aiJobStatus_ = result;
                 }
             } else if (aiJobKind_ == 4) {
@@ -2301,6 +2311,23 @@ void Editor::drawAiPanel() {
                 }
                 ImGui::EndDisabled();
             } else {
+                if (aiNextBatchReady_) {
+                    ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
+                    if (ImGui::Button("Aprovar proximo lote", ImVec2(-1.0f, 0.0f))) {
+                        const std::string taskId = aiTaskId_;
+                        aiNextBatchReady_ = false;
+                        aiJobKind_ = 8;
+                        aiJobStatus_ = "Aprovando o proximo lote e aguardando a aplicacao...";
+                        aiJob_ = std::async(std::launch::async, [taskId]() {
+                            std::string response, error;
+                            const std::wstring endpoint = L"/api/tasks/" +
+                                std::wstring(taskId.begin(), taskId.end()) + L"/approve-next-batch";
+                            if (!postOrchestrator(endpoint, "{\\"confirm\\":true}", response, error)) return error;
+                            return pollOrchestratorTask(taskId);
+                        });
+                    }
+                    ImGui::EndDisabled();
+                }
                 ImGui::BeginDisabled(playModeEnabled_ || aiJob_.valid() || aiTaskId_.empty());
                 if (ImGui::Button("Verificar aplicacao", ImVec2(-1.0f, 0.0f))) {
                     const std::string taskId = aiTaskId_;
