@@ -67,4 +67,4 @@ def test_camp_and_ruins_keep_their_existing_layout_contracts():
     assert [item["prefab_type"] for item in ruins] == [
         "wall", "wall", "rock", "crate", "watchtower"
     ]
-    assert math.hypot(*camp[0]["position"][::2]) == 1.5
+    assert math.isclose(math.hypot(*camp[0]["position"][::2]), 1.5, rel_tol=1e-6, abs_tol=1e-6)
