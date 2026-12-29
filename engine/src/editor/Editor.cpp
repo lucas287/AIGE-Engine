@@ -9,6 +9,7 @@
 #include "aige/terrain/Heightfield.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/common.hpp>
@@ -1421,8 +1422,6 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
 }
 
 void Editor::drawHierarchy(Scene& scene) {
-    ImGui::SetNextWindowPos(ImVec2(10, 60), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(240, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Hierarchy");
 
     ImGui::Text("Cena atual");
@@ -1531,8 +1530,6 @@ void Editor::drawHierarchy(Scene& scene) {
 }
 
 void Editor::drawInspector(Scene& scene) {
-    ImGui::SetNextWindowPos(ImVec2(970, 60), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(300, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Inspector");
 
     if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) {
@@ -2111,8 +2108,6 @@ void Editor::drawInspector(Scene& scene) {
 }
 
 void Editor::drawConsole() {
-    ImGui::SetNextWindowPos(ImVec2(260, 510), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(700, 180), ImGuiCond_FirstUseEver);
     ImGui::Begin("Console");
     ImGui::Text("%s", statusMessage_.c_str());
     ImGui::Text("Projeto: %s", hasProject_ ? currentProject_.name().c_str() : "Nenhum projeto aberto");
@@ -2125,7 +2120,6 @@ void Editor::drawConsole() {
 
 void Editor::drawAiPanel() {
     if (!aiPanelOpen_) return;
-    ImGui::SetNextWindowSize(ImVec2(460, 440), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Criar com IA", &aiPanelOpen_)) { ImGui::End(); return; }
     ImGui::TextWrapped("Descreva o jogo. A AIGE envia o pedido ao Orquestrador local e apresenta um plano para aprovacao.");
     ImGui::TextDisabled("A IA analisa codigo C/C++, scripts Lua, cenas e metadados de assets dentro de limites de seguranca.");
@@ -2450,8 +2444,6 @@ void Editor::drawAiPanel() {
 }
 
 void Editor::drawAssetsPanel(Scene& scene) {
-    ImGui::SetNextWindowPos(ImVec2(260, 60), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(700, 420), ImGuiCond_FirstUseEver);
     ImGui::Begin("Assets");
 
     if (!hasProject_) {
@@ -3399,11 +3391,40 @@ void Editor::render(Scene& scene) {
         }
     }
 
+    // Keep the 3D renderer visible in the central dock node and arrange editor
+    // tools around it on first launch. Existing user layouts remain untouched.
+    ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+    const ImGuiID dockspaceId = ImGui::GetID("AIGEEditorDockSpace");
     ImGui::DockSpaceOverViewport(
-        0,
-        ImGui::GetMainViewport(),
+        dockspaceId,
+        mainViewport,
         ImGuiDockNodeFlags_PassthruCentralNode
     );
+
+    ImGuiDockNode* rootDockNode = ImGui::DockBuilderGetNode(dockspaceId);
+    if (rootDockNode == nullptr || !rootDockNode->IsSplitNode()) {
+        ImGui::DockBuilderRemoveNode(dockspaceId);
+        ImGui::DockBuilderAddNode(
+            dockspaceId,
+            ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode
+        );
+        ImGui::DockBuilderSetNodeSize(dockspaceId, mainViewport->WorkSize);
+
+        ImGuiID centerNode = dockspaceId;
+        const ImGuiID leftNode = ImGui::DockBuilderSplitNode(
+            centerNode, ImGuiDir_Left, 0.19f, nullptr, &centerNode);
+        const ImGuiID rightNode = ImGui::DockBuilderSplitNode(
+            centerNode, ImGuiDir_Right, 0.23f, nullptr, &centerNode);
+        const ImGuiID bottomNode = ImGui::DockBuilderSplitNode(
+            centerNode, ImGuiDir_Down, 0.22f, nullptr, &centerNode);
+
+        ImGui::DockBuilderDockWindow("Hierarchy", leftNode);
+        ImGui::DockBuilderDockWindow("Assets", leftNode);
+        ImGui::DockBuilderDockWindow("Inspector", rightNode);
+        ImGui::DockBuilderDockWindow("Criar com IA", rightNode);
+        ImGui::DockBuilderDockWindow("Console", bottomNode);
+        ImGui::DockBuilderFinish(dockspaceId);
+    }
 
     drawHierarchy(scene);
     drawInspector(scene);
