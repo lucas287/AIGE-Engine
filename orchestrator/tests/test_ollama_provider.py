@@ -39,5 +39,6 @@ def test_ollama_provider_generates_actions_without_openai_key(monkeypatch):
     assert captured["payload"]["model"] == "llama3.1:8b"
     assert captured["payload"]["format"] == providers.ACTION_SCHEMA
     assert captured["payload"]["stream"] is False
+    assert captured["payload"]["options"]["num_ctx"] == 16384
     assert captured["timeout"] == 180.0
     assert main.GeneratePlanRequest(provider="ollama").provider == "ollama"
