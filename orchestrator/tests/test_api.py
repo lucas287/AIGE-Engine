@@ -6457,6 +6457,8 @@ def test_live_openai_provider_generates_a_playable_vertical_slice_when_opted_in(
         assert report.get("wasd_tested") is True, report
         assert report.get("jump_tested") is True, report
         assert report.get("camera_follow_tested") is True, report
+        assert report.get("combat_tested") is True, report
+        assert report.get("resource_pickup_tested") is True, report
     assert status.json()["handoff_state"] == "waiting_for_editor"
 
 def test_orchestrator_serializes_the_shared_playable_vertical_slice_fixture(tmp_path, monkeypatch):

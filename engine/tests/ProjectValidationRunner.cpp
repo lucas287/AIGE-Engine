@@ -230,6 +230,8 @@ int main(int argc, char** argv) {
     bool wasdTested = false;
     bool cameraFollowTested = false;
     bool jumpTested = false;
+    bool combatTested = false;
+    bool resourcePickupTested = false;
     float cameraFollowDistance = 0.0f;
     float cameraPositionChange = 0.0f;
     float cameraAimError = 0.0f;
@@ -423,6 +425,83 @@ int main(int argc, char** argv) {
             return fail("Player did not demonstrate a complete physics-backed jump and landing.");
         }
         jumpTested = true;
+
+        // If the generated project includes the survival combat slice, exercise
+        // its production Player/Enemy Lua scripts with a deterministic nearby target.
+        const auto findNamedEntity = [&](const std::string& expectedName) {
+            for (const aige::EntityId id : scene.entities()) {
+                const auto* entityName = scene.name(id);
+                if (entityName && entityName->value == expectedName) return id;
+            }
+            return aige::InvalidEntity;
+        };
+        const aige::EntityId enemyId = findNamedEntity("ForestEnemy");
+        if (enemyId != aige::InvalidEntity) {
+            auto* enemyHealth = scene.health(enemyId);
+            const auto* playerHealth = scene.health(playerId);
+            auto* enemyTransform = scene.transform(enemyId);
+            const auto* playerTransform = scene.transform(playerId);
+            if (!enemyHealth || !playerHealth || !enemyTransform || !playerTransform ||
+                enemyHealth->current <= 0.0f || playerHealth->current <= 0.0f) {
+                scripts.stop();
+                return fail("Survival combat validation requires living Player and ForestEnemy health components.");
+            }
+            enemyTransform->value.position = playerTransform->value.position +
+                glm::vec3(0.0f, 0.0f, 1.0f);
+            const float enemyHealthBefore = enemyHealth->current;
+            scripts.setMouseButtonDown("Left", true);
+            if (!stepFrame()) {
+                const std::string runtimeError = scripts.lastError();
+                scripts.setMouseButtonDown("Left", false);
+                scripts.stop();
+                return fail("Lua runtime failed during survival combat validation: " + runtimeError);
+            }
+            scripts.setMouseButtonDown("Left", false);
+            scripts.endInputFrame();
+            if (!(enemyHealth->current < enemyHealthBefore)) {
+                scripts.stop();
+                return fail("Player attack input did not damage the nearby ForestEnemy.");
+            }
+            combatTested = true;
+        }
+
+        // Validate a real interaction callback and inventory transfer when a
+        // generated WoodResource is present; the callback must disable it after pickup.
+        const aige::EntityId resourceId = findNamedEntity("WoodResource");
+        if (resourceId != aige::InvalidEntity) {
+            auto* resourceTransform = scene.transform(resourceId);
+            const auto* playerTransform = scene.transform(playerId);
+            const auto* resourceInteractable = scene.interactable(resourceId);
+            if (!resourceTransform || !playerTransform || !resourceInteractable ||
+                !resourceInteractable->enabled) {
+                scripts.stop();
+                return fail("Survival gathering validation requires an enabled WoodResource interactable.");
+            }
+            resourceTransform->value.position = playerTransform->value.position +
+                glm::vec3(0.5f, 0.0f, 0.0f);
+            aige::EntityId collectedTarget = aige::InvalidEntity;
+            if (!scripts.interactNearest(scene, playerId, &collectedTarget) ||
+                collectedTarget != resourceId) {
+                scripts.stop();
+                return fail("Player could not interact with the nearby WoodResource.");
+            }
+            const auto* inventory = scene.inventory(playerId);
+            const bool hasWood = inventory && std::any_of(
+                inventory->stacks.begin(), inventory->stacks.end(),
+                [](const aige::InventoryStack& stack) {
+                    return stack.itemId == "wood" && stack.quantity > 0;
+                });
+            const auto* afterPickup = scene.interactable(resourceId);
+            if (!hasWood || !afterPickup || afterPickup->enabled) {
+                scripts.stop();
+                return fail("WoodResource interaction did not award wood and disable the collected resource.");
+            }
+            if (scripts.interact(scene, resourceId, playerId)) {
+                scripts.stop();
+                return fail("Collected WoodResource remained interactable and could be harvested twice.");
+            }
+            resourcePickupTested = true;
+        }
     }
 
     while (framesExecuted < frames) {
@@ -446,6 +525,8 @@ int main(int argc, char** argv) {
               << ",\"camera_script_count\":" << cameraScriptCount
               << ",\"camera_follow_tested\":" << (cameraFollowTested ? "true" : "false")
               << ",\"jump_tested\":" << (jumpTested ? "true" : "false")
+              << ",\"combat_tested\":" << (combatTested ? "true" : "false")
+              << ",\"resource_pickup_tested\":" << (resourcePickupTested ? "true" : "false")
               << ",\"camera_follow_distance\":" << cameraFollowDistance
               << ",\"camera_position_change\":" << cameraPositionChange
               << ",\"camera_aim_error\":" << cameraAimError
