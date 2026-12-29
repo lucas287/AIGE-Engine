@@ -790,6 +790,21 @@ def read_task(task_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Task not found")
     return json.loads(path.read_text(encoding="utf-8"))
 
+
+def public_task_view(task: dict) -> dict:
+    """Omit staged executable payloads from API responses while retaining progress metadata."""
+    response = dict(task)
+    staged = task.get("staged_batch_state")
+    if isinstance(staged, dict):
+        public_staged = {
+            key: value for key, value in staged.items()
+            if key not in {"editor_actions", "generated_assets"}
+        }
+        assets = staged.get("generated_assets")
+        public_staged["generated_asset_count"] = len(assets) if isinstance(assets, dict) else 0
+        response["staged_batch_state"] = public_staged
+    return response
+
 @app.get("/api/capabilities")
 def get_capabilities():
     """Expose the same capability contract used by plan coverage validation."""
@@ -2049,7 +2064,7 @@ def get_task(task_id: str):
                                "action_count": task["applied_action_count"]})
                     else:
                         task["handoff_state"] = "batch_applied_waiting_approval"
-                return task
+                return public_task_view(task)
         published = task.get("published_batch")
         if isinstance(published, dict) and not isinstance(task.get("staged_batch_state"), dict):
             try:
@@ -3873,7 +3888,7 @@ def approve_plan(task_id: str, request: ApprovalRequest):
         audit({"event": "plan_batch_approved", "task_id": task_id,
                "batch_index": 1, "batch_count": preview["batch_count"],
                "action_count": published["action_count"]})
-        return task
+        return public_task_view(task)
 
     batch_id = f"batch-{uuid4().hex}"
     lines = [f"AIGE_APPROVED_PLAN_V2\t{batch_id}\t1\t1", task_id, str(len(editor_actions))]
@@ -4012,7 +4027,7 @@ def approve_next_batch(task_id: str, request: ApprovalRequest):
     audit({"event": "plan_batch_approved", "task_id": task_id,
            "batch_index": next_index, "batch_count": len(batches),
            "action_count": published["action_count"]})
-    return task
+    return public_task_view(task)
 
 
 app.include_router(repairs_router)
