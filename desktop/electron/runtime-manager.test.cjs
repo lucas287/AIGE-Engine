@@ -15,17 +15,17 @@ test("launches the existing Windows native editor executable", () => {
   const child = childProcess();
   const manager = createRuntimeManager({
     spawnImpl: (...args) => { calls.push(args); return child; },
-    repoRoot: "C:/AIGE",
+    repoRoot: "/repo/AIGE",
     platform: "win32",
-    existsSync: (file) => file === "C:/AIGE/engine/build/Release/aige_runtime.exe",
+    existsSync: (file) => file === "/repo/AIGE/engine/build/Release/aige_runtime.exe",
     env: { PATH: "safe-path" }
   });
   const result = manager.start();
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
-  assert.equal(calls[0][0], "C:/AIGE/engine/build/Release/aige_runtime.exe");
+  assert.equal(calls[0][0], "/repo/AIGE/engine/build/Release/aige_runtime.exe");
   assert.deepEqual(calls[0][1], []);
-  assert.equal(calls[0][2].cwd, "C:/AIGE");
+  assert.equal(calls[0][2].cwd, "/repo/AIGE");
   assert.equal(calls[0][2].env.PATH, "safe-path");
   assert.equal(manager.stop().running, false);
   assert.equal(child.killed, true);
@@ -35,7 +35,7 @@ test("does not launch when the native executable is missing", () => {
   let spawned = false;
   const manager = createRuntimeManager({
     spawnImpl: () => { spawned = true; return childProcess(); },
-    repoRoot: "C:/AIGE",
+    repoRoot: "/repo/AIGE",
     platform: "win32",
     existsSync: () => false
   });
@@ -49,7 +49,7 @@ test("does not create a second editor process when already running", () => {
   let count = 0;
   const manager = createRuntimeManager({
     spawnImpl: () => { count += 1; return childProcess(); },
-    repoRoot: "C:/AIGE",
+    repoRoot: "/repo/AIGE",
     platform: "win32",
     existsSync: () => true
   });
