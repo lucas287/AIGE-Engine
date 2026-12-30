@@ -18,6 +18,7 @@ test("launches the existing Windows native editor executable", () => {
     repoRoot: "/repo/AIGE",
     platform: "win32",
     existsSync: (file) => file === "/repo/AIGE/engine/build/Release/aige_runtime.exe",
+    statSync: () => ({ isFile: () => true }),
     env: { PATH: "safe-path" }
   });
   const result = manager.start();
@@ -56,4 +57,37 @@ test("does not create a second editor process when already running", () => {
   manager.start();
   assert.equal(manager.start().alreadyRunning, true);
   assert.equal(count, 1);
+});
+
+test("opens the selected project by passing its project.aige path to the native editor", () => {
+  const calls = [];
+  const manager = createRuntimeManager({
+    spawnImpl: (...args) => { calls.push(args); return childProcess(); },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    existsSync: (file) => file === "/repo/AIGE/engine/build/Release/aige_runtime.exe",
+    statSync: (file) => {
+      assert.equal(file, "/games/MyGame/project.aige");
+      return { isFile: () => true };
+    }
+  });
+  const result = manager.start("/games/MyGame/project.aige");
+  assert.equal(result.running, true);
+  assert.deepEqual(calls[0][1], ["--project", "/games/MyGame/project.aige"]);
+  assert.match(result.message, /projeto selecionado/);
+});
+
+test("does not launch the editor with a missing or unsafe project path", () => {
+  let spawned = false;
+  const manager = createRuntimeManager({
+    spawnImpl: () => { spawned = true; return childProcess(); },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    existsSync: () => true,
+    statSync: () => { throw new Error("not found"); }
+  });
+  const result = manager.start("/games/Missing/project.aige");
+  assert.equal(result.running, false);
+  assert.equal(spawned, false);
+  assert.match(result.message, /Projeto inválido/);
 });
