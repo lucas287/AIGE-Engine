@@ -11,7 +11,7 @@ declare global {
       startOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
-      startRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      startRuntime(projectConfigPath?: string): Promise<{ running: boolean; managed: boolean; message: string }>;
       stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
       listProjects(): Promise<Array<{ name: string; root: string; configPath: string; defaultScene: string }>>;
       openProject(): Promise<{ canceled?: boolean; name?: string; root?: string; configPath?: string; defaultScene?: string }>;
