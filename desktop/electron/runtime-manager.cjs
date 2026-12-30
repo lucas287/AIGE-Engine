@@ -8,6 +8,7 @@ function createRuntimeManager({
   existsSync = fs.existsSync,
   statSync = fs.statSync,
   executablePath,
+  workingDirectory,
   env = process.env
 }) {
   if (typeof spawnImpl !== "function") throw new TypeError("spawnImpl is required");
@@ -22,6 +23,7 @@ function createRuntimeManager({
         path.join(root, "engine", "build", "aige_runtime.exe")
       ];
   const executable = executablePath || candidates.find((candidate) => existsSync(candidate)) || candidates[0];
+  const runtimeWorkingDirectory = workingDirectory ? path.resolve(workingDirectory) : root;
   let child = null;
   let lastError = "";
 
@@ -65,7 +67,7 @@ function createRuntimeManager({
     }
     try {
       const spawned = spawnImpl(executable, args, {
-        cwd: root,
+        cwd: runtimeWorkingDirectory,
         env: { ...env },
         windowsHide: false,
         stdio: "ignore"
