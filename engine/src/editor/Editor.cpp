@@ -1638,11 +1638,23 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::Separator();
 
     ImGui::Text("Ferramenta de transformacao");
-    if (ImGui::Button("Mover (Ctrl+1)")) transformMode_ = 0;
+    const float toolSpacing = ImGui::GetStyle().ItemSpacing.x;
+    const float toolWidth = std::max(
+        1.0f, (ImGui::GetContentRegionAvail().x - toolSpacing * 2.0f) / 3.0f);
+    if (ImGui::Selectable("Mover", transformMode_ == 0, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 0;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+1");
     ImGui::SameLine();
-    if (ImGui::Button("Rotacionar (Ctrl+2)")) transformMode_ = 1;
+    if (ImGui::Selectable("Rotacionar", transformMode_ == 1, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 1;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+2");
     ImGui::SameLine();
-    if (ImGui::Button("Escala (Ctrl+3)")) transformMode_ = 2;
+    if (ImGui::Selectable("Escala", transformMode_ == 2, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 2;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+3");
 
     const char* modeName = transformMode_ == 0 ? "Mover" :
                            transformMode_ == 1 ? "Rotacionar" : "Escala";
