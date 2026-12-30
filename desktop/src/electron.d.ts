@@ -7,8 +7,8 @@ declare global {
       saveAiKey(provider: "openai" | "gemini", key: string): Promise<{ openai: boolean; gemini: boolean; encryptionAvailable: boolean }>;
       removeAiKey(provider: "openai" | "gemini"): Promise<{ openai: boolean; gemini: boolean; encryptionAvailable: boolean }>;
       testAiKey(provider: "openai" | "gemini"): Promise<{ ok: boolean; message: string }>;
-      getOrchestratorStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
-      startOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      getOrchestratorStatus(): Promise<{ running: boolean; managed: boolean; message: string; workspaceRoot?: string; workspaceConfigured?: boolean }>;
+      startOrchestrator(workspaceRoot?: string): Promise<{ running: boolean; managed: boolean; message: string; workspaceRoot?: string; workspaceConfigured?: boolean }>;
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
       startRuntime(projectConfigPath?: string): Promise<{ running: boolean; managed: boolean; message: string }>;
