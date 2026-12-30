@@ -204,3 +204,24 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
   assert.deepEqual(spawnOrder, ["/games/one", "/games/two"]);
   assert.equal(firstExited, true);
 });
+
+test("uses the bundled Python and Orchestrator directory when configured", async () => {
+  const calls = [];
+  const child = childProcess();
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => { calls.push(args); return child; },
+    keyStore: { readKey: () => null },
+    repoRoot: "/opt/AIGE/resources",
+    orchestratorDir: "/opt/AIGE/resources/orchestrator",
+    pythonPath: "/opt/AIGE/resources/python/python.exe",
+    platform: "win32",
+    fetchImpl: async () => ({ ok: true }),
+    env: {},
+    startupTimeoutMs: 100
+  });
+  const result = await manager.start("/games");
+  assert.equal(result.running, true);
+  assert.equal(calls[0][0], "/opt/AIGE/resources/python/python.exe");
+  assert.equal(calls[0][2].cwd, "/opt/AIGE/resources/orchestrator");
+  manager.stop();
+});
