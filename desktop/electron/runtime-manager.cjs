@@ -33,7 +33,7 @@ function createRuntimeManager({
     };
   }
 
-  function start(projectConfigPath) {
+  function start(projectConfigPath, taskId) {
     if (child && !child.exited) return { ...status(), alreadyRunning: true };
     lastError = "";
     if (!existsSync(executable)) {
@@ -55,6 +55,13 @@ function createRuntimeManager({
         return { running: false, managed: false, message: lastError };
       }
       args.push("--project", selectedProject);
+    }
+    if (taskId !== undefined && taskId !== null && taskId !== "") {
+      if (args.length === 0 || typeof taskId !== "string" || !/^task-[a-f0-9]{32}$/.test(taskId)) {
+        lastError = "Identificador da tarefa inválido ou projeto não selecionado."; 
+        return { running: false, managed: false, message: lastError };
+      }
+      args.push("--task", taskId);
     }
     try {
       const spawned = spawnImpl(executable, args, {
