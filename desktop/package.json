@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
-    "desktop": "electron ."
+    "desktop": "electron .",
+    "test": "node --test electron/*.test.cjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
