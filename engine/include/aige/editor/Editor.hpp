@@ -22,6 +22,7 @@ public:
     void beginFrame();
     void render(Scene& scene);
     bool openProjectFromPath(Scene& scene, const std::string& path);
+    bool loadPendingAiTask(const std::string& taskId);
     void processApprovedAiPlan(Scene& scene);
     void updatePhysics(Scene& scene, float deltaSeconds);
     void updateScripts(Scene& scene, float deltaSeconds);
