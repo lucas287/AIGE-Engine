@@ -28,7 +28,8 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs")
     }
   });
-  win.loadURL(process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5173");
+  if (app.isPackaged) win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  else win.loadURL(process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5173");
 }
 
 function registerAiKeyHandlers() {
@@ -36,10 +37,13 @@ function registerAiKeyHandlers() {
     safeStorage,
     filePath: path.join(app.getPath("userData"), "secure", "ai-credentials.json")
   });
-  const repoRoot = path.resolve(__dirname, "..", "..");
-  orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot });
+  const repoRoot = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, "..", "..");
+  const packagedOrchestrator = app.isPackaged ? path.join(process.resourcesPath, "orchestrator") : undefined;
+  const packagedPython = app.isPackaged ? path.join(process.resourcesPath, "python", "python.exe") : undefined;
+  const packagedRuntime = app.isPackaged ? path.join(process.resourcesPath, "runtime", "aige_runtime.exe") : undefined;
+  orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot, orchestratorDir: packagedOrchestrator, pythonPath: packagedPython });
   orchestratorApi = createOrchestratorApi();
-  runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
+  runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot, executablePath: packagedRuntime, workingDirectory: app.isPackaged ? path.join(process.resourcesPath, "runtime") : repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
   settingsStore = createSettingsStore({ filePath: path.join(app.getPath("userData"), "launcher-settings.json") });
   checkOllama = createOllamaHealthCheck();
