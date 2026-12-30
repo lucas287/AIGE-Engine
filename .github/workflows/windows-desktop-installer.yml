@@ -1,0 +1,77 @@
+name: Windows Desktop Installer
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "orchestrator/**"
+      - ".github/workflows/windows-desktop-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Test desktop process managers
+        working-directory: desktop
+        run: npm test
+
+      - name: Build native AIGE runtime
+        run: |
+          cmake -S engine -B engine/build -A x64
+          cmake --build engine/build --config Release --parallel 4
+          ctest --test-dir engine/build -C Release --output-on-failure
+
+      - name: Assemble bundled application resources
+        shell: pwsh
+        run: |
+          $resources = Join-Path $PWD "package/resources"
+          $pythonTarget = Join-Path $resources "python"
+          $orchestratorTarget = Join-Path $resources "orchestrator"
+          $runtimeTarget = Join-Path $resources "runtime"
+          New-Item -ItemType Directory -Force -Path $pythonTarget, $orchestratorTarget, $runtimeTarget | Out-Null
+
+          $pythonRoot = python -c "import sys; print(sys.base_prefix)"
+          Copy-Item -Path (Join-Path $pythonRoot "*") -Destination $pythonTarget -Recurse -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $pythonTarget "Lib/site-packages") | Out-Null
+          python -m pip install --disable-pip-version-check --no-warn-script-location --target (Join-Path $pythonTarget "Lib/site-packages") -r orchestrator/requirements.txt
+
+          Copy-Item -Path orchestrator/app -Destination $orchestratorTarget -Recurse -Force
+          Copy-Item -Path orchestrator/requirements.txt -Destination $orchestratorTarget -Force
+          Copy-Item -Path engine/build/Release/aige_runtime.exe -Destination $runtimeTarget -Force
+          Copy-Item -Path engine/build/Release/SDL3.dll -Destination $runtimeTarget -Force
+
+      - name: Build Windows installer
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIGE-Setup-Windows-x64
+          path: desktop/dist-installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
