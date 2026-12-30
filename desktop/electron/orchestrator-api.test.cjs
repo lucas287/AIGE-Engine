@@ -16,12 +16,12 @@ test("forwards only approved task routes to the loopback Orchestrator", async ()
   assert.deepEqual(JSON.parse(calls[0][1].body), { project: "Demo", instruction: "Create a scene" });
 });
 
-test("allows only the generate-plan and explicit approve task endpoints", async () => {
+test("allows the generate-plan endpoint but never exposes approval through Launcher IPC", async () => {
   const calls = [];
   const api = createOrchestratorApi({ fetchImpl: async (...args) => { calls.push(args); return { ok: true, status: 200, json: async () => ({}) }; } });
   assert.equal((await api.request("/api/tasks/task-0123456789abcdef0123456789abcdef/generate-plan", { provider: "ollama" })).ok, true);
-  assert.equal((await api.request("/api/tasks/task-0123456789abcdef0123456789abcdef/approve", { confirm: true })).ok, true);
-  assert.equal(calls.length, 2);
+  assert.equal((await api.request("/api/tasks/task-0123456789abcdef0123456789abcdef/approve", { confirm: true })).ok, false);
+  assert.equal(calls.length, 1);
 });
 
 test("rejects non-loopback, traversal, query-string and unsupported routes without fetching", async () => {
