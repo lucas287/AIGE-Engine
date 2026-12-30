@@ -62,7 +62,8 @@ function createOrchestratorManager({
     }
     if (child && !child.exited) {
       if (!requestedWorkspace || child.workspaceRoot === requestedWorkspace) return { ...status(), alreadyRunning: true };
-      stop();
+      const stopped = await stopForRestart();
+      if (!stopped) return { ...status(), running: true, managed: true, message: lastError };
     }
     if (startPromise) return startPromise;
     startPromise = startInternal(requestedWorkspace);
@@ -157,6 +158,23 @@ function createOrchestratorManager({
     return { running: false, managed: false, message: lastError };
   }
 
+  async function stopForRestart() {
+    const record = child;
+    if (!record || record.exited) { child = null; return true; }
+    try { record.process.kill(); } catch {
+      lastError = "Não foi possível encerrar o Orchestrator antes de trocar a pasta de projetos."; 
+      return false;
+    }
+    const deadline = Date.now() + Math.min(startupTimeoutMs, 5000);
+    while (!record.exited && Date.now() < deadline) await sleep(50);
+    if (!record.exited) {
+      lastError = "O Orchestrator antigo ainda está encerrando. Aguarde alguns segundos e tente novamente."; 
+      return false;
+    }
+    if (child === record) child = null;
+    return true;
+  }
+
   function stop() {
     if (!child || child.exited) {
       child = null;
@@ -165,7 +183,6 @@ function createOrchestratorManager({
     }
     try {
       child.process.kill();
-      child.exited = true;
       child = null;
       lastError = "Orchestrator encerrado pelo Launcher.";
       return { running: false, managed: false, message: lastError };
