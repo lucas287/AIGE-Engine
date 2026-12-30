@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Bot, Box, Code2, FolderOpen, Play, Settings, Sparkles, Terminal, Eye, EyeOff, KeyRound, CheckCircle2, CircleAlert, Trash2, Wifi } from "lucide-react";
+import { Bot, Box, Code2, FolderOpen, Play, Settings, Sparkles, Terminal, Eye, EyeOff, KeyRound, CheckCircle2, CircleAlert, Trash2, Wifi, Square } from "lucide-react";
 
 type Provider = "openai" | "gemini";
 type KeyStatus = { openai: boolean; gemini: boolean; encryptionAvailable: boolean };
+type ServiceStatus = { running: boolean; managed: boolean; message: string };
 const providerNames: Record<Provider, string> = { openai: "OpenAI", gemini: "Google Gemini" };
 
 export default function App() {
@@ -14,12 +15,30 @@ export default function App() {
  const [visible,setVisible]=useState<Record<Provider,boolean>>({openai:false,gemini:false});
  const [busy,setBusy]=useState<Provider|null>(null);
  const [notice,setNotice]=useState("");
+ const [service,setService]=useState<ServiceStatus>({running:false,managed:false,message:"Orchestrator ainda não iniciado."});
+ const [serviceBusy,setServiceBusy]=useState(false);
 
- useEffect(()=>{ void refreshKeyStatus(); },[]);
+ useEffect(()=>{ void refreshKeyStatus(); void refreshServiceStatus(); },[]);
  async function refreshKeyStatus(){
   if(!window.aige){setNotice("Configuração segura disponível somente no aplicativo desktop.");return;}
   try{setKeys(await window.aige.getAiKeyStatus());}
   catch{setNotice("Não foi possível consultar o armazenamento seguro.");}
+ }
+ async function refreshServiceStatus(){
+  try{const next=await window.aige?.getOrchestratorStatus();if(next)setService(next);}
+  catch{setService({running:false,managed:false,message:"Não foi possível consultar o Orchestrator."});}
+ }
+ async function startService(){
+  setServiceBusy(true);
+  try{const next=await window.aige?.startOrchestrator();if(!next)throw new Error("API desktop indisponível.");setService(next);setStatus(next.message);}
+  catch(error){setStatus(error instanceof Error?error.message:"Falha ao iniciar o Orchestrator.");}
+  finally{setServiceBusy(false);}
+ }
+ async function stopService(){
+  setServiceBusy(true);
+  try{const next=await window.aige?.stopOrchestrator();if(!next)throw new Error("API desktop indisponível.");setService(next);setStatus(next.message);}
+  catch(error){setStatus(error instanceof Error?error.message:"Falha ao encerrar o Orchestrator.");}
+  finally{setServiceBusy(false);}
  }
  async function saveKey(provider:Provider){
   setBusy(provider);setNotice("");
@@ -40,9 +59,16 @@ export default function App() {
   finally{setBusy(null);}
  }
  async function submit(){
-  if(!prompt.trim())return; setStatus("Registrando tarefa…");
-  try{const r=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"meu-primeiro-jogo",instruction:prompt})});const d=await r.json();setStatus(d.message||d.status);}
-  catch{setStatus("Orquestrador offline. O Launcher ainda não está iniciando o serviço automaticamente.");}
+  if(!prompt.trim())return;
+  setStatus("Verificando Orchestrator…");
+  try{
+   const ready=await window.aige?.startOrchestrator();
+   if(!ready?.running){setService(ready||{running:false,managed:false,message:"Launcher indisponível."});setStatus(ready?.message||"Não foi possível iniciar o Orchestrator.");return;}
+   setService(ready);
+   const response=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"meu-primeiro-jogo",instruction:prompt})});
+   if(!response.ok)throw new Error(`Orchestrator respondeu com HTTP ${response.status}.`);
+   const data=await response.json();setStatus(data.message||data.status||"Tarefa enviada.");
+  }catch(error){setStatus(error instanceof Error?error.message:"Não foi possível enviar a tarefa.");}
  }
  function providerCard(provider:Provider){
   const saved=keys[provider];const name=providerNames[provider];
@@ -64,9 +90,11 @@ export default function App() {
      {notice&&<div className="notice" role="status"><CheckCircle2/>{notice}</div>}
     </div>
     <footer><span>● AIGE LOCAL</span><span>CHAVES PROTEGIDAS PELO WINDOWS</span></footer>
-   </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" onClick={()=>setStatus("Runtime nativo será iniciado pelo Launcher.")}><Play/> Executar</button></div>
+   </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" onClick={()=>setStatus("O runtime nativo C++ ainda será conectado ao Launcher.")}><Play/> Executar</button></div>
     <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>O Editor 3D nativo será aberto pelo Launcher.</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
-    <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>OpenAI</b><small>{keys.openai?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.openai?"CONFIGURADO":"PENDENTE"}</em></div><div className="agent"><span className="bubble claude">G</span><div><b>Google Gemini</b><small>{keys.gemini?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.gemini?"CONFIGURADO":"PENDENTE"}</em></div><div className="status"><b>STATUS DO PROJETO</b><p>{status}</p></div><label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
+    <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>OpenAI</b><small>{keys.openai?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.openai?"CONFIGURADO":"PENDENTE"}</em></div><div className="agent"><span className="bubble claude">G</span><div><b>Google Gemini</b><small>{keys.gemini?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.gemini?"CONFIGURADO":"PENDENTE"}</em></div>
+     <div className="status"><b>ORCHESTRATOR · {service.running?"ONLINE":"OFFLINE"}</b><p>{service.message}</p><div className="provider-actions"><button className="primary-action" disabled={serviceBusy||service.running} onClick={()=>void startService()}><Play/> Iniciar serviço</button><button className="secondary-action" disabled={serviceBusy||!service.running||!service.managed} onClick={()=>void stopService()}><Square/> Encerrar</button></div></div>
+     <label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" disabled={!prompt.trim()} onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
     <footer><span>● AIGE LOCAL</span><span>C++20 · LUA 5.4 · PYTHON · REACT</span></footer>
    </section>}
   </div>
