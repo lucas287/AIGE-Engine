@@ -52,6 +52,13 @@ export default function App() {
   try{await window.aige?.setDefaultProvider(provider);}catch{setNotice("A preferência não pôde ser salva. Ela será redefinida na próxima abertura.");}
  }
 
+ async function testOllama(){
+  setOllamaChecking(true);setOllamaCheck(null);
+  try{const result=await window.aige?.checkOllama();if(!result)throw new Error("Diagnóstico disponível somente no aplicativo desktop.");setOllamaCheck(result);}
+  catch(error){setOllamaCheck({ok:false,message:error instanceof Error?error.message:"Não foi possível verificar o Ollama."});}
+  finally{setOllamaChecking(false);}
+ }
+
  async function refreshKeyStatus(){if(!window.aige){setNotice("Configuração segura disponível somente no aplicativo desktop.");return;}try{setKeys(await window.aige.getAiKeyStatus());}catch{setNotice("Não foi possível consultar o armazenamento seguro.");}}
  async function refreshServiceStatus(){try{const next=await window.aige?.getOrchestratorStatus();if(next)setService(next);}catch{setService({running:false,managed:false,message:"Não foi possível consultar o Orchestrator."});}}
  async function startService(workspaceRoot?:string){setServiceBusy(true);try{const next=await window.aige?.startOrchestrator(workspaceRoot);if(!next)throw new Error("API desktop indisponível.");setService(next);setStatus(next.message);}catch(error){setStatus(error instanceof Error?error.message:"Falha ao iniciar o Orchestrator.");}finally{setServiceBusy(false);}}
