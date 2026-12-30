@@ -17,7 +17,7 @@ function readProject(configPath) {
   const unescape = value => value.replace(/\\(["\\])/g, "$1");
   const name = unescape(nameMatch[1]);
   const defaultScene = unescape(sceneMatch[1]);
-  if (!NAME.test(name) || !defaultScene || path.isAbsolute(defaultScene) ||
+  if (!validProjectName(name) || !defaultScene || path.isAbsolute(defaultScene) ||
       defaultScene.split(/[\\/]/).includes("..") || path.extname(defaultScene) !== ".aige") {
     throw new Error("O arquivo do projeto contém configurações inválidas.");
   }
@@ -32,10 +32,13 @@ function readProject(configPath) {
 
 function createProject({ parentDirectory, name }) {
   const projectName = typeof name === "string" ? name.trim() : "";
-  if (!NAME.test(projectName)) throw new Error("O nome deve ter de 1 a 127 caracteres e não pode conter quebras de linha.");
+  if (!validProjectName(projectName)) throw new Error("Nome inválido. Evite caracteres \\/ : * ? \\" < > |, nomes reservados do Windows e pontos ou espaços no final.");
   if (!parentDirectory || !path.isAbsolute(parentDirectory)) throw new Error("Escolha uma pasta de destino válida.");
   const root = path.join(path.resolve(parentDirectory), projectName);
-  if (fs.existsSync(path.join(root, CONFIG))) throw new Error("Já existe um projeto AIGE nessa pasta.");
+  if (fs.existsSync(root)) {
+    if (fs.existsSync(path.join(root, CONFIG))) throw new Error("Já existe um projeto AIGE com esse nome. Escolha outro nome.");
+    throw new Error("A pasta de destino já existe. Escolha outro nome ou outra pasta para não misturar arquivos.");
+  }
   fs.mkdirSync(root, { recursive: true });
   for (const folder of ["Assets", "Scenes", "Scripts"]) fs.mkdirSync(path.join(root, folder), { recursive: true });
   const escaped = projectName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
