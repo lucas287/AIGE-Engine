@@ -7,8 +7,9 @@
 #include "aige/core/Log.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <string>
 
-int main() {
+int main(int argc, char** argv) {
     // Inicializa a janela
     aige::Window window;
 
@@ -75,6 +76,16 @@ int main() {
         renderer.shutdown();
         window.destroy();
         return 1;
+    }
+
+    // The Launcher can pass the selected project without replacing the native editor.
+    if (argc >= 3 && std::string(argv[1]) == "--project") {
+        if (!editor.openProjectFromPath(scene, argv[2])) {
+            aige::log(
+                aige::LogLevel::Warning,
+                "Could not open the project passed by the Launcher."
+            );
+        }
     }
 
     // Loop principal
