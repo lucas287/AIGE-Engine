@@ -281,7 +281,7 @@ end
             response = httpx.post(
                 f"{base_url}/api/chat",
                 json=ollama_payload,
-                timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "600")),
+                timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180")),
             )
             response.raise_for_status()
             content = response.json()["message"]["content"]
