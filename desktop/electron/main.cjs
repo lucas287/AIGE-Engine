@@ -7,6 +7,7 @@ const { createRuntimeManager } = require("./runtime-manager.cjs");
 const { createOrchestratorApi } = require("./orchestrator-api.cjs");
 const { createProjectManager } = require("./project-manager.cjs");
 const { createSettingsStore } = require("./settings-store.cjs");
+const { createOllamaHealthCheck } = require("./ollama-health.cjs");
 
 let keyStore;
 let orchestrator;
@@ -14,6 +15,7 @@ let runtimeManager;
 let projectManager;
 let orchestratorApi;
 let settingsStore;
+let checkOllama;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -40,7 +42,9 @@ function registerAiKeyHandlers() {
   runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
   settingsStore = createSettingsStore({ filePath: path.join(app.getPath("userData"), "launcher-settings.json") });
+  checkOllama = createOllamaHealthCheck();
 
+  ipcMain.handle("aige:providers:check-ollama", () => checkOllama());
   ipcMain.handle("aige:settings:read", () => settingsStore.read());
   ipcMain.handle("aige:settings:default-provider", (_event, provider) => settingsStore.saveDefaultProvider(provider));
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
