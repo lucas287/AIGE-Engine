@@ -1045,6 +1045,65 @@ bool Editor::openProjectFromPath(Scene& scene, const std::string& path) {
     return true;
 }
 
+bool Editor::loadPendingAiTask(const std::string& taskId) {
+    const auto invalidTask = [&]() {
+        statusMessage_ = "A tarefa recebida pelo Launcher possui um identificador invalido."; 
+        return false;
+    };
+    if (!hasProject_ || taskId.size() != 37 || taskId.rfind("task-", 0) != 0) return invalidTask();
+    for (size_t index = 5; index < taskId.size(); ++index) {
+        if (!std::isxdigit(static_cast<unsigned char>(taskId[index]))) return invalidTask();
+    }
+
+    std::string response, error;
+    const std::wstring endpoint = L"/api/tasks/" + std::wstring(taskId.begin(), taskId.end());
+    if (!postOrchestrator(endpoint, "", response, error, L"GET")) {
+        statusMessage_ = "Nao foi possivel carregar o plano gerado pelo Launcher: " + error;
+        return false;
+    }
+    if (readJsonString(response, "status") != "planned") {
+        statusMessage_ = "A tarefa do Launcher nao possui um plano pendente para revisao."; 
+        return false;
+    }
+    const std::string plan = readJsonValue(response, "plan");
+    if (plan.empty() || plan == "[]") {
+        statusMessage_ = "A tarefa do Launcher nao contem acoes para revisar."; 
+        return false;
+    }
+
+    std::error_code pathError;
+    const auto taskRoot = std::filesystem::weakly_canonical(
+        std::filesystem::path(readJsonString(response, "project_root")), pathError);
+    if (pathError || taskRoot.empty()) {
+        statusMessage_ = "Nao foi possivel validar o projeto associado ao plano."; 
+        return false;
+    }
+    const auto editorRoot = std::filesystem::weakly_canonical(currentProject_.rootPath(), pathError);
+    if (pathError || editorRoot.empty()) {
+        statusMessage_ = "Nao foi possivel validar o projeto aberto no Editor."; 
+        return false;
+    }
+    auto normalize = [](std::filesystem::path value) {
+        std::string text = value.lexically_normal().generic_string();
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
+            return static_cast<char>(std::tolower(ch));
+        });
+        return text;
+    };
+    if (normalize(taskRoot) != normalize(editorRoot)) {
+        statusMessage_ = "O plano pertence a outro projeto. Abra o projeto correto antes de revisar."; 
+        return false;
+    }
+
+    aiTaskId_ = taskId;
+    aiPlanPreview_ = response;
+    aiPlanApproved_ = false;
+    aiNextBatchReady_ = false;
+    aiJobStatus_ = "Plano gerado pelo Launcher. Revise as acoes e aprove no Editor para aplicar."; 
+    statusMessage_ = aiJobStatus_;
+    return true;
+}
+
 bool Editor::saveSceneToPath(Scene& scene, const std::string& path) {
     if (playModeEnabled_) {
         statusMessage_ = "Pare o jogo antes de salvar a cena.";
