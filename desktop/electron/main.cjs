@@ -6,12 +6,14 @@ const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
 const { createRuntimeManager } = require("./runtime-manager.cjs");
 const { createOrchestratorApi } = require("./orchestrator-api.cjs");
 const { createProjectManager } = require("./project-manager.cjs");
+const { createSettingsStore } = require("./settings-store.cjs");
 
 let keyStore;
 let orchestrator;
 let runtimeManager;
 let projectManager;
 let orchestratorApi;
+let settingsStore;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -37,7 +39,10 @@ function registerAiKeyHandlers() {
   orchestratorApi = createOrchestratorApi();
   runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
+  settingsStore = createSettingsStore({ filePath: path.join(app.getPath("userData"), "launcher-settings.json") });
 
+  ipcMain.handle("aige:settings:read", () => settingsStore.read());
+  ipcMain.handle("aige:settings:default-provider", (_event, provider) => settingsStore.saveDefaultProvider(provider));
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
   ipcMain.handle("aige:ai-keys:save", (_event, provider, key) => keyStore.save(provider, key));
   ipcMain.handle("aige:ai-keys:remove", (_event, provider) => keyStore.remove(provider));
