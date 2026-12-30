@@ -38,19 +38,14 @@ export default function App() {
  async function openProject(){setProjectBusy(true);try{const next=await window.aige?.openProject();if(next&&!next.canceled&&next.root){setActiveProject(next as Project);setProjectMessage("Projeto aberto no Launcher.");await refreshProjects();}}catch(error){setProjectMessage(error instanceof Error?error.message:"Falha ao abrir projeto.");}finally{setProjectBusy(false);}}
  async function createProject(){setProjectBusy(true);try{const location=await window.aige?.chooseProjectCreateLocation();if(!location||location.canceled||!location.parentDirectory)return;const name=window.prompt("Nome do novo projeto AIGE:","Meu Jogo");if(!name)return;const next=await window.aige?.createProject(location.parentDirectory,name);if(next){setActiveProject(next);setProjectMessage("Projeto criado e selecionado.");await refreshProjects();}}catch(error){setProjectMessage(error instanceof Error?error.message:"Falha ao criar projeto.");}finally{setProjectBusy(false);}}
  async function loadLauncherSettings(){
+  let savedKeys:KeyStatus|undefined;
+  try{savedKeys=await window.aige?.getAiKeyStatus();if(savedKeys)setKeys(savedKeys);}
+  catch{setNotice("Não foi possível consultar o armazenamento seguro de chaves.");}
   try{
-   const [savedKeys,settings]=await Promise.all([window.aige?.getAiKeyStatus(),window.aige?.getSettings()]);
-   if(savedKeys)setKeys(savedKeys);
+   const settings=await window.aige?.getSettings();
    if(settings){const requested=settings.defaultProvider;const available=requested==="ollama"||(requested==="openai"&&savedKeys?.openai)||(requested==="gemini"&&savedKeys?.gemini);const resolved=available?requested:"ollama";setAiProvider(resolved);if(resolved!==requested)await window.aige?.setDefaultProvider(resolved);}
-  }catch{setNotice("Não foi possível carregar as preferências do Launcher. Ollama continua selecionado.");}
+  }catch{setAiProvider("ollama");setNotice("Não foi possível carregar as preferências. Ollama continua selecionado.");}
  }
- async function testOllama(){
-  setOllamaChecking(true);setOllamaCheck(null);
-  try{const result=await window.aige?.checkOllama();if(!result)throw new Error("Diagnóstico disponível somente no aplicativo desktop.");setOllamaCheck(result);}
-  catch(error){setOllamaCheck({ok:false,message:error instanceof Error?error.message:"Não foi possível verificar o Ollama."});}
-  finally{setOllamaChecking(false);}
- }
-
  async function changeAiProvider(provider:AiProvider){
   if(provider!=="ollama"&&!keys[provider]){setStatus("Configure a chave API desse provedor antes de selecioná-lo.");return;}
   setAiProvider(provider);
