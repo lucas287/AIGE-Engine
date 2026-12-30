@@ -10,6 +10,9 @@ declare global {
       getOrchestratorStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
       startOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      startRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
     };
   }
 }
