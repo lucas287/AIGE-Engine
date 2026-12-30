@@ -6,7 +6,7 @@ type AiProvider = Provider | "ollama";
 type PlannedAction = { type: string; name?: string; entity_id?: string; script_path?: string };
 type KeyStatus = { openai: boolean; gemini: boolean; encryptionAvailable: boolean };
 type ServiceStatus = { running: boolean; managed: boolean; message: string; workspaceRoot?: string; workspaceConfigured?: boolean };
-type Project = { name: string; root: string; configPath: string; defaultScene: string };
+type Project = { name: string; root: string; workspaceRoot: string; configPath: string; defaultScene: string };
 const providerNames: Record<Provider, string> = { openai: "OpenAI", gemini: "Google Gemini" };
 
 export default function App() {
@@ -43,7 +43,7 @@ export default function App() {
  async function saveKey(provider:Provider){setBusy(provider);setNotice("");try{const next=await window.aige?.saveAiKey(provider,drafts[provider]);if(!next)throw new Error("API desktop indisponível.");setKeys(next);setDrafts(current=>({...current,[provider]:""}));setNotice(`Chave de ${providerNames[provider]} salva com proteção do Windows.`);}catch(error){setNotice(error instanceof Error?error.message:"Falha ao salvar a chave.");}finally{setBusy(null);}}
  async function removeKey(provider:Provider){setBusy(provider);setNotice("");try{const next=await window.aige?.removeAiKey(provider);if(!next)throw new Error("API desktop indisponível.");setKeys(next);setDrafts(current=>({...current,[provider]:""}));setNotice(`Chave de ${providerNames[provider]} removida.`);}catch(error){setNotice(error instanceof Error?error.message:"Falha ao remover a chave.");}finally{setBusy(null);}}
  async function testKey(provider:Provider){setBusy(provider);setNotice("");try{const result=await window.aige?.testAiKey(provider);if(!result)throw new Error("API desktop indisponível.");setNotice(result.message);}catch(error){setNotice(error instanceof Error?error.message:"Falha ao testar a conexão.");}finally{setBusy(null);}}
- function workspaceForProject(project:Project){return project.root.replace(/[\\/][^\\/]+$/,"")||project.root;}
+ function workspaceForProject(project:Project){return project.workspaceRoot;}
  async function submit(){
   if(!prompt.trim()||!activeProject)return;
   if(aiProvider==="openai"&&!keys.openai){setStatus("Configure uma chave OpenAI nas Configurações antes de gerar.");return;}
