@@ -59,6 +59,33 @@ int main() {
           settingsReloaded.defaultScene() == "Scenes/Intro.aige",
           "persist edited project name and default scene");
 
+    aige::Project prototypeProject;
+    aige::Project officialProject;
+    check(aige::Project::createInParent(testRoot, "Prototype", prototypeProject, &error),
+          "create first project inside shared parent folder");
+    check(aige::Project::createInParent(testRoot, "Official Game", officialProject, &error),
+          "create second project with a different name in the same parent folder");
+    check(prototypeProject.rootPath() != officialProject.rootPath() &&
+          fs::is_regular_file(prototypeProject.configPath()) &&
+          fs::is_regular_file(officialProject.configPath()),
+          "keep differently named projects in separate project folders");
+    const fs::path occupiedDirectory = testRoot / "Already Here";
+    fs::create_directory(occupiedDirectory, ec);
+    std::ofstream(occupiedDirectory / "keep.txt") << "preserve";
+    aige::Project occupiedProject;
+    check(!aige::Project::createInParent(testRoot, "Already Here", occupiedProject, &error),
+          "refuse to adopt an existing non-project folder");
+    check(fs::is_regular_file(occupiedDirectory / "keep.txt"),
+          "preserve files in an existing folder when project creation is rejected");
+
+    aige::Project repeatedProject;
+    check(!aige::Project::createInParent(testRoot, "Prototype", repeatedProject, &error),
+          "prevent overwriting a project with the same name");
+    check(!aige::Project::createInParent(testRoot, "../Outside", repeatedProject, &error),
+          "reject project names that could escape the parent folder");
+    check(!aige::Project::createInParent(testRoot, "CON", repeatedProject, &error),
+          "reject reserved Windows device names");
+
     aige::Project duplicate;
     check(!aige::Project::create(projectDir, "Duplicate", duplicate, &error),
           "refuse to overwrite an existing project");

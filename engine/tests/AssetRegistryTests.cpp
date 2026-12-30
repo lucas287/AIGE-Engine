@@ -132,6 +132,16 @@ int main() {
     expect(organizedTexturePath.generic_string() == "Textures/bark.png",
            "organized texture import uses the Textures category");
 
+    const auto duplicateOrganizedTexture = root / "External" / "bark.png";
+    std::filesystem::path duplicateOrganizedTexturePath;
+    expect(aige::AssetRegistry::importFile(duplicateOrganizedTexture, root / "Assets",
+           duplicateOrganizedTexturePath, &error, true),
+           "duplicate organized texture import succeeds");
+    expect(duplicateOrganizedTexturePath.generic_string() == "Textures/bark_1.png",
+           "duplicate organized imports keep their category and receive a unique suffix");
+    expect(std::filesystem::exists(root / "Assets" / "Textures" / "bark_1.png"),
+           "duplicate organized asset is stored in the correct category");
+
     std::filesystem::path rejectedPath;
     expect(!aige::AssetRegistry::importFile(root / "Assets" / "Notes" / "readme.txt",
            root / "Assets", rejectedPath, &error),
