@@ -968,7 +968,7 @@ bool Editor::createProjectFromForm(Scene& scene) {
     }
     Project created;
     std::string error;
-    if (!Project::create(newProjectLocation_, newProjectName_, created, &error)) {
+    if (!Project::createInParent(newProjectLocation_, newProjectName_, created, &error)) {
         statusMessage_ = "Nao foi possivel criar o projeto: " + error;
         return false;
     }
@@ -1390,8 +1390,8 @@ void Editor::drawProjectDialog(Scene& scene) {
         ImGui::SetNextItemWidth(420.0f);
         ImGui::InputText("Nome do projeto", newProjectName_, sizeof(newProjectName_));
         ImGui::SetNextItemWidth(420.0f);
-        ImGui::InputText("Pasta de destino", newProjectLocation_, sizeof(newProjectLocation_));
-        ImGui::TextDisabled("A AIGE criara Assets, Scenes e Scripts.");
+        ImGui::InputText("Pasta onde salvar os projetos", newProjectLocation_, sizeof(newProjectLocation_));
+        ImGui::TextDisabled("Cada projeto sera criado em uma subpasta com o nome informado. Voce pode manter varios projetos nesta mesma pasta.");
         if (ImGui::Button("Criar e abrir", ImVec2(150, 0))) {
             if (createProjectFromForm(scene)) ImGui::CloseCurrentPopup();
         }
