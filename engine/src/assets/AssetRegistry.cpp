@@ -163,9 +163,12 @@ bool AssetRegistry::scan(
     }
 
     std::error_code ec;
-    if (assetsDirectory.empty() ||
-        !std::filesystem::is_directory(assetsDirectory, ec) || ec) {
+    if (assetsDirectory.empty()) {
         setError(error, "Assets directory does not exist or is not accessible.");
+        return false;
+    }
+    if (!ensureDirectoryIsNotSymlink(
+            assetsDirectory, "Assets directory is unsafe", error)) {
         return false;
     }
 
