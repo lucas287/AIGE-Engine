@@ -10,5 +10,9 @@ contextBridge.exposeInMainWorld("aige", {
   stopOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:stop"),
   getRuntimeStatus: () => ipcRenderer.invoke("aige:runtime:status"),
   startRuntime: () => ipcRenderer.invoke("aige:runtime:start"),
-  stopRuntime: () => ipcRenderer.invoke("aige:runtime:stop"),\n  listProjects: () => ipcRenderer.invoke("aige:projects:list"),\n  openProject: () => ipcRenderer.invoke("aige:projects:open"),\n  chooseProjectCreateLocation: () => ipcRenderer.invoke("aige:projects:choose-create-location"),\n  createProject: (parentDirectory, name) => ipcRenderer.invoke("aige:projects:create", parentDirectory, name)
+  stopRuntime: () => ipcRenderer.invoke("aige:runtime:stop"),
+  listProjects: () => ipcRenderer.invoke("aige:projects:list"),
+  openProject: () => ipcRenderer.invoke("aige:projects:open"),
+  chooseProjectCreateLocation: () => ipcRenderer.invoke("aige:projects:choose-create-location"),
+  createProject: (parentDirectory, name) => ipcRenderer.invoke("aige:projects:create", parentDirectory, name)
 });
