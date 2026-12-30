@@ -1,8 +1,11 @@
 const { app, BrowserWindow, ipcMain, safeStorage } = require("electron");
+const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
+const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
 
 let keyStore;
+let orchestrator;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -22,6 +25,11 @@ function registerAiKeyHandlers() {
   keyStore = createKeyStore({
     safeStorage,
     filePath: path.join(app.getPath("userData"), "secure", "ai-credentials.json")
+  });
+  orchestrator = createOrchestratorManager({
+    spawnImpl: spawn,
+    keyStore,
+    repoRoot: path.resolve(__dirname, "..", "..")
   });
 
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
@@ -50,10 +58,15 @@ function registerAiKeyHandlers() {
       return { ok: false, message: "Não foi possível conectar ao provedor. Verifique a internet e tente novamente." };
     }
   });
+
+  ipcMain.handle("aige:orchestrator:status", () => orchestrator.status());
+  ipcMain.handle("aige:orchestrator:start", () => orchestrator.start());
+  ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
 }
 
 app.whenReady().then(() => {
   registerAiKeyHandlers();
   createWindow();
 });
+app.on("before-quit", () => { if (orchestrator) orchestrator.stop(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
