@@ -6,6 +6,7 @@ function createOrchestratorManager({
   fetchImpl = fetch,
   keyStore,
   repoRoot,
+  orchestratorDir: configuredOrchestratorDir,
   platform = process.platform,
   env = process.env,
   statSync = fs.statSync,
@@ -19,7 +20,7 @@ function createOrchestratorManager({
   if (!keyStore || typeof keyStore.readKey !== "function") throw new TypeError("keyStore is required");
 
   const root = path.resolve(repoRoot);
-  const orchestratorDir = path.join(root, "orchestrator");
+  const orchestratorDir = configuredOrchestratorDir ? path.resolve(configuredOrchestratorDir) : path.join(root, "orchestrator");
   const executable = pythonPath || env.AIGE_PYTHON || path.join(
     orchestratorDir, ".venv", platform === "win32" ? "Scripts" : "bin",
     platform === "win32" ? "python.exe" : "python"
