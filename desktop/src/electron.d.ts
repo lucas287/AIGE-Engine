@@ -12,7 +12,7 @@ declare global {
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
       startRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
-      stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;\n      listProjects(): Promise<Array<{ name: string; root: string; configPath: string; defaultScene: string }>>;\n      openProject(): Promise<{ canceled?: boolean; name?: string; root?: string; configPath?: string; defaultScene?: string }>;\n      chooseProjectCreateLocation(): Promise<{ canceled?: boolean; needsName?: boolean; parentDirectory?: string }>;\n      createProject(parentDirectory: string, name: string): Promise<{ name: string; root: string; configPath: string; defaultScene: string }>;
     };
   }
 }
