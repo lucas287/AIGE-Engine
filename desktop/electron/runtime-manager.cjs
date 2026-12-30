@@ -6,6 +6,7 @@ function createRuntimeManager({
   repoRoot,
   platform = process.platform,
   existsSync = fs.existsSync,
+  statSync = fs.statSync,
   executablePath,
   env = process.env
 }) {
@@ -32,15 +33,31 @@ function createRuntimeManager({
     };
   }
 
-  function start() {
+  function start(projectConfigPath) {
     if (child && !child.exited) return { ...status(), alreadyRunning: true };
     lastError = "";
     if (!existsSync(executable)) {
       lastError = "Editor nativo não encontrado. Compile o alvo aige_runtime no projeto AIGE.";
       return { running: false, managed: false, message: lastError };
     }
+    const args = [];
+    if (projectConfigPath !== undefined && projectConfigPath !== null && projectConfigPath !== "") {
+      const selectedProject = path.resolve(String(projectConfigPath));
+      let validProjectFile = false;
+      try {
+        validProjectFile = path.basename(selectedProject).toLowerCase() === "project.aige" &&
+          statSync(selectedProject).isFile();
+      } catch {
+        validProjectFile = false;
+      }
+      if (!path.isAbsolute(String(projectConfigPath)) || !validProjectFile) {
+        lastError = "Projeto inválido. Selecione um arquivo project.aige válido antes de abrir o Editor.";
+        return { running: false, managed: false, message: lastError };
+      }
+      args.push("--project", selectedProject);
+    }
     try {
-      const spawned = spawnImpl(executable, [], {
+      const spawned = spawnImpl(executable, args, {
         cwd: root,
         env: { ...env },
         windowsHide: false,
@@ -50,7 +67,7 @@ function createRuntimeManager({
       child = record;
       spawned.once("exit", () => { record.exited = true; });
       spawned.once("error", () => { record.exited = true; });
-      return { running: true, managed: true, message: "Editor nativo da AIGE iniciado." };
+      return { running: true, managed: true, message: args.length ? "Editor nativo iniciado com o projeto selecionado." : "Editor nativo da AIGE iniciado." };
     } catch {
       lastError = "Não foi possível iniciar o Editor nativo da AIGE.";
       return { running: false, managed: false, message: lastError };
