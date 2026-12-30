@@ -91,3 +91,32 @@ test("does not launch the editor with a missing or unsafe project path", () => {
   assert.equal(spawned, false);
   assert.match(result.message, /Projeto inválido/);
 });
+
+test("passes a validated pending AI task to the native editor with its project", () => {
+  const calls = [];
+  const manager = createRuntimeManager({
+    spawnImpl: (...args) => { calls.push(args); return childProcess(); },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    existsSync: (file) => file === "/repo/AIGE/engine/build/Release/aige_runtime.exe",
+    statSync: () => ({ isFile: () => true })
+  });
+  const result = manager.start("/games/MyGame/project.aige", "task-0123456789abcdef0123456789abcdef");
+  assert.equal(result.running, true);
+  assert.deepEqual(calls[0][1], ["--project", "/games/MyGame/project.aige", "--task", "task-0123456789abcdef0123456789abcdef"]);
+});
+
+test("rejects a malformed task identifier before starting the native editor", () => {
+  let spawned = false;
+  const manager = createRuntimeManager({
+    spawnImpl: () => { spawned = true; return childProcess(); },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    existsSync: () => true,
+    statSync: () => ({ isFile: () => true })
+  });
+  const result = manager.start("/games/MyGame/project.aige", "task-invalid");
+  assert.equal(result.running, false);
+  assert.equal(spawned, false);
+  assert.match(result.message, /Identificador da tarefa inválido/);
+});

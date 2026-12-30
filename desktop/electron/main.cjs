@@ -4,12 +4,18 @@ const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
 const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
 const { createRuntimeManager } = require("./runtime-manager.cjs");
+const { createOrchestratorApi } = require("./orchestrator-api.cjs");
 const { createProjectManager } = require("./project-manager.cjs");
+const { createSettingsStore } = require("./settings-store.cjs");
+const { createOllamaHealthCheck } = require("./ollama-health.cjs");
 
 let keyStore;
 let orchestrator;
 let runtimeManager;
 let projectManager;
+let orchestratorApi;
+let settingsStore;
+let checkOllama;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -32,9 +38,15 @@ function registerAiKeyHandlers() {
   });
   const repoRoot = path.resolve(__dirname, "..", "..");
   orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot });
+  orchestratorApi = createOrchestratorApi();
   runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
+  settingsStore = createSettingsStore({ filePath: path.join(app.getPath("userData"), "launcher-settings.json") });
+  checkOllama = createOllamaHealthCheck();
 
+  ipcMain.handle("aige:providers:check-ollama", () => checkOllama());
+  ipcMain.handle("aige:settings:read", () => settingsStore.read());
+  ipcMain.handle("aige:settings:default-provider", (_event, provider) => settingsStore.saveDefaultProvider(provider));
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
   ipcMain.handle("aige:ai-keys:save", (_event, provider, key) => keyStore.save(provider, key));
   ipcMain.handle("aige:ai-keys:remove", (_event, provider) => keyStore.remove(provider));
@@ -63,10 +75,11 @@ function registerAiKeyHandlers() {
   });
 
   ipcMain.handle("aige:orchestrator:status", () => orchestrator.status());
-  ipcMain.handle("aige:orchestrator:start", () => orchestrator.start());
+  ipcMain.handle("aige:orchestrator:start", (_event, workspaceRoot) => orchestrator.start(workspaceRoot));
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
+  ipcMain.handle("aige:orchestrator:request", (_event, route, body) => orchestratorApi.request(route, body));
   ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
-  ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
+  ipcMain.handle("aige:runtime:start", (_event, projectConfigPath, taskId) => runtimeManager.start(projectConfigPath, taskId));
   ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());
   ipcMain.handle("aige:projects:list", () => projectManager.list());
   ipcMain.handle("aige:projects:open", () => projectManager.openExisting());

@@ -121,3 +121,86 @@ test("identifies a port conflict without terminating an unrelated process", asyn
   assert.equal(result.running, false);
   assert.match(result.message, /porta 8765 já está ocupada/);
 });
+
+test("sets the selected projects parent as the Orchestrator workspace", async () => {
+  let requests = 0;
+  const { manager, calls } = base({
+    fetchImpl: async () => ({ ok: ++requests > 1 }),
+    options: { statSync: () => ({ isDirectory: () => true }) }
+  });
+  const result = await manager.start("/games");
+  assert.equal(result.running, true);
+  assert.equal(result.workspaceRoot, "/games");
+  assert.equal(calls[0][2].env.AIGE_WORKSPACE, "/games");
+});
+
+test("restarts only its managed Orchestrator when the selected workspace changes", async () => {
+  let requests = 0;
+  const children = [];
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => {
+      const child = childProcess();
+      children.push({ child, args });
+      return child;
+    },
+    fetchImpl: async () => ({ ok: ++requests % 2 === 0 }),
+    keyStore: { readKey: () => "" },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    env: {},
+    statSync: () => ({ isDirectory: () => true }),
+    startupTimeoutMs: 25,
+    pollIntervalMs: 1,
+    sleep: async () => {}
+  });
+  assert.equal((await manager.start("/games/one")).running, true);
+  assert.equal((await manager.start("/games/two")).running, true);
+  assert.equal(children.length, 2);
+  assert.equal(children[0].child.killed, true);
+  assert.equal(children[1].args[2].env.AIGE_WORKSPACE, "/games/two");
+});
+
+test("rejects an invalid workspace before spawning Orchestrator", async () => {
+  let spawned = false;
+  const manager = createOrchestratorManager({
+    spawnImpl: () => { spawned = true; return childProcess(); },
+    fetchImpl: async () => ({ ok: false }),
+    keyStore: { readKey: () => "" },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    env: {},
+    statSync: () => { throw new Error("not a directory"); }
+  });
+  const result = await manager.start("/missing/projects");
+  assert.equal(result.running, false);
+  assert.equal(spawned, false);
+  assert.match(result.message, /Pasta de projetos inválida/);
+});
+
+test("waits for the managed Orchestrator to exit before spawning with a new workspace", async () => {
+  let requests = 0;
+  const first = childProcess();
+  const spawnOrder = [];
+  let firstExited = false;
+  first.once("exit", () => { firstExited = true; });
+  first.kill = () => { first.killed = true; return true; };
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => {
+      spawnOrder.push(args[2].env.AIGE_WORKSPACE);
+      return spawnOrder.length === 1 ? first : childProcess();
+    },
+    fetchImpl: async () => ({ ok: ++requests % 2 === 0 }),
+    keyStore: { readKey: () => "" },
+    repoRoot: "/repo/AIGE",
+    platform: "win32",
+    env: {},
+    statSync: () => ({ isDirectory: () => true }),
+    startupTimeoutMs: 25,
+    pollIntervalMs: 1,
+    sleep: async () => { if (first.killed && !first.exited) first.emit("exit", 0); }
+  });
+  assert.equal((await manager.start("/games/one")).running, true);
+  assert.equal((await manager.start("/games/two")).running, true);
+  assert.deepEqual(spawnOrder, ["/games/one", "/games/two"]);
+  assert.equal(firstExited, true);
+});

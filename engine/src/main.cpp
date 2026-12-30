@@ -10,6 +10,16 @@
 #include <string>
 
 int main(int argc, char** argv) {
+    std::string projectPath;
+    std::string pendingTaskId;
+    for (int index = 1; index < argc; ++index) {
+        const std::string argument = argv[index] ? argv[index] : "";
+        if (argument == "--project" && index + 1 < argc) {
+            projectPath = argv[++index] ? argv[index] : "";
+        } else if (argument == "--task" && index + 1 < argc) {
+            pendingTaskId = argv[++index] ? argv[index] : "";
+        }
+    }
     // Inicializa a janela
     aige::Window window;
 
@@ -78,14 +88,12 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // The Launcher can pass the selected project without replacing the native editor.
-    if (argc >= 3 && std::string(argv[1]) == "--project") {
-        if (!editor.openProjectFromPath(scene, argv[2])) {
-            aige::log(
-                aige::LogLevel::Warning,
-                "Could not open the project passed by the Launcher."
-            );
-        }
+
+    if (!projectPath.empty() && !editor.openProjectFromPath(scene, projectPath)) {
+        aige::log(aige::LogLevel::Warning, "The Launcher project could not be opened.");
+    }
+    if (!pendingTaskId.empty() && !editor.loadPendingAiTask(pendingTaskId)) {
+        aige::log(aige::LogLevel::Warning, "The pending Launcher AI task could not be loaded for review.");
     }
 
     // Loop principal

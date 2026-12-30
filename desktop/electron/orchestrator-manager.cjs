@@ -1,4 +1,5 @@
 const path = require("node:path");
+const fs = require("node:fs");
 
 function createOrchestratorManager({
   spawnImpl,
@@ -7,6 +8,7 @@ function createOrchestratorManager({
   repoRoot,
   platform = process.platform,
   env = process.env,
+  statSync = fs.statSync,
   pythonPath,
   port = 8765,
   startupTimeoutMs = 15000,
@@ -31,6 +33,7 @@ function createOrchestratorManager({
     return {
       running: Boolean(child && !child.exited),
       managed: Boolean(child && !child.exited),
+      workspaceRoot: child && !child.exited ? child.workspaceRoot : "",
       message: lastError || (child && !child.exited ? "Orchestrator iniciado pelo Launcher." : "Orchestrator parado.")
     };
   }
@@ -44,10 +47,26 @@ function createOrchestratorManager({
     }
   }
 
-  async function start() {
-    if (child && !child.exited) return { ...status(), alreadyRunning: true };
+  async function start(workspaceRoot) {
+    let requestedWorkspace = "";
+    if (workspaceRoot !== undefined && workspaceRoot !== null && workspaceRoot !== "") {
+      try {
+        if (typeof workspaceRoot !== "string" || !path.isAbsolute(workspaceRoot)) throw new Error("workspace must be absolute");
+        const resolved = path.resolve(workspaceRoot);
+        if (!statSync(resolved).isDirectory()) throw new Error("workspace must be a directory");
+        requestedWorkspace = resolved;
+      } catch {
+        lastError = "Pasta de projetos inválida ou inacessível. Escolha uma pasta existente."; 
+        return { ...status(), running: false, managed: false, message: lastError };
+      }
+    }
+    if (child && !child.exited) {
+      if (!requestedWorkspace || child.workspaceRoot === requestedWorkspace) return { ...status(), alreadyRunning: true };
+      const stopped = await stopForRestart();
+      if (!stopped) return { ...status(), running: true, managed: true, message: lastError };
+    }
     if (startPromise) return startPromise;
-    startPromise = startInternal();
+    startPromise = startInternal(requestedWorkspace);
     try {
       return await startPromise;
     } finally {
@@ -55,11 +74,13 @@ function createOrchestratorManager({
     }
   }
 
-  async function startInternal() {
+  async function startInternal(requestedWorkspace) {
     lastError = "";
     if (await isHealthy()) {
-      lastError = "Já existe um Orchestrator respondendo na porta configurada; o Launcher não assumiu seu processo.";
-      return { running: true, managed: false, message: lastError };
+      lastError = requestedWorkspace
+        ? "Já existe um Orchestrator externo na porta 8765. O Launcher não consegue confirmar nem alterar a pasta de projetos desse processo; encerre-o e tente novamente."
+        : "Já existe um Orchestrator respondendo na porta configurada; o Launcher não assumiu seu processo."; 
+      return { running: true, managed: false, workspaceRoot: "", workspaceConfigured: !requestedWorkspace, message: lastError };
     }
 
     const childEnv = { ...env };
@@ -76,6 +97,7 @@ function createOrchestratorManager({
     else delete childEnv.OPENAI_API_KEY;
     if (geminiKey) childEnv.GEMINI_API_KEY = geminiKey;
     else delete childEnv.GEMINI_API_KEY;
+    if (requestedWorkspace) childEnv.AIGE_WORKSPACE = requestedWorkspace;
 
     let spawned;
     try {
@@ -93,7 +115,7 @@ function createOrchestratorManager({
       return { running: false, managed: false, message: lastError };
     }
 
-    const record = { process: spawned, exited: false, error: false, portInUse: false };
+    const record = { process: spawned, exited: false, error: false, portInUse: false, workspaceRoot: requestedWorkspace || childEnv.AIGE_WORKSPACE || "" };
     child = record;
     if (spawned.stderr && typeof spawned.stderr.on === "function") {
       spawned.stderr.on("data", (chunk) => {
@@ -117,7 +139,7 @@ function createOrchestratorManager({
       }
       if (await isHealthy()) {
         lastError = "";
-        return { running: true, managed: true, message: "Orchestrator iniciado e pronto." };
+        return { running: true, managed: true, workspaceRoot: record.workspaceRoot, workspaceConfigured: true, message: "Orchestrator iniciado e pronto." };
       }
       await sleep(pollIntervalMs);
     }
@@ -136,6 +158,23 @@ function createOrchestratorManager({
     return { running: false, managed: false, message: lastError };
   }
 
+  async function stopForRestart() {
+    const record = child;
+    if (!record || record.exited) { child = null; return true; }
+    try { record.process.kill(); } catch {
+      lastError = "Não foi possível encerrar o Orchestrator antes de trocar a pasta de projetos."; 
+      return false;
+    }
+    const deadline = Date.now() + Math.min(startupTimeoutMs, 5000);
+    while (!record.exited && Date.now() < deadline) await sleep(50);
+    if (!record.exited) {
+      lastError = "O Orchestrator antigo ainda está encerrando. Aguarde alguns segundos e tente novamente."; 
+      return false;
+    }
+    if (child === record) child = null;
+    return true;
+  }
+
   function stop() {
     if (!child || child.exited) {
       child = null;
@@ -144,7 +183,6 @@ function createOrchestratorManager({
     }
     try {
       child.process.kill();
-      child.exited = true;
       child = null;
       lastError = "Orchestrator encerrado pelo Launcher.";
       return { running: false, managed: false, message: lastError };
