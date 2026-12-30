@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("aige", {
+  checkOllama: () => ipcRenderer.invoke("aige:providers:check-ollama"),
   getSettings: () => ipcRenderer.invoke("aige:settings:read"),
   setDefaultProvider: (provider) => ipcRenderer.invoke("aige:settings:default-provider", provider),
   getAiKeyStatus: () => ipcRenderer.invoke("aige:ai-keys:status"),
