@@ -38,9 +38,9 @@ test("starts uvicorn with encrypted-store keys injected only into child environm
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "C:\\repo\\AIGE\\orchestrator/.venv/Scripts\\python.exe");
+  assert.equal(calls[0][0], require("node:path").win32.join("C:\\repo\\AIGE", "orchestrator", ".venv", "Scripts", "python.exe"));
   assert.deepEqual(calls[0][1], ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765"]);
-  assert.equal(calls[0][2].cwd, "C:\\repo\\AIGE\\orchestrator");
+  assert.equal(calls[0][2].cwd, require("node:path").win32.join("C:\\repo\\AIGE", "orchestrator"));
   assert.equal(calls[0][2].env.OPENAI_API_KEY, "openai-test-secret");
   assert.equal(calls[0][2].env.GEMINI_API_KEY, "gemini-test-secret");
   assert.equal(calls[0][2].env.PATH, "safe-path");
