@@ -142,6 +142,51 @@ int main() {
     expect(std::filesystem::exists(root / "Assets" / "Textures" / "bark_1.png"),
            "duplicate organized asset is stored in the correct category");
 
+    const auto linkedScanRoot = root / "LinkedScanRoot";
+    std::error_code symlinkError;
+    std::filesystem::create_directory_symlink(root / "Assets", linkedScanRoot, symlinkError);
+    if (!symlinkError) {
+        error.clear();
+        expect(!aige::AssetRegistry::scan(linkedScanRoot, assets, &error),
+               "asset scan rejects an Assets root that is a symlink");
+        expect(error.find("unsafe") != std::string::npos,
+               "symlinked scan root reports a clear safety error");
+        expect(assets.size() == previousSize,
+               "rejected symlink scan preserves the previous registry result");
+        std::filesystem::remove(linkedScanRoot, symlinkError);
+    }
+
+    const auto linkedAssets = root / "LinkedAssets";
+    std::filesystem::create_directory_symlink(root / "External", linkedAssets, symlinkError);
+    if (!symlinkError) {
+        std::filesystem::path linkedImportPath;
+        error.clear();
+        expect(!aige::AssetRegistry::importFile(
+                   organizedTexture, linkedAssets, linkedImportPath, &error, true),
+               "asset import rejects an Assets directory that is a symlink");
+        expect(error.find("unsafe") != std::string::npos,
+               "symlinked Assets directory reports a clear safety error");
+        std::filesystem::remove(linkedAssets, symlinkError);
+    }
+
+    const auto linkedCategoryAssets = root / "LinkedCategoryAssets";
+    std::filesystem::create_directories(linkedCategoryAssets, symlinkError);
+    if (!symlinkError) {
+        std::filesystem::create_directory_symlink(
+            root / "External", linkedCategoryAssets / "Textures", symlinkError);
+        if (!symlinkError) {
+            std::filesystem::path linkedCategoryImportPath;
+            error.clear();
+            expect(!aige::AssetRegistry::importFile(
+                       organizedTexture, linkedCategoryAssets,
+                       linkedCategoryImportPath, &error, true),
+                   "organized import rejects a symlinked category directory");
+            expect(error.find("unsafe") != std::string::npos,
+                   "symlinked category directory reports a clear safety error");
+            std::filesystem::remove(linkedCategoryAssets / "Textures", symlinkError);
+        }
+    }
+
     std::filesystem::path rejectedPath;
     expect(!aige::AssetRegistry::importFile(root / "Assets" / "Notes" / "readme.txt",
            root / "Assets", rejectedPath, &error),
