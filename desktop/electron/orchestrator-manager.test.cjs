@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createOrchestratorManager } = require(".\\orchestrator-manager.cjs");
+const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
 
 function childProcess() {
   const child = new EventEmitter();
