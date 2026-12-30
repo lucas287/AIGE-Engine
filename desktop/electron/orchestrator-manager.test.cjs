@@ -181,6 +181,8 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
   let requests = 0;
   const first = childProcess();
   const spawnOrder = [];
+  let firstExited = false;
+  first.once("exit", () => { firstExited = true; });
   first.kill = () => { first.killed = true; return true; };
   const manager = createOrchestratorManager({
     spawnImpl: (...args) => {
@@ -200,5 +202,5 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
   assert.equal((await manager.start("/games/one")).running, true);
   assert.equal((await manager.start("/games/two")).running, true);
   assert.deepEqual(spawnOrder, ["/games/one", "/games/two"]);
-  assert.equal(first.exited, true);
+  assert.equal(firstExited, true);
 });
