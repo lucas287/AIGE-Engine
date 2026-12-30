@@ -1593,7 +1593,7 @@ void Editor::drawInspector(Scene& scene) {
     if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) {
         ImGui::Text("Nenhum objeto selecionado");
         ImGui::Separator();
-        ImGui::Text("Selecione um objeto na Hierarchy.");
+        ImGui::Text("Selecione um objeto na Hierarquia.");
         ImGui::End();
         return;
     }
@@ -1637,7 +1637,7 @@ void Editor::drawInspector(Scene& scene) {
 
     if (transform) {
         ImGui::Separator();
-        ImGui::Text("Transform");
+        ImGui::Text("Transformacao");
 
         if (ImGui::Button("Redefinir transformacao")) {
             const Transform defaults{};
@@ -1662,7 +1662,7 @@ void Editor::drawInspector(Scene& scene) {
         constexpr float maxScale = 100.0f;
 
         const Transform previousPosition = transform->value;
-        ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position),
+        ImGui::DragFloat3("Posicao", glm::value_ptr(transform->value.position),
                           0.05f, -maxPosition, maxPosition, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
@@ -1672,7 +1672,7 @@ void Editor::drawInspector(Scene& scene) {
         const Transform previousRotation = transform->value;
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
         ImGui::BeginDisabled(selectedIsRamp);
-        if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees),
+        if (ImGui::DragFloat3("Rotacao", glm::value_ptr(rotationDegrees),
                               0.5f, -maxRotationDegrees, maxRotationDegrees, "%.2f")) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
@@ -1682,7 +1682,7 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActive() && !selectedIsRamp) sceneDirty_ = true;
 
         const Transform previousScale = transform->value;
-        ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale),
+        ImGui::DragFloat3("Escala", glm::value_ptr(transform->value.scale),
                           0.05f, minScale, maxScale, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
@@ -1952,7 +1952,7 @@ void Editor::drawInspector(Scene& scene) {
     }
 
     ImGui::Separator();
-    ImGui::Text("Physics");
+    ImGui::Text("Fisica");
 
     bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Corpo fisico", &hasPhysicsBody)) {
