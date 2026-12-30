@@ -101,7 +101,7 @@ bool AssetRegistry::importFile(
             setError(error, "Could not inspect destination file: " + ec.message());
             return false;
         }
-        destination = assetsDirectory /
+        destination = destinationDirectory /
             (stem + "_" + std::to_string(suffix) + extension);
         if (suffix == 100000) {
             setError(error, "Could not find an available destination filename.");
