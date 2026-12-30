@@ -2651,7 +2651,8 @@ void Editor::drawAssetsPanel(Scene& scene) {
     static const char* assetTypeFilters[] = {
         "Todos os tipos", "Modelos", "Texturas", "Audios", "Materiais", "Scripts", "Desconhecidos"
     };
-    ImGui::SetNextItemWidth(220.0f);
+    const float typeFilterWidth = std::min(220.0f, ImGui::GetContentRegionAvail().x);
+    ImGui::SetNextItemWidth(std::max(1.0f, typeFilterWidth));
     ImGui::Combo("Filtrar por tipo", &assetTypeFilter_, assetTypeFilters,
                  IM_ARRAYSIZE(assetTypeFilters));
 
@@ -2671,6 +2672,16 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     ImGui::TextDisabled("%zu de %zu asset(s)", visibleAssets.size(), assetEntries_.size());
+    const auto countAssetsOfType = [this](AssetType type) {
+        return static_cast<std::size_t>(std::count_if(
+            assetEntries_.begin(), assetEntries_.end(),
+            [type](const AssetEntry& asset) { return asset.type == type; }));
+    };
+    ImGui::TextDisabled("%zu modelos  |  %zu texturas  |  %zu scripts  |  %zu audios",
+        countAssetsOfType(AssetType::Model),
+        countAssetsOfType(AssetType::Texture),
+        countAssetsOfType(AssetType::Script),
+        countAssetsOfType(AssetType::Audio));
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
     } else if (visibleAssets.empty()) {
