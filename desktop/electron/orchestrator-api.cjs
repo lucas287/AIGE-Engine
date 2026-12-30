@@ -1,7 +1,7 @@
 const BASE_URL = "http://127.0.0.1:8765";
 const ALLOWED_ROUTE = /^\/api\/tasks(?:\/task-[a-f0-9]{32}\/generate-plan)?$/;
 
-function createOrchestratorApi({ fetchImpl = fetch, baseUrl = BASE_URL, timeoutMs = 300000 } = {}) {
+function createOrchestratorApi({ fetchImpl = fetch, baseUrl = BASE_URL, timeoutMs = 600000 } = {}) {
   const origin = new URL(baseUrl).origin;
 
   async function request(route, body = {}) {
