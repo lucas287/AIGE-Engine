@@ -655,10 +655,68 @@ bool Editor::initialize(Window& window) {
 
     ImGui::StyleColorsDark();
 
+    // AIGE visual system: graphite surfaces, restrained violet accents and
+    // consistent spacing across the native editor panels.
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 4.0f;
-    style.FrameRounding = 3.0f;
-    style.GrabRounding = 3.0f;
+    style.WindowPadding = ImVec2(12.0f, 11.0f);
+    style.FramePadding = ImVec2(9.0f, 6.0f);
+    style.ItemSpacing = ImVec2(9.0f, 7.0f);
+    style.ItemInnerSpacing = ImVec2(7.0f, 5.0f);
+    style.IndentSpacing = 18.0f;
+    style.ScrollbarSize = 13.0f;
+    style.GrabMinSize = 10.0f;
+    style.WindowBorderSize = 1.0f;
+    style.ChildBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.TabBorderSize = 0.0f;
+    style.WindowRounding = 8.0f;
+    style.ChildRounding = 7.0f;
+    style.FrameRounding = 6.0f;
+    style.PopupRounding = 7.0f;
+    style.ScrollbarRounding = 8.0f;
+    style.GrabRounding = 5.0f;
+    style.TabRounding = 6.0f;
+    style.WindowTitleAlign = ImVec2(0.04f, 0.5f);
+
+    ImVec4* colors = style.Colors;
+    colors[ImGuiCol_Text]                  = ImVec4(0.93f, 0.93f, 0.97f, 1.00f);
+    colors[ImGuiCol_TextDisabled]          = ImVec4(0.48f, 0.49f, 0.57f, 1.00f);
+    colors[ImGuiCol_WindowBg]              = ImVec4(0.055f, 0.060f, 0.085f, 1.00f);
+    colors[ImGuiCol_ChildBg]               = ImVec4(0.075f, 0.080f, 0.110f, 0.96f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.085f, 0.090f, 0.125f, 0.98f);
+    colors[ImGuiCol_Border]                = ImVec4(0.18f, 0.19f, 0.25f, 0.85f);
+    colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_FrameBg]               = ImVec4(0.105f, 0.110f, 0.155f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.16f, 0.15f, 0.23f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.20f, 0.17f, 0.31f, 1.00f);
+    colors[ImGuiCol_TitleBg]               = ImVec4(0.065f, 0.070f, 0.100f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.105f, 0.090f, 0.165f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.065f, 0.070f, 0.100f, 0.75f);
+    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.075f, 0.080f, 0.115f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.045f, 0.050f, 0.070f, 0.65f);
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.23f, 0.23f, 0.31f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.34f, 0.30f, 0.47f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.46f, 0.38f, 0.68f, 1.00f);
+    colors[ImGuiCol_CheckMark]             = ImVec4(0.68f, 0.59f, 1.00f, 1.00f);
+    colors[ImGuiCol_SliderGrab]            = ImVec4(0.53f, 0.43f, 0.88f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.69f, 0.59f, 1.00f, 1.00f);
+    colors[ImGuiCol_Button]                = ImVec4(0.25f, 0.20f, 0.40f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.37f, 0.29f, 0.58f, 1.00f);
+    colors[ImGuiCol_ButtonActive]          = ImVec4(0.46f, 0.36f, 0.70f, 1.00f);
+    colors[ImGuiCol_Header]                = ImVec4(0.22f, 0.18f, 0.35f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.33f, 0.26f, 0.52f, 1.00f);
+    colors[ImGuiCol_HeaderActive]          = ImVec4(0.40f, 0.31f, 0.63f, 1.00f);
+    colors[ImGuiCol_Separator]             = ImVec4(0.20f, 0.21f, 0.28f, 0.85f);
+    colors[ImGuiCol_SeparatorHovered]      = ImVec4(0.52f, 0.43f, 0.82f, 0.78f);
+    colors[ImGuiCol_SeparatorActive]       = ImVec4(0.62f, 0.52f, 0.95f, 1.00f);
+    colors[ImGuiCol_ResizeGrip]            = ImVec4(0.48f, 0.39f, 0.76f, 0.20f);
+    colors[ImGuiCol_ResizeGripHovered]     = ImVec4(0.58f, 0.47f, 0.90f, 0.65f);
+    colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.68f, 0.57f, 1.00f, 0.90f);
+    colors[ImGuiCol_Tab]                   = ImVec4(0.105f, 0.110f, 0.155f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.38f, 0.30f, 0.59f, 1.00f);
+    colors[ImGuiCol_DockingPreview]        = ImVec4(0.58f, 0.48f, 0.95f, 0.55f);
+    colors[ImGuiCol_DockingEmptyBg]        = ImVec4(0.045f, 0.050f, 0.070f, 1.00f);
 
     if (!ImGui_ImplSDL3_InitForOpenGL(window.native(), window.context())) {
         ImGui::DestroyContext();
@@ -1422,27 +1480,29 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
 }
 
 void Editor::drawHierarchy(Scene& scene) {
-    ImGui::Begin("Hierarchy");
+    ImGui::Begin("Hierarquia###Hierarchy");
 
     ImGui::Text("Cena atual");
     ImGui::Separator();
 
-    if (ImGui::Button("+ Criar objeto", ImVec2(-1, 0))) {
+    const float actionSpacing = ImGui::GetStyle().ItemSpacing.x;
+    const float actionWidth = (ImGui::GetContentRegionAvail().x - actionSpacing * 2.0f) / 3.0f;
+    if (ImGui::Button("+ Criar", ImVec2(actionWidth, 0))) {
         const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
         pushUndo(scene);
         selectedEntity_ = scene.createEntity(newName);
         sceneDirty_ = true;
         statusMessage_ = "Objeto criado: " + newName;
     }
-
+    ImGui::SameLine();
     const bool canDeleteSelection =
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_);
-
     if (!canDeleteSelection) ImGui::BeginDisabled();
-    if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
+    if (ImGui::Button("Duplicar", ImVec2(actionWidth, 0)) && canDeleteSelection) {
         duplicateSelectedEntity(scene);
     }
-    if (ImGui::Button("Excluir selecionado  (Delete)", ImVec2(-1, 0)) && canDeleteSelection) {
+    ImGui::SameLine();
+    if (ImGui::Button("Excluir", ImVec2(actionWidth, 0)) && canDeleteSelection) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
         physicsWorld_.removeBody(selectedEntity_);
@@ -1530,12 +1590,12 @@ void Editor::drawHierarchy(Scene& scene) {
 }
 
 void Editor::drawInspector(Scene& scene) {
-    ImGui::Begin("Inspector");
+    ImGui::Begin("Inspetor###Inspector");
 
     if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) {
         ImGui::Text("Nenhum objeto selecionado");
         ImGui::Separator();
-        ImGui::Text("Selecione um objeto na Hierarchy.");
+        ImGui::Text("Selecione um objeto na Hierarquia.");
         ImGui::End();
         return;
     }
@@ -1561,14 +1621,40 @@ void Editor::drawInspector(Scene& scene) {
             statusMessage_ = std::string("Objeto renomeado para: ") + nameBuffer;
         }
     }
+
+    std::string componentSummary = "Transformacao";
+    const auto addComponentLabel = [&componentSummary](const char* label) {
+        componentSummary += "  |  ";
+        componentSummary += label;
+    };
+    if (scene.mesh(selectedEntity_)) addComponentLabel("Malha");
+    if (scene.camera(selectedEntity_)) addComponentLabel("Camera");
+    if (scene.directionalLight(selectedEntity_)) addComponentLabel("Luz");
+    if (scene.physics(selectedEntity_)) addComponentLabel("Fisica");
+    if (scene.interactable(selectedEntity_)) addComponentLabel("Interacao");
+    if (scene.script(selectedEntity_)) addComponentLabel("Lua");
+    if (scene.terrain(selectedEntity_)) addComponentLabel("Terreno");
+    ImGui::TextDisabled("Componentes: %s", componentSummary.c_str());
     ImGui::Separator();
 
     ImGui::Text("Ferramenta de transformacao");
-    if (ImGui::Button("Mover (Ctrl+1)")) transformMode_ = 0;
+    const float toolSpacing = ImGui::GetStyle().ItemSpacing.x;
+    const float toolWidth = std::max(
+        1.0f, (ImGui::GetContentRegionAvail().x - toolSpacing * 2.0f) / 3.0f);
+    if (ImGui::Selectable("Mover", transformMode_ == 0, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 0;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+1");
     ImGui::SameLine();
-    if (ImGui::Button("Rotacionar (Ctrl+2)")) transformMode_ = 1;
+    if (ImGui::Selectable("Rotacionar", transformMode_ == 1, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 1;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+2");
     ImGui::SameLine();
-    if (ImGui::Button("Escala (Ctrl+3)")) transformMode_ = 2;
+    if (ImGui::Selectable("Escala", transformMode_ == 2, 0, ImVec2(toolWidth, 0))) {
+        transformMode_ = 2;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Atalho: Ctrl+3");
 
     const char* modeName = transformMode_ == 0 ? "Mover" :
                            transformMode_ == 1 ? "Rotacionar" : "Escala";
@@ -1577,9 +1663,8 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::TextDisabled("F: enquadrar objeto selecionado na camera");
     if (ImGui::Button("Enquadrar na camera", ImVec2(-1, 0))) focusRequest_ = true;
 
-    if (transform) {
+    if (transform && ImGui::CollapsingHeader("Transformacao", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Separator();
-        ImGui::Text("Transform");
 
         if (ImGui::Button("Redefinir transformacao")) {
             const Transform defaults{};
@@ -1604,7 +1689,7 @@ void Editor::drawInspector(Scene& scene) {
         constexpr float maxScale = 100.0f;
 
         const Transform previousPosition = transform->value;
-        ImGui::DragFloat3("Position", glm::value_ptr(transform->value.position),
+        ImGui::DragFloat3("Posicao", glm::value_ptr(transform->value.position),
                           0.05f, -maxPosition, maxPosition, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousPosition);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
@@ -1614,7 +1699,7 @@ void Editor::drawInspector(Scene& scene) {
         const Transform previousRotation = transform->value;
         glm::vec3 rotationDegrees = glm::degrees(transform->value.rotationEuler);
         ImGui::BeginDisabled(selectedIsRamp);
-        if (ImGui::DragFloat3("Rotation", glm::value_ptr(rotationDegrees),
+        if (ImGui::DragFloat3("Rotacao", glm::value_ptr(rotationDegrees),
                               0.5f, -maxRotationDegrees, maxRotationDegrees, "%.2f")) {
             transform->value.rotationEuler = glm::radians(rotationDegrees);
         }
@@ -1624,14 +1709,14 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActive() && !selectedIsRamp) sceneDirty_ = true;
 
         const Transform previousScale = transform->value;
-        ImGui::DragFloat3("Scale", glm::value_ptr(transform->value.scale),
+        ImGui::DragFloat3("Escala", glm::value_ptr(transform->value.scale),
                           0.05f, minScale, maxScale, "%.3f");
         if (ImGui::IsItemActivated()) pushUndo(scene, selectedEntity_, previousScale);
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
 
+    if (ImGui::CollapsingHeader("Terreno procedural")) {
     ImGui::Separator();
-    ImGui::Text("Terreno procedural");
 
     if (const TerrainComponent* terrain = scene.terrain(selectedEntity_)) {
         ImGui::Text("Terreno atual: %u x %u", terrain->width, terrain->depth);
@@ -1706,9 +1791,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
     ImGui::TextDisabled("A origem e centralizada no objeto. A rotacao do terreno ainda nao e suportada pela fisica.");
+    }
 
+    if (ImGui::CollapsingHeader("Camera")) {
     ImGui::Separator();
-    ImGui::Text("Camera");
 
     bool hasCamera = scene.camera(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente de camera", &hasCamera)) {
@@ -1789,8 +1875,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Luz direcional")) {
     ImGui::Separator();
-    ImGui::Text("Luz direcional");
 
     bool hasDirectionalLight = scene.directionalLight(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente de luz direcional", &hasDirectionalLight)) {
@@ -1837,8 +1925,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Interacao")) {
     ImGui::Separator();
-    ImGui::Text("Interacao");
     bool hasInteractable = scene.interactable(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente interativo", &hasInteractable)) {
         pushUndo(scene);
@@ -1882,6 +1972,9 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Malha")) {
     if (const MeshComponent* currentMesh = scene.mesh(selectedEntity_)) {
         bool meshVisible = currentMesh->visible;
         if (ImGui::Checkbox("Malha visivel", &meshVisible)) {
@@ -1893,8 +1986,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Fisica")) {
     ImGui::Separator();
-    ImGui::Text("Physics");
 
     bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Corpo fisico", &hasPhysicsBody)) {
@@ -1965,9 +2060,10 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::Checkbox("Executar simulacao fisica", &physicsSimulationEnabled_);
     ImGui::TextDisabled(physicsSimulationEnabled_ ? "Simulacao em execucao" : "Simulacao pausada");
     ImGui::TextDisabled("Componentes fisicos salvos junto com a cena.");
+    }
 
+    if (ImGui::CollapsingHeader("Script Lua")) {
     ImGui::Separator();
-    ImGui::Text("Script Lua");
     const ScriptComponent* currentScript = scene.script(selectedEntity_);
     if (!currentScript) {
         ImGui::TextDisabled("Este objeto ainda nao possui script.");
@@ -2012,8 +2108,10 @@ void Editor::drawInspector(Scene& scene) {
         ImGui::TextWrapped("Script selecionado nos Assets: %s", selectedScriptPath_.c_str());
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Material")) {
     ImGui::Separator();
-    ImGui::Text("Material");
     const MaterialComponent* currentMaterial = scene.material(selectedEntity_);
     if (!currentMaterial) {
         ImGui::TextDisabled("Este objeto ainda nao possui material.");
@@ -2103,6 +2201,7 @@ void Editor::drawInspector(Scene& scene) {
             statusMessage_ = "Material removido do objeto.";
         }
     }
+    }
 
     ImGui::End();
 }
@@ -2128,8 +2227,9 @@ void Editor::drawAiPanel() {
     } else {
         ImGui::Text("Projeto: %s", currentProject_.name().c_str());
         ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Ollama local\0Gemini\0Mock (teste)\0");
+        ImGui::TextDisabled("Escreva o pedido completo. O campo aceita varias linhas; use Enter para separar instrucoes.");
         ImGui::InputTextMultiline("##ai_instruction", aiInstruction_, sizeof(aiInstruction_),
-            ImVec2(-1.0f, 125.0f), ImGuiInputTextFlags_AllowTabInput);
+            ImVec2(-1.0f, 220.0f), ImGuiInputTextFlags_AllowTabInput);
 
         if (aiJob_.valid() && aiJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             std::string result = aiJob_.get();
@@ -2444,7 +2544,7 @@ void Editor::drawAiPanel() {
 }
 
 void Editor::drawAssetsPanel(Scene& scene) {
-    ImGui::Begin("Assets");
+    ImGui::Begin("Recursos###Assets");
 
     if (!hasProject_) {
         ImGui::TextDisabled("Abra ou crie um projeto para visualizar seus assets.");
@@ -2590,7 +2690,8 @@ void Editor::drawAssetsPanel(Scene& scene) {
     static const char* assetTypeFilters[] = {
         "Todos os tipos", "Modelos", "Texturas", "Audios", "Materiais", "Scripts", "Desconhecidos"
     };
-    ImGui::SetNextItemWidth(220.0f);
+    const float typeFilterWidth = std::min(220.0f, ImGui::GetContentRegionAvail().x);
+    ImGui::SetNextItemWidth(std::max(1.0f, typeFilterWidth));
     ImGui::Combo("Filtrar por tipo", &assetTypeFilter_, assetTypeFilters,
                  IM_ARRAYSIZE(assetTypeFilters));
 
@@ -2610,6 +2711,16 @@ void Editor::drawAssetsPanel(Scene& scene) {
     }
 
     ImGui::TextDisabled("%zu de %zu asset(s)", visibleAssets.size(), assetEntries_.size());
+    const auto countAssetsOfType = [this](AssetType type) {
+        return static_cast<std::size_t>(std::count_if(
+            assetEntries_.begin(), assetEntries_.end(),
+            [type](const AssetEntry& asset) { return asset.type == type; }));
+    };
+    ImGui::TextDisabled("%zu modelos  |  %zu texturas  |  %zu scripts  |  %zu audios",
+        countAssetsOfType(AssetType::Model),
+        countAssetsOfType(AssetType::Texture),
+        countAssetsOfType(AssetType::Script),
+        countAssetsOfType(AssetType::Audio));
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
     } else if (visibleAssets.empty()) {
@@ -3412,15 +3523,15 @@ void Editor::render(Scene& scene) {
 
         ImGuiID centerNode = dockspaceId;
         const ImGuiID leftNode = ImGui::DockBuilderSplitNode(
-            centerNode, ImGuiDir_Left, 0.19f, nullptr, &centerNode);
+            centerNode, ImGuiDir_Left, 0.20f, nullptr, &centerNode);
         const ImGuiID rightNode = ImGui::DockBuilderSplitNode(
-            centerNode, ImGuiDir_Right, 0.23f, nullptr, &centerNode);
+            centerNode, ImGuiDir_Right, 0.24f, nullptr, &centerNode);
         const ImGuiID bottomNode = ImGui::DockBuilderSplitNode(
-            centerNode, ImGuiDir_Down, 0.22f, nullptr, &centerNode);
+            centerNode, ImGuiDir_Down, 0.20f, nullptr, &centerNode);
 
-        ImGui::DockBuilderDockWindow("Hierarchy", leftNode);
-        ImGui::DockBuilderDockWindow("Assets", leftNode);
-        ImGui::DockBuilderDockWindow("Inspector", rightNode);
+        ImGui::DockBuilderDockWindow("Hierarquia###Hierarchy", leftNode);
+        ImGui::DockBuilderDockWindow("Recursos###Assets", leftNode);
+        ImGui::DockBuilderDockWindow("Inspetor###Inspector", rightNode);
         ImGui::DockBuilderDockWindow("Criar com IA", rightNode);
         ImGui::DockBuilderDockWindow("Console", bottomNode);
         ImGui::DockBuilderFinish(dockspaceId);
