@@ -1,0 +1,30 @@
+name: AIGE Desktop Settings
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-settings.yml"
+  push:
+    branches:
+      - "feat/desktop-secure-ai-settings-v1"
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-settings.yml"
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Test encrypted credential store
+        run: npm test
+      - name: Build desktop renderer
+        run: npm run build
