@@ -10,6 +10,7 @@ declare global {
       getOrchestratorStatus(): Promise<{ running: boolean; managed: boolean; message: string; workspaceRoot?: string; workspaceConfigured?: boolean }>;
       startOrchestrator(workspaceRoot?: string): Promise<{ running: boolean; managed: boolean; message: string; workspaceRoot?: string; workspaceConfigured?: boolean }>;
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
+      orchestratorRequest(route: string, body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: any }>;
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
       startRuntime(projectConfigPath?: string): Promise<{ running: boolean; managed: boolean; message: string }>;
       stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
