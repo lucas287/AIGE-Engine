@@ -32,7 +32,7 @@ function readProject(configPath) {
 
 function createProject({ parentDirectory, name }) {
   const projectName = typeof name === "string" ? name.trim() : "";
-  if (!NAME.test(projectName)) throw new Error("O nome deve ter de 1 a 127 caracteres, sem espaços.");
+  if (!NAME.test(projectName)) throw new Error("O nome deve ter de 1 a 127 caracteres e não pode conter quebras de linha.");
   if (!parentDirectory || !path.isAbsolute(parentDirectory)) throw new Error("Escolha uma pasta de destino válida.");
   const root = path.join(path.resolve(parentDirectory), projectName);
   if (fs.existsSync(path.join(root, CONFIG))) throw new Error("Já existe um projeto AIGE nessa pasta.");
