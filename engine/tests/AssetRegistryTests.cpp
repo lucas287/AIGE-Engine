@@ -142,8 +142,21 @@ int main() {
     expect(std::filesystem::exists(root / "Assets" / "Textures" / "bark_1.png"),
            "duplicate organized asset is stored in the correct category");
 
-    const auto linkedAssets = root / "LinkedAssets";
+    const auto linkedScanRoot = root / "LinkedScanRoot";
     std::error_code symlinkError;
+    std::filesystem::create_directory_symlink(root / "Assets", linkedScanRoot, symlinkError);
+    if (!symlinkError) {
+        error.clear();
+        expect(!aige::AssetRegistry::scan(linkedScanRoot, assets, &error),
+               "asset scan rejects an Assets root that is a symlink");
+        expect(error.find("unsafe") != std::string::npos,
+               "symlinked scan root reports a clear safety error");
+        expect(assets.size() == previousSize,
+               "rejected symlink scan preserves the previous registry result");
+        std::filesystem::remove(linkedScanRoot, symlinkError);
+    }
+
+    const auto linkedAssets = root / "LinkedAssets";
     std::filesystem::create_directory_symlink(root / "External", linkedAssets, symlinkError);
     if (!symlinkError) {
         std::filesystem::path linkedImportPath;
