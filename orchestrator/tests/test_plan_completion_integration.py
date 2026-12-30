@@ -53,6 +53,7 @@ def test_generate_plan_attempts_each_completion_domain_only_once(tmp_path, monke
     body = response.json()
     assert len(completion_calls) == 1
     assert body["plan_completion_report"]["rounds"] == 1
+    assert body["plan_completion_report"]["stop_reason"] == "no_completable_gaps"
     assert body["plan_completion_report"]["attempted_domains"] == ["camera"]
     assert body["plan_completion_report"]["remaining_domains"] == ["camera"]
     assert any(
