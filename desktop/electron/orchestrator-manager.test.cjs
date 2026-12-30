@@ -85,3 +85,39 @@ test("reports early child exit without claiming the service is running", async (
   assert.equal(result.running, false);
   assert.match(result.message, /encerrou antes/);
 });
+
+test("does not launch when saved credentials cannot be decrypted", async () => {
+  const calls = [];
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => { calls.push(args); return childProcess(); },
+    fetchImpl: async () => ({ ok: false }),
+    keyStore: { readKey: () => { throw new Error("decrypt failed"); } },
+    repoRoot: "C:/AIGE",
+    platform: "win32",
+    env: {},
+    sleep: async () => {}
+  });
+  const result = await manager.start();
+  assert.equal(result.running, false);
+  assert.equal(calls.length, 0);
+  assert.match(result.message, /desbloquear as credenciais/);
+});
+
+test("identifies a port conflict without terminating an unrelated process", async () => {
+  const child = childProcess();
+  child.stderr = new EventEmitter();
+  let requests = 0;
+  const { manager } = base({
+    child,
+    fetchImpl: async () => {
+      if (++requests > 1) {
+        child.stderr.emit("data", "ERROR: [Errno 10048] address already in use");
+        child.emit("exit", 1);
+      }
+      return { ok: false };
+    }
+  });
+  const result = await manager.start();
+  assert.equal(result.running, false);
+  assert.match(result.message, /porta 8765 já está ocupada/);
+});
