@@ -2,8 +2,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const CONFIG = "project.aige";
-const NAME = /^\S{1,127}$/;
-
+function validProjectName(name) {
+  if (typeof name !== "string" || name.length < 1 || name.length > 127 ||
+      /[<>:"/\\\\|?*\\x00-\\x1f]/.test(name) || /[. ]$/.test(name)) return false;
+  const deviceName = name.split(".")[0].toUpperCase();
+  return !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(deviceName);
+}
 function readProject(configPath) {
   const absolute = path.resolve(configPath);
   if (path.basename(absolute) !== CONFIG) throw new Error("Selecione o arquivo project.aige do projeto.");
@@ -39,7 +43,7 @@ function createProject({ parentDirectory, name }) {
     if (fs.existsSync(path.join(root, CONFIG))) throw new Error("Já existe um projeto AIGE com esse nome. Escolha outro nome.");
     throw new Error("A pasta de destino já existe. Escolha outro nome ou outra pasta para não misturar arquivos.");
   }
-  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(root);
   for (const folder of ["Assets", "Scenes", "Scripts"]) fs.mkdirSync(path.join(root, folder), { recursive: true });
   const escaped = projectName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const configPath = path.join(root, CONFIG);
