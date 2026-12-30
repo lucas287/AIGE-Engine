@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createRuntimeManager } = require("./runtime-manager.cjs");
+const { createRuntimeManager } = require(".\\runtime-manager.cjs");
 
 function childProcess() {
   const child = new EventEmitter();
@@ -17,14 +17,14 @@ test("launches the existing Windows native editor executable", () => {
     spawnImpl: (...args) => { calls.push(args); return child; },
     repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
-    existsSync: (file) => file === "C:\\repo\\AIGE/engine/build/Release/aige_runtime.exe",
+    existsSync: (file) => file === "C:\\repo\\AIGE\\engine/build/Release/aige_runtime.exe",
     statSync: () => ({ isFile: () => true }),
     env: { PATH: "safe-path" }
   });
   const result = manager.start();
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
-  assert.equal(calls[0][0], "C:\\repo\\AIGE/engine/build/Release/aige_runtime.exe");
+  assert.equal(calls[0][0], "C:\\repo\\AIGE\\engine/build/Release/aige_runtime.exe");
   assert.deepEqual(calls[0][1], []);
   assert.equal(calls[0][2].cwd, "C:\\repo\\AIGE");
   assert.equal(calls[0][2].env.PATH, "safe-path");
@@ -65,7 +65,7 @@ test("opens the selected project by passing its project.aige path to the native 
     spawnImpl: (...args) => { calls.push(args); return childProcess(); },
     repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
-    existsSync: (file) => file === "C:\\repo\\AIGE/engine/build/Release/aige_runtime.exe",
+    existsSync: (file) => file === "C:\\repo\\AIGE\\engine/build/Release/aige_runtime.exe",
     statSync: (file) => {
       assert.equal(file, "C:\\games\\MyGame\\project.aige");
       return { isFile: () => true };
@@ -98,7 +98,7 @@ test("passes a validated pending AI task to the native editor with its project",
     spawnImpl: (...args) => { calls.push(args); return childProcess(); },
     repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
-    existsSync: (file) => file === "C:\\repo\\AIGE/engine/build/Release/aige_runtime.exe",
+    existsSync: (file) => file === "C:\\repo\\AIGE\\engine/build/Release/aige_runtime.exe",
     statSync: () => ({ isFile: () => true })
   });
   const result = manager.start("C:\\games\\MyGame\\project.aige", "task-0123456789abcdef0123456789abcdef");
@@ -127,12 +127,12 @@ test("uses the bundled native editor and its resource directory when configured"
     spawnImpl: (...args) => { calls.push(args); return childProcess(); },
     repoRoot: "C:\\opt\\AIGE\\resources",
     platform: "win32",
-    executablePath: "C:\\opt\\AIGE\\resources/runtime/aige_runtime.exe",
-    workingDirectory: "C:\\opt\\AIGE\\resources/runtime",
+    executablePath: "C:\\opt\\AIGE\\resources\\runtime/aige_runtime.exe",
+    workingDirectory: "C:\\opt\\AIGE\\resources\\runtime",
     existsSync: () => true
   });
   const result = manager.start();
   assert.equal(result.running, true);
-  assert.equal(calls[0][0], "C:\\opt\\AIGE\\resources/runtime/aige_runtime.exe");
-  assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources/runtime");
+  assert.equal(calls[0][0], "C:\\opt\\AIGE\\resources\\runtime/aige_runtime.exe");
+  assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources\\runtime");
 });
