@@ -63,7 +63,7 @@ function registerAiKeyHandlers() {
   });
 
   ipcMain.handle("aige:orchestrator:status", () => orchestrator.status());
-  ipcMain.handle("aige:orchestrator:start", () => orchestrator.start());
+  ipcMain.handle("aige:orchestrator:start", (_event, workspaceRoot) => orchestrator.start(workspaceRoot));
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
   ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
   ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
