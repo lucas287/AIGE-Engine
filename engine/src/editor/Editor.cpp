@@ -2186,8 +2186,9 @@ void Editor::drawAiPanel() {
     } else {
         ImGui::Text("Projeto: %s", currentProject_.name().c_str());
         ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Ollama local\0Gemini\0Mock (teste)\0");
+        ImGui::TextDisabled("Escreva o pedido completo. O campo aceita varias linhas; use Enter para separar instrucoes.");
         ImGui::InputTextMultiline("##ai_instruction", aiInstruction_, sizeof(aiInstruction_),
-            ImVec2(-1.0f, 125.0f), ImGuiInputTextFlags_AllowTabInput);
+            ImVec2(-1.0f, 220.0f), ImGuiInputTextFlags_AllowTabInput);
 
         if (aiJob_.valid() && aiJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             std::string result = aiJob_.get();
