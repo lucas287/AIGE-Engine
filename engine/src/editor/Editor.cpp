@@ -1913,8 +1913,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Interacao")) {
     ImGui::Separator();
-    ImGui::Text("Interacao");
     bool hasInteractable = scene.interactable(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente interativo", &hasInteractable)) {
         pushUndo(scene);
@@ -1958,6 +1960,9 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Malha")) {
     if (const MeshComponent* currentMesh = scene.mesh(selectedEntity_)) {
         bool meshVisible = currentMesh->visible;
         if (ImGui::Checkbox("Malha visivel", &meshVisible)) {
@@ -1969,8 +1974,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Fisica")) {
     ImGui::Separator();
-    ImGui::Text("Fisica");
 
     bool hasPhysicsBody = scene.physics(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Corpo fisico", &hasPhysicsBody)) {
@@ -2041,6 +2048,7 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::Checkbox("Executar simulacao fisica", &physicsSimulationEnabled_);
     ImGui::TextDisabled(physicsSimulationEnabled_ ? "Simulacao em execucao" : "Simulacao pausada");
     ImGui::TextDisabled("Componentes fisicos salvos junto com a cena.");
+    }
 
     ImGui::Separator();
     ImGui::Text("Script Lua");
