@@ -112,6 +112,26 @@ int main() {
     expect(std::filesystem::file_size(root / "Assets" / "character.glb") == 10,
            "original asset remains unchanged");
 
+    const auto organizedModel = root / "External" / "oak.obj";
+    touch(organizedModel, "obj-data");
+    std::filesystem::path organizedModelPath;
+    expect(aige::AssetRegistry::importFile(organizedModel, root / "Assets",
+           organizedModelPath, &error, true),
+           "organized model import succeeds");
+    expect(organizedModelPath.generic_string() == "Models/oak.obj",
+           "organized model import uses the Models category");
+    expect(std::filesystem::exists(root / "Assets" / "Models" / "oak.obj"),
+           "organized model is stored inside Assets/Models");
+
+    const auto organizedTexture = root / "External" / "bark.png";
+    touch(organizedTexture, "image-data");
+    std::filesystem::path organizedTexturePath;
+    expect(aige::AssetRegistry::importFile(organizedTexture, root / "Assets",
+           organizedTexturePath, &error, true),
+           "organized texture import succeeds");
+    expect(organizedTexturePath.generic_string() == "Textures/bark.png",
+           "organized texture import uses the Textures category");
+
     std::filesystem::path rejectedPath;
     expect(!aige::AssetRegistry::importFile(root / "Assets" / "Notes" / "readme.txt",
            root / "Assets", rejectedPath, &error),

@@ -927,7 +927,7 @@ void Editor::processFileDialogResult(Scene& scene) {
         }
         std::filesystem::path importedRelativePath;
         std::string importError;
-        if (AssetRegistry::importFile(path, currentProject_.assetsPath(), importedRelativePath, &importError)) {
+        if (AssetRegistry::importFile(path, currentProject_.assetsPath(), importedRelativePath, &importError, true)) {
             assetsRefreshRequested_ = true;
             statusMessage_ = "Asset importado: " + importedRelativePath.generic_string();
         } else {
@@ -2687,6 +2687,20 @@ void Editor::drawAssetsPanel(Scene& scene) {
         return "Desconhecido";
     };
 
+    const auto assetFormatLabel = [&assetTypeLabel](const AssetEntry& asset) -> const char* {
+        switch (asset.type) {
+            case AssetType::Model:
+                return asset.extension == ".obj" ? "Modelo OBJ" : "Modelo (suporte pendente)";
+            case AssetType::Texture:
+                return asset.extension == ".hdr" ? "Textura HDR (nao suportada)" : "Textura";
+            case AssetType::Audio: return "Audio (reproducao pendente)";
+            case AssetType::Material: return "Material (suporte pendente)";
+            case AssetType::Script: return "Script Lua";
+            case AssetType::Unknown: break;
+        }
+        return assetTypeLabel(asset.type);
+    };
+
     static const char* assetTypeFilters[] = {
         "Todos os tipos", "Modelos", "Texturas", "Audios", "Materiais", "Scripts", "Desconhecidos"
     };
@@ -2699,7 +2713,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
     for (const AssetEntry& asset : assetEntries_) {
         const std::string relative = asset.relativePath.generic_string();
         const std::string filename = asset.relativePath.filename().string();
-        std::string searchable = filename + " " + relative + " " + assetTypeLabel(asset.type);
+        std::string searchable = filename + " " + relative + " " + assetFormatLabel(asset);
         std::transform(searchable.begin(), searchable.end(), searchable.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool matchesText = filter.empty() || searchable.find(filter) != std::string::npos;
@@ -2721,6 +2735,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
         countAssetsOfType(AssetType::Texture),
         countAssetsOfType(AssetType::Script),
         countAssetsOfType(AssetType::Audio));
+    ImGui::TextWrapped("Importacao organizada por categoria. O renderizador usa modelos OBJ e texturas PNG/JPG/TGA/BMP; outros formatos podem ficar armazenados, mas ainda nao sao aplicaveis.");
     if (assetEntries_.empty()) {
         ImGui::TextDisabled("Nenhum asset suportado encontrado.");
     } else if (visibleAssets.empty()) {
@@ -2739,7 +2754,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
             if (sortSpecs->SpecsCount > 0) {
                 const ImGuiTableColumnSortSpecs sortSpec = sortSpecs->Specs[0];
                 std::sort(visibleAssets.begin(), visibleAssets.end(),
-                          [sortSpec, &assetTypeLabel](const AssetEntry* lhs, const AssetEntry* rhs) {
+                          [sortSpec, &assetTypeLabel, &assetFormatLabel](const AssetEntry* lhs, const AssetEntry* rhs) {
                     std::string left;
                     std::string right;
                     switch (sortSpec.ColumnIndex) {
@@ -2748,8 +2763,8 @@ void Editor::drawAssetsPanel(Scene& scene) {
                             right = rhs->relativePath.filename().string();
                             break;
                         case 1:
-                            left = assetTypeLabel(lhs->type);
-                            right = assetTypeLabel(rhs->type);
+                            left = assetFormatLabel(*lhs);
+                            right = assetFormatLabel(*rhs);
                             break;
                         default:
                             left = lhs->relativePath.generic_string();
@@ -2771,7 +2786,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
             const AssetEntry& asset = *assetEntry;
             const std::string relative = asset.relativePath.generic_string();
             const std::string filename = asset.relativePath.filename().string();
-            const char* type = assetTypeLabel(asset.type);
+            const char* type = assetFormatLabel(asset);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();

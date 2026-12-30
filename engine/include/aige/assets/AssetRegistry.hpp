@@ -37,7 +37,8 @@ public:
         const std::filesystem::path& sourceFile,
         const std::filesystem::path& assetsDirectory,
         std::filesystem::path& outputRelativePath,
-        std::string* error = nullptr
+        std::string* error = nullptr,
+        bool organizeByType = false
     );
 
     static AssetType classify(const std::filesystem::path& path);

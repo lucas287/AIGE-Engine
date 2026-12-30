@@ -49,7 +49,8 @@ bool AssetRegistry::importFile(
     const std::filesystem::path& sourceFile,
     const std::filesystem::path& assetsDirectory,
     std::filesystem::path& outputRelativePath,
-    std::string* error
+    std::string* error,
+    bool organizeByType
 ) {
     std::error_code ec;
     if (sourceFile.empty() || !std::filesystem::is_regular_file(
@@ -77,7 +78,23 @@ bool AssetRegistry::importFile(
     const auto filename = sourceFile.filename();
     const auto stem = filename.stem().string();
     const auto extension = filename.extension().string();
-    std::filesystem::path destination = assetsDirectory / filename;
+    std::filesystem::path destinationDirectory = assetsDirectory;
+    if (organizeByType) {
+        switch (classify(sourceFile)) {
+            case AssetType::Model: destinationDirectory /= "Models"; break;
+            case AssetType::Texture: destinationDirectory /= "Textures"; break;
+            case AssetType::Audio: destinationDirectory /= "Audio"; break;
+            case AssetType::Material: destinationDirectory /= "Materials"; break;
+            case AssetType::Script: destinationDirectory /= "Scripts"; break;
+            case AssetType::Unknown: break;
+        }
+        std::filesystem::create_directories(destinationDirectory, ec);
+        if (ec) {
+            setError(error, "Could not create asset category directory: " + ec.message());
+            return false;
+        }
+    }
+    std::filesystem::path destination = destinationDirectory / filename;
 
     for (unsigned int suffix = 1; std::filesystem::exists(destination, ec); ++suffix) {
         if (ec) {
@@ -103,7 +120,9 @@ bool AssetRegistry::importFile(
         return false;
     }
 
-    outputRelativePath = destination.filename();
+    outputRelativePath = organizeByType
+        ? destination.lexically_relative(assetsDirectory)
+        : destination.filename();
     return true;
 }
 
