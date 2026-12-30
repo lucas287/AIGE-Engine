@@ -27,7 +27,10 @@ test("stores API keys encrypted and exposes only presence status", () => {
   assert.equal(store.readKey("openai"), "sk-test-12345678");
   const disk = fs.readFileSync(path.join(directory, "secrets.json"), "utf8");
   assert.equal(disk.includes("sk-test-12345678"), false);
-  assert.equal(disk.includes("encrypted:"), true);
+  const persisted = JSON.parse(disk);
+  assert.equal(persisted.version, 1);
+  assert.equal(persisted.keys.openai, Buffer.from("encrypted:sk-test-12345678").toString("base64"));
+  assert.notEqual(persisted.keys.openai, "sk-test-12345678");
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
