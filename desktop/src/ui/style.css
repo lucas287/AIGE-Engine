@@ -46,3 +46,6 @@ button:not(:disabled):active{transform:translateY(1px)}
 .plan-action b{display:block;color:#d9d7e3;font-size:9px;text-transform:capitalize}
 .plan-action small,.plan-more{display:block;margin-top:2px;color:#858697;font-size:8px;overflow-wrap:anywhere}
 .approve-plan{width:100%;margin-top:10px}
+
+
+.ollama-check-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 14px}.provider-check{border:1px solid #3a3d4c;background:#1b1d27;color:#d8d9e3;border-radius:8px;padding:8px 12px;font:inherit;font-size:12px;cursor:pointer}.provider-check:hover:not(:disabled){border-color:#8b7cff;color:#fff}.provider-check:disabled{opacity:.55;cursor:wait}.ollama-check-ok,.ollama-check-error{font-size:12px;line-height:1.45}.ollama-check-ok{color:#83d9aa}.ollama-check-error{color:#ffad9f}
