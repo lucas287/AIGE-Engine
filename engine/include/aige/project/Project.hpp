@@ -16,6 +16,13 @@ public:
         std::string* error = nullptr
     );
 
+    static bool createInParent(
+        const std::filesystem::path& parentDirectory,
+        const std::string& name,
+        Project& output,
+        std::string* error = nullptr
+    );
+
     static bool open(
         const std::filesystem::path& path,
         Project& output,
