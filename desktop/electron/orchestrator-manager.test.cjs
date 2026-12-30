@@ -208,6 +208,7 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
 test("uses the bundled Python and Orchestrator directory when configured", async () => {
   const calls = [];
   const child = childProcess();
+  let healthChecks = 0;
   const manager = createOrchestratorManager({
     spawnImpl: (...args) => { calls.push(args); return child; },
     keyStore: { readKey: () => null },
@@ -215,7 +216,7 @@ test("uses the bundled Python and Orchestrator directory when configured", async
     orchestratorDir: "/opt/AIGE/resources/orchestrator",
     pythonPath: "/opt/AIGE/resources/python/python.exe",
     platform: "win32",
-    fetchImpl: async () => ({ ok: true }),
+    fetchImpl: async () => ({ ok: ++healthChecks > 1 }),
     env: {},
     startupTimeoutMs: 100
   });
