@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
+const { createOrchestratorManager } = require(".\\orchestrator-manager.cjs");
 
 function childProcess() {
   const child = new EventEmitter();
@@ -38,9 +38,9 @@ test("starts uvicorn with encrypted-store keys injected only into child environm
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "C:\\repo\\AIGE/orchestrator/.venv/Scripts/python.exe");
+  assert.equal(calls[0][0], "C:\\repo\\AIGE\\orchestrator/.venv/Scripts\\python.exe");
   assert.deepEqual(calls[0][1], ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765"]);
-  assert.equal(calls[0][2].cwd, "C:\\repo\\AIGE/orchestrator");
+  assert.equal(calls[0][2].cwd, "C:\\repo\\AIGE\\orchestrator");
   assert.equal(calls[0][2].env.OPENAI_API_KEY, "openai-test-secret");
   assert.equal(calls[0][2].env.GEMINI_API_KEY, "gemini-test-secret");
   assert.equal(calls[0][2].env.PATH, "safe-path");
@@ -213,8 +213,8 @@ test("uses the bundled Python and Orchestrator directory when configured", async
     spawnImpl: (...args) => { calls.push(args); return child; },
     keyStore: { readKey: () => null },
     repoRoot: "C:\\opt\\AIGE\\resources",
-    orchestratorDir: "C:\\opt\\AIGE\\resources/orchestrator",
-    pythonPath: "C:\\opt\\AIGE\\resources/python/python.exe",
+    orchestratorDir: "C:\\opt\\AIGE\\resources\\orchestrator",
+    pythonPath: "C:\\opt\\AIGE\\resources\\python\\python.exe",
     platform: "win32",
     fetchImpl: async () => ({ ok: ++healthChecks > 1 }),
     env: {},
@@ -222,7 +222,7 @@ test("uses the bundled Python and Orchestrator directory when configured", async
   });
   const result = await manager.start("C:\\games");
   assert.equal(result.running, true);
-  assert.equal(calls[0][0], "C:\\opt\\AIGE\\resources/python/python.exe");
-  assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources/orchestrator");
+  assert.equal(calls[0][0], "C:\\opt\\AIGE\\resources\\python\\python.exe");
+  assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources\\orchestrator");
   manager.stop();
 });
