@@ -3,7 +3,7 @@ import { Bot, Box, Code2, FolderOpen, Play, Settings, Sparkles, Terminal, Eye, E
 
 type Provider = "openai" | "gemini";
 type KeyStatus = { openai: boolean; gemini: boolean; encryptionAvailable: boolean };
-type ServiceStatus = { running: boolean; managed: boolean; message: string };
+type ServiceStatus = { running: boolean; managed: boolean; message: string };\ntype Project = { name: string; root: string; configPath: string; defaultScene: string };
 const providerNames: Record<Provider, string> = { openai: "OpenAI", gemini: "Google Gemini" };
 
 export default function App() {
@@ -18,9 +18,9 @@ export default function App() {
  const [service,setService]=useState<ServiceStatus>({running:false,managed:false,message:"Orchestrator ainda não iniciado."});
  const [serviceBusy,setServiceBusy]=useState(false);
  const [runtimeMessage,setRuntimeMessage]=useState("Editor nativo pronto para iniciar.");
- const [runtimeBusy,setRuntimeBusy]=useState(false);
+ const [runtimeBusy,setRuntimeBusy]=useState(false);\n const [projects,setProjects]=useState<Project[]>([]);\n const [activeProject,setActiveProject]=useState<Project|null>(null);\n const [projectBusy,setProjectBusy]=useState(false);\n const [projectMessage,setProjectMessage]=useState("Crie ou abra um projeto AIGE para começar.");
 
- useEffect(()=>{ void refreshKeyStatus(); void refreshServiceStatus(); },[]);
+ useEffect(()=>{ void refreshKeyStatus(); void refreshServiceStatus(); void refreshProjects(); },[]);\n async function refreshProjects(){try{const items=await window.aige?.listProjects();if(items){setProjects(items);if(!activeProject&&items.length)setActiveProject(items[0]);}}catch{setProjectMessage("Não foi possível carregar os projetos recentes.");}}\n async function openProject(){setProjectBusy(true);try{const next=await window.aige?.openProject();if(next&&!next.canceled&&next.root){setActiveProject(next as Project);setProjectMessage("Projeto aberto no Launcher.");await refreshProjects();}}catch(error){setProjectMessage(error instanceof Error?error.message:"Falha ao abrir projeto.");}finally{setProjectBusy(false);}}\n async function createProject(){setProjectBusy(true);try{const location=await window.aige?.chooseProjectCreateLocation();if(!location||location.canceled||!location.parentDirectory)return;const name=window.prompt("Nome do novo projeto AIGE:","MeuJogo");if(!name)return;const next=await window.aige?.createProject(location.parentDirectory,name);if(next){setActiveProject(next);setProjectMessage("Projeto criado e selecionado.");await refreshProjects();}}catch(error){setProjectMessage(error instanceof Error?error.message:"Falha ao criar projeto.");}finally{setProjectBusy(false);}}
  async function refreshKeyStatus(){
   if(!window.aige){setNotice("Configuração segura disponível somente no aplicativo desktop.");return;}
   try{setKeys(await window.aige.getAiKeyStatus());}
@@ -73,7 +73,7 @@ export default function App() {
    const ready=await window.aige?.startOrchestrator();
    if(!ready?.running){setService(ready||{running:false,managed:false,message:"Launcher indisponível."});setStatus(ready?.message||"Não foi possível iniciar o Orchestrator.");return;}
    setService(ready);
-   const response=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"meu-primeiro-jogo",instruction:prompt})});
+   if(!activeProject)throw new Error("Crie ou abra um projeto antes de enviar tarefas para a IA.");\n   const response=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:activeProject.name,project_root:activeProject.root,instruction:prompt})});
    if(!response.ok)throw new Error(`Orchestrator respondeu com HTTP ${response.status}.`);
    const data=await response.json();setStatus(data.message||data.status||"Tarefa enviada.");
   }catch(error){setStatus(error instanceof Error?error.message:"Não foi possível enviar a tarefa.");}
@@ -99,10 +99,10 @@ export default function App() {
     </div>
     <footer><span>● AIGE LOCAL</span><span>CHAVES PROTEGIDAS PELO WINDOWS</span></footer>
    </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" disabled={runtimeBusy} onClick={()=>void startRuntime()}><Play/> {runtimeBusy?"Iniciando…":"Executar Editor"}</button></div>
-    <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>O Editor 3D nativo será aberto pelo Launcher.</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
+    <section className="project-manager"><div className="project-manager-head"><div><b>Projeto atual</b><small>{activeProject?activeProject.root:projectMessage}</small></div><div className="project-actions"><button className="secondary-action" disabled={projectBusy} onClick={()=>void openProject()}><FolderOpen/> Abrir / Importar</button><button className="primary-action" disabled={projectBusy} onClick={()=>void createProject()}>＋ Novo projeto</button></div></div>{projects.length>0&&<div className="recent-projects"><label>PROJETOS RECENTES</label>{projects.map(item=><button key={item.configPath} className={activeProject?.configPath===item.configPath?"recent-project active":"recent-project"} onClick={()=>setActiveProject(item)}><b>{item.name}</b><small>{item.root}</small></button>)}</div>}</section>\n    <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>{activeProject?`Projeto selecionado: ${activeProject.name}`:"Crie ou abra um projeto para começar."}</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
     <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>OpenAI</b><small>{keys.openai?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.openai?"CONFIGURADO":"PENDENTE"}</em></div><div className="agent"><span className="bubble claude">G</span><div><b>Google Gemini</b><small>{keys.gemini?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.gemini?"CONFIGURADO":"PENDENTE"}</em></div>
      <div className="status"><b>EDITOR NATIVO</b><p>{runtimeMessage}</p><b>ORCHESTRATOR · {service.running?"ONLINE":"OFFLINE"}</b><p>{service.message}</p><div className="provider-actions"><button className="primary-action" disabled={serviceBusy||service.running} onClick={()=>void startService()}><Play/> Iniciar serviço</button><button className="secondary-action" disabled={serviceBusy||!service.running||!service.managed} onClick={()=>void stopService()}><Square/> Encerrar</button></div></div>
-     <label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" disabled={!prompt.trim()} onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
+     <label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" disabled={!prompt.trim()||!activeProject} onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
     <footer><span>● AIGE LOCAL</span><span>C++20 · LUA 5.4 · PYTHON · REACT</span></footer>
    </section>}
   </div>
