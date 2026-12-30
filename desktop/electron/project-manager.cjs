@@ -32,7 +32,7 @@ function readProject(configPath) {
       throw new Error("Projeto incompleto: pasta " + folder + " não encontrada.");
     }
   }
-  return { name, root, configPath: absolute, defaultScene };
+  return { name, root, workspaceRoot: path.dirname(root), configPath: absolute, defaultScene };
 }
 
 function createProject({ parentDirectory, name }) {
