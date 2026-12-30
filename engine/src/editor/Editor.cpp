@@ -2050,8 +2050,8 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::TextDisabled("Componentes fisicos salvos junto com a cena.");
     }
 
+    if (ImGui::CollapsingHeader("Script Lua")) {
     ImGui::Separator();
-    ImGui::Text("Script Lua");
     const ScriptComponent* currentScript = scene.script(selectedEntity_);
     if (!currentScript) {
         ImGui::TextDisabled("Este objeto ainda nao possui script.");
@@ -2096,8 +2096,10 @@ void Editor::drawInspector(Scene& scene) {
         ImGui::TextWrapped("Script selecionado nos Assets: %s", selectedScriptPath_.c_str());
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Material")) {
     ImGui::Separator();
-    ImGui::Text("Material");
     const MaterialComponent* currentMaterial = scene.material(selectedEntity_);
     if (!currentMaterial) {
         ImGui::TextDisabled("Este objeto ainda nao possui material.");
@@ -2186,6 +2188,7 @@ void Editor::drawInspector(Scene& scene) {
             sceneDirty_ = true;
             statusMessage_ = "Material removido do objeto.";
         }
+    }
     }
 
     ImGui::End();
