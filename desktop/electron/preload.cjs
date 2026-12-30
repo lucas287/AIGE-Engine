@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("aige", {
+  getSettings: () => ipcRenderer.invoke("aige:settings:read"),
+  setDefaultProvider: (provider) => ipcRenderer.invoke("aige:settings:default-provider", provider),
   getAiKeyStatus: () => ipcRenderer.invoke("aige:ai-keys:status"),
   saveAiKey: (provider, key) => ipcRenderer.invoke("aige:ai-keys:save", provider, key),
   removeAiKey: (provider) => ipcRenderer.invoke("aige:ai-keys:remove", provider),
