@@ -9,6 +9,7 @@ test("creates a project using the native AIGE project format", () => {
   const parentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "aige-project-"));
   const project = createProject({ parentDirectory, name: "MeuJogo" });
   assert.equal(project.name, "MeuJogo");
+  assert.equal(project.workspaceRoot, parentDirectory);
   assert.equal(fs.existsSync(path.join(project.root, "Assets")), true);
   assert.equal(fs.existsSync(path.join(project.root, "Scenes")), true);
   assert.equal(fs.existsSync(path.join(project.root, "Scripts")), true);
