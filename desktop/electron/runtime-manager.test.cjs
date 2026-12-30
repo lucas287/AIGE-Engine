@@ -1,0 +1,59 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { createRuntimeManager } = require("./runtime-manager.cjs");
+
+function childProcess() {
+  const child = new EventEmitter();
+  child.killed = false;
+  child.kill = () => { child.killed = true; child.emit("exit", 0); return true; };
+  return child;
+}
+
+test("launches the existing Windows native editor executable", () => {
+  const calls = [];
+  const child = childProcess();
+  const manager = createRuntimeManager({
+    spawnImpl: (...args) => { calls.push(args); return child; },
+    repoRoot: "C:/AIGE",
+    platform: "win32",
+    existsSync: (file) => file === "C:/AIGE/engine/build/Release/aige_runtime.exe",
+    env: { PATH: "safe-path" }
+  });
+  const result = manager.start();
+  assert.equal(result.running, true);
+  assert.equal(result.managed, true);
+  assert.equal(calls[0][0], "C:/AIGE/engine/build/Release/aige_runtime.exe");
+  assert.deepEqual(calls[0][1], []);
+  assert.equal(calls[0][2].cwd, "C:/AIGE");
+  assert.equal(calls[0][2].env.PATH, "safe-path");
+  assert.equal(manager.stop().running, false);
+  assert.equal(child.killed, true);
+});
+
+test("does not launch when the native executable is missing", () => {
+  let spawned = false;
+  const manager = createRuntimeManager({
+    spawnImpl: () => { spawned = true; return childProcess(); },
+    repoRoot: "C:/AIGE",
+    platform: "win32",
+    existsSync: () => false
+  });
+  const result = manager.start();
+  assert.equal(result.running, false);
+  assert.equal(spawned, false);
+  assert.match(result.message, /Editor nativo não encontrado/);
+});
+
+test("does not create a second editor process when already running", () => {
+  let count = 0;
+  const manager = createRuntimeManager({
+    spawnImpl: () => { count += 1; return childProcess(); },
+    repoRoot: "C:/AIGE",
+    platform: "win32",
+    existsSync: () => true
+  });
+  manager.start();
+  assert.equal(manager.start().alreadyRunning, true);
+  assert.equal(count, 1);
+});
