@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("aige", {
   getOrchestratorStatus: () => ipcRenderer.invoke("aige:orchestrator:status"),
   startOrchestrator: (workspaceRoot) => ipcRenderer.invoke("aige:orchestrator:start", workspaceRoot),
   stopOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:stop"),
+  orchestratorRequest: (route, body) => ipcRenderer.invoke("aige:orchestrator:request", route, body),
   getRuntimeStatus: () => ipcRenderer.invoke("aige:runtime:status"),
   startRuntime: (projectConfigPath) => ipcRenderer.invoke("aige:runtime:start", projectConfigPath),
   stopRuntime: () => ipcRenderer.invoke("aige:runtime:stop"),
