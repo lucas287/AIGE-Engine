@@ -120,3 +120,19 @@ test("rejects a malformed task identifier before starting the native editor", ()
   assert.equal(spawned, false);
   assert.match(result.message, /Identificador da tarefa inválido/);
 });
+
+test("uses the bundled native editor and its resource directory when configured", () => {
+  const calls = [];
+  const manager = createRuntimeManager({
+    spawnImpl: (...args) => { calls.push(args); return childProcess(); },
+    repoRoot: "/opt/AIGE/resources",
+    platform: "win32",
+    executablePath: "/opt/AIGE/resources/runtime/aige_runtime.exe",
+    workingDirectory: "/opt/AIGE/resources/runtime",
+    existsSync: () => true
+  });
+  const result = manager.start();
+  assert.equal(result.running, true);
+  assert.equal(calls[0][0], "/opt/AIGE/resources/runtime/aige_runtime.exe");
+  assert.equal(calls[0][2].cwd, "/opt/AIGE/resources/runtime");
+});
