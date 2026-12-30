@@ -88,15 +88,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // The Launcher can pass the selected project without replacing the native editor.
-    if (argc >= 3 && std::string(argv[1]) == "--project") {
-        if (!editor.openProjectFromPath(scene, argv[2])) {
-            aige::log(
-                aige::LogLevel::Warning,
-                "Could not open the project passed by the Launcher."
-            );
-        }
-    }
 
     if (!projectPath.empty() && !editor.openProjectFromPath(scene, projectPath)) {
         aige::log(aige::LogLevel::Warning, "The Launcher project could not be opened.");
