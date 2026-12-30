@@ -12,7 +12,7 @@ declare global {
       stopOrchestrator(): Promise<{ running: boolean; managed: boolean; message: string }>;
       orchestratorRequest(route: string, body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: any }>;
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
-      startRuntime(projectConfigPath?: string): Promise<{ running: boolean; managed: boolean; message: string }>;
+      startRuntime(projectConfigPath?: string, taskId?: string): Promise<{ running: boolean; managed: boolean; message: string; alreadyRunning?: boolean }>;
       stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
       listProjects(): Promise<Array<{ name: string; root: string; workspaceRoot: string; configPath: string; defaultScene: string }>>;
       openProject(): Promise<{ canceled?: boolean; name?: string; root?: string; workspaceRoot?: string; configPath?: string; defaultScene?: string }>;
