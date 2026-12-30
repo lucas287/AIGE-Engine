@@ -715,9 +715,6 @@ bool Editor::initialize(Window& window) {
     colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.68f, 0.57f, 1.00f, 0.90f);
     colors[ImGuiCol_Tab]                   = ImVec4(0.105f, 0.110f, 0.155f, 1.00f);
     colors[ImGuiCol_TabHovered]            = ImVec4(0.38f, 0.30f, 0.59f, 1.00f);
-    colors[ImGuiCol_TabActive]             = ImVec4(0.23f, 0.19f, 0.37f, 1.00f);
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.085f, 0.090f, 0.125f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.15f, 0.13f, 0.22f, 1.00f);
     colors[ImGuiCol_DockingPreview]        = ImVec4(0.58f, 0.48f, 0.95f, 0.55f);
     colors[ImGuiCol_DockingEmptyBg]        = ImVec4(0.045f, 0.050f, 0.070f, 1.00f);
 
