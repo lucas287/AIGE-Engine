@@ -4,9 +4,10 @@ const path = require("node:path");
 const CONFIG = "project.aige";
 function validProjectName(name) {
   if (typeof name !== "string" || name.length < 1 || name.length > 127 ||
-      /[<>:"/\\\\|?*\\x00-\\x1f]/.test(name) || /[. ]$/.test(name)) return false;
+      /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name)) return false;
   const deviceName = name.split(".")[0].toUpperCase();
   return !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(deviceName);
+}
 }
 function readProject(configPath) {
   const absolute = path.resolve(configPath);
@@ -36,7 +37,7 @@ function readProject(configPath) {
 
 function createProject({ parentDirectory, name }) {
   const projectName = typeof name === "string" ? name.trim() : "";
-  if (!validProjectName(projectName)) throw new Error("Nome inválido. Evite caracteres \\/ : * ? \\" < > |, nomes reservados do Windows e pontos ou espaços no final.");
+  if (!validProjectName(projectName)) throw new Error("Nome inválido. Evite caracteres especiais, nomes reservados do Windows e pontos ou espaços no final.");
   if (!parentDirectory || !path.isAbsolute(parentDirectory)) throw new Error("Escolha uma pasta de destino válida.");
   const root = path.join(path.resolve(parentDirectory), projectName);
   if (fs.existsSync(root)) {
