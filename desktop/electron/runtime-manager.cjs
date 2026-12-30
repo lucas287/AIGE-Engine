@@ -1,0 +1,81 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+function createRuntimeManager({
+  spawnImpl,
+  repoRoot,
+  platform = process.platform,
+  existsSync = fs.existsSync,
+  executablePath,
+  env = process.env
+}) {
+  if (typeof spawnImpl !== "function") throw new TypeError("spawnImpl is required");
+  const root = path.resolve(repoRoot);
+  const candidates = platform === "win32"
+    ? [
+        path.join(root, "engine", "build", "Release", "aige_runtime.exe"),
+        path.join(root, "engine", "build", "aige_runtime.exe")
+      ]
+    : [
+        path.join(root, "engine", "build", "aige_runtime"),
+        path.join(root, "engine", "build", "aige_runtime.exe")
+      ];
+  const executable = executablePath || candidates.find((candidate) => existsSync(candidate)) || candidates[0];
+  let child = null;
+  let lastError = "";
+
+  function status() {
+    return {
+      running: Boolean(child && !child.exited),
+      managed: Boolean(child && !child.exited),
+      message: lastError || (child && !child.exited ? "Editor nativo da AIGE em execução." : "Editor nativo parado.")
+    };
+  }
+
+  function start() {
+    if (child && !child.exited) return { ...status(), alreadyRunning: true };
+    lastError = "";
+    if (!existsSync(executable)) {
+      lastError = "Editor nativo não encontrado. Compile o alvo aige_runtime no projeto AIGE.";
+      return { running: false, managed: false, message: lastError };
+    }
+    try {
+      const spawned = spawnImpl(executable, [], {
+        cwd: root,
+        env: { ...env },
+        windowsHide: false,
+        stdio: "ignore"
+      });
+      const record = { process: spawned, exited: false };
+      child = record;
+      spawned.once("exit", () => { record.exited = true; });
+      spawned.once("error", () => { record.exited = true; });
+      return { running: true, managed: true, message: "Editor nativo da AIGE iniciado." };
+    } catch {
+      lastError = "Não foi possível iniciar o Editor nativo da AIGE.";
+      return { running: false, managed: false, message: lastError };
+    }
+  }
+
+  function stop() {
+    if (!child || child.exited) {
+      child = null;
+      lastError = "Nenhum Editor iniciado por este Launcher está ativo.";
+      return { running: false, managed: false, message: lastError };
+    }
+    try {
+      child.process.kill();
+      child.exited = true;
+      child = null;
+      lastError = "Editor nativo encerrado pelo Launcher.";
+      return { running: false, managed: false, message: lastError };
+    } catch {
+      lastError = "Não foi possível encerrar o Editor iniciado pelo Launcher.";
+      return { ...status(), message: lastError };
+    }
+  }
+
+  return { start, stop, status };
+}
+
+module.exports = { createRuntimeManager };
