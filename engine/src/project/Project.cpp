@@ -15,10 +15,20 @@ void setError(std::string* output, const std::string& message) {
 }
 
 bool validProjectName(const std::string& name) {
-    if (name.empty() || name.size() > 127) return false;
-    return std::any_of(name.begin(), name.end(), [](unsigned char ch) {
-        return std::isspace(ch) == 0;
-    });
+    if (name.empty() || name.size() > 127 || name.back() == ' ' || name.back() == '.') return false;
+    for (unsigned char ch : name) {
+        if (ch < 32 || ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+            ch == '/' || ch == '\\\\' || ch == '|' || ch == '?' || ch == '*') return false;
+    }
+    std::string deviceName = name.substr(0, name.find('.'));
+    std::transform(deviceName.begin(), deviceName.end(), deviceName.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    if (deviceName == "CON" || deviceName == "PRN" || deviceName == "AUX" || deviceName == "NUL")
+        return false;
+    if (deviceName.size() == 4 &&
+        (deviceName.rfind("COM", 0) == 0 || deviceName.rfind("LPT", 0) == 0) &&
+        deviceName[3] >= '1' && deviceName[3] <= '9') return false;
+    return true;
 }
 
 bool validRelativeScenePath(const std::string& value) {
@@ -84,6 +94,36 @@ bool Project::create(
 
     output = std::move(created);
     return true;
+}
+
+bool Project::createInParent(
+    const std::filesystem::path& parentDirectory,
+    const std::string& name,
+    Project& output,
+    std::string* error
+) {
+    if (parentDirectory.empty() || !validProjectName(name)) {
+        setError(error, "Invalid project parent directory or name.");
+        return false;
+    }
+
+    std::error_code ec;
+    const auto parent = std::filesystem::absolute(parentDirectory, ec).lexically_normal();
+    if (ec || !std::filesystem::is_directory(parent, ec) || ec) {
+        setError(error, "Project parent directory does not exist or is inaccessible.");
+        return false;
+    }
+
+    const auto projectDirectory = parent / name;
+    if (std::filesystem::exists(projectDirectory, ec)) {
+        setError(error, "A folder with this project name already exists. Choose another name or location.");
+        return false;
+    }
+    if (ec) {
+        setError(error, "Could not inspect project destination: " + ec.message());
+        return false;
+    }
+    return create(projectDirectory, name, output, error);
 }
 
 bool Project::open(
