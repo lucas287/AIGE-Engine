@@ -3,6 +3,7 @@ export {};
 declare global {
   interface Window {
     aige?: {
+      checkOllama(): Promise<{ ok: boolean; message: string }>;
       getSettings(): Promise<{ defaultProvider: "ollama" | "gemini" | "openai" }>;
       setDefaultProvider(provider: "ollama" | "gemini" | "openai"): Promise<{ defaultProvider: "ollama" | "gemini" | "openai" }>;
       getAiKeyStatus(): Promise<{ openai: boolean; gemini: boolean; encryptionAvailable: boolean }>;
