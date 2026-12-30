@@ -12,10 +12,11 @@ function createRuntimeManager({
   env = process.env
 }) {
   if (typeof spawnImpl !== "function") throw new TypeError("spawnImpl is required");
-  const root = path.resolve(repoRoot);
+  const pathApi = platform === "win32" ? path.win32 : path;
+  const root = pathApi.resolve(repoRoot);
   const candidates = platform === "win32"
     ? [
-        path.join(root, "engine", "build", "Release", "aige_runtime.exe"),
+        pathApi.join(root, "engine", "build", "Release", "aige_runtime.exe"),
         path.join(root, "engine", "build", "aige_runtime.exe")
       ]
     : [
@@ -23,7 +24,7 @@ function createRuntimeManager({
         path.join(root, "engine", "build", "aige_runtime.exe")
       ];
   const executable = executablePath || candidates.find((candidate) => existsSync(candidate)) || candidates[0];
-  const runtimeWorkingDirectory = workingDirectory ? path.resolve(workingDirectory) : root;
+  const runtimeWorkingDirectory = workingDirectory ? pathApi.resolve(workingDirectory) : root;
   let child = null;
   let lastError = "";
 
@@ -44,15 +45,15 @@ function createRuntimeManager({
     }
     const args = [];
     if (projectConfigPath !== undefined && projectConfigPath !== null && projectConfigPath !== "") {
-      const selectedProject = path.resolve(String(projectConfigPath));
+      const selectedProject = pathApi.resolve(String(projectConfigPath));
       let validProjectFile = false;
       try {
-        validProjectFile = path.basename(selectedProject).toLowerCase() === "project.aige" &&
+        validProjectFile = pathApi.basename(selectedProject).toLowerCase() === "project.aige" &&
           statSync(selectedProject).isFile();
       } catch {
         validProjectFile = false;
       }
-      if (!path.isAbsolute(String(projectConfigPath)) || !validProjectFile) {
+      if (!pathApi.isAbsolute(String(projectConfigPath)) || !validProjectFile) {
         lastError = "Projeto inválido. Selecione um arquivo project.aige válido antes de abrir o Editor.";
         return { running: false, managed: false, message: lastError };
       }
