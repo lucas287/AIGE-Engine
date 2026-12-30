@@ -1485,22 +1485,24 @@ void Editor::drawHierarchy(Scene& scene) {
     ImGui::Text("Cena atual");
     ImGui::Separator();
 
-    if (ImGui::Button("+ Criar objeto", ImVec2(-1, 0))) {
+    const float actionSpacing = ImGui::GetStyle().ItemSpacing.x;
+    const float actionWidth = (ImGui::GetContentRegionAvail().x - actionSpacing * 2.0f) / 3.0f;
+    if (ImGui::Button("+ Criar", ImVec2(actionWidth, 0))) {
         const std::string newName = "Entity " + std::to_string(scene.entities().size() + 1);
         pushUndo(scene);
         selectedEntity_ = scene.createEntity(newName);
         sceneDirty_ = true;
         statusMessage_ = "Objeto criado: " + newName;
     }
-
+    ImGui::SameLine();
     const bool canDeleteSelection =
         selectedEntity_ != InvalidEntity && scene.exists(selectedEntity_);
-
     if (!canDeleteSelection) ImGui::BeginDisabled();
-    if (ImGui::Button("Duplicar selecionado  (Ctrl+D)", ImVec2(-1, 0)) && canDeleteSelection) {
+    if (ImGui::Button("Duplicar", ImVec2(actionWidth, 0)) && canDeleteSelection) {
         duplicateSelectedEntity(scene);
     }
-    if (ImGui::Button("Excluir selecionado  (Delete)", ImVec2(-1, 0)) && canDeleteSelection) {
+    ImGui::SameLine();
+    if (ImGui::Button("Excluir", ImVec2(actionWidth, 0)) && canDeleteSelection) {
         pushUndo(scene);
         scene.destroyEntity(selectedEntity_);
         physicsWorld_.removeBody(selectedEntity_);
