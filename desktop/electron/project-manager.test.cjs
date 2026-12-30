@@ -17,6 +17,25 @@ test("creates a project using the native AIGE project format", () => {
   fs.rmSync(parentDirectory, { recursive: true, force: true });
 });
 
+test("creates multiple differently named projects under the same parent", () => {
+  const parentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "aige-project-multiple-"));
+  const prototype = createProject({ parentDirectory, name: "Prototype" });
+  const official = createProject({ parentDirectory, name: "Official Game" });
+  assert.notEqual(prototype.root, official.root);
+  assert.equal(fs.existsSync(prototype.configPath), true);
+  assert.equal(fs.existsSync(official.configPath), true);
+  assert.throws(() => createProject({ parentDirectory, name: "Prototype" }), /Já existe/);
+  fs.rmSync(parentDirectory, { recursive: true, force: true });
+});
+
+test("accepts readable project names and rejects unsafe Windows folder names", () => {
+  const parentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "aige-project-names-"));
+  assert.equal(createProject({ parentDirectory, name: "Meu Jogo Oficial" }).name, "Meu Jogo Oficial");
+  assert.throws(() => createProject({ parentDirectory, name: "../Outside" }), /Nome inválido/);
+  assert.throws(() => createProject({ parentDirectory, name: "CON" }), /Nome inválido/);
+  fs.rmSync(parentDirectory, { recursive: true, force: true });
+});
+
 test("rejects malformed, incomplete and path-traversing projects", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aige-project-invalid-"));
   fs.mkdirSync(path.join(root, "Assets"));
