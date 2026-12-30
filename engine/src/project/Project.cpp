@@ -115,15 +115,20 @@ bool Project::createInParent(
     }
 
     const auto projectDirectory = parent / name;
-    if (std::filesystem::exists(projectDirectory, ec)) {
-        setError(error, "A folder with this project name already exists. Choose another name or location.");
+    if (!std::filesystem::create_directory(projectDirectory, ec)) {
+        if (!ec) {
+            setError(error, "A folder with this project name already exists. Choose another name or location.");
+        } else {
+            setError(error, "Could not reserve project destination: " + ec.message());
+        }
         return false;
     }
-    if (ec) {
-        setError(error, "Could not inspect project destination: " + ec.message());
-        return false;
-    }
-    return create(projectDirectory, name, output, error);
+
+    if (create(projectDirectory, name, output, error)) return true;
+
+    std::error_code cleanupError;
+    std::filesystem::remove_all(projectDirectory, cleanupError);
+    return false;
 }
 
 bool Project::open(
