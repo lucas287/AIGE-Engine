@@ -1,20 +1,74 @@
-import { useState } from "react";
-import { Bot, Box, Code2, FolderOpen, Play, Settings, Sparkles, Terminal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bot, Box, Code2, FolderOpen, Play, Settings, Sparkles, Terminal, Eye, EyeOff, KeyRound, CheckCircle2, CircleAlert, Trash2, Wifi } from "lucide-react";
+
+type Provider = "openai" | "gemini";
+type KeyStatus = { openai: boolean; gemini: boolean; encryptionAvailable: boolean };
+const providerNames: Record<Provider, string> = { openai: "OpenAI", gemini: "Google Gemini" };
+
 export default function App() {
- const [prompt,setPrompt]=useState(""); const [status,setStatus]=useState("AIGE v0.2 · Núcleo em construção");
+ const [prompt,setPrompt]=useState("");
+ const [status,setStatus]=useState("AIGE v0.2 · Núcleo em construção");
+ const [page,setPage]=useState<"workspace"|"settings">("workspace");
+ const [keys,setKeys]=useState<KeyStatus>({openai:false,gemini:false,encryptionAvailable:false});
+ const [drafts,setDrafts]=useState<Record<Provider,string>>({openai:"",gemini:""});
+ const [visible,setVisible]=useState<Record<Provider,boolean>>({openai:false,gemini:false});
+ const [busy,setBusy]=useState<Provider|null>(null);
+ const [notice,setNotice]=useState("");
+
+ useEffect(()=>{ void refreshKeyStatus(); },[]);
+ async function refreshKeyStatus(){
+  if(!window.aige){setNotice("Configuração segura disponível somente no aplicativo desktop.");return;}
+  try{setKeys(await window.aige.getAiKeyStatus());}
+  catch{setNotice("Não foi possível consultar o armazenamento seguro.");}
+ }
+ async function saveKey(provider:Provider){
+  setBusy(provider);setNotice("");
+  try{const next=await window.aige?.saveAiKey(provider,drafts[provider]);if(!next)throw new Error("API desktop indisponível.");setKeys(next);setDrafts(current=>({...current,[provider]:""}));setNotice(`Chave de ${providerNames[provider]} salva com proteção do Windows.`);}
+  catch(error){setNotice(error instanceof Error?error.message:"Falha ao salvar a chave.");}
+  finally{setBusy(null);}
+ }
+ async function removeKey(provider:Provider){
+  setBusy(provider);setNotice("");
+  try{const next=await window.aige?.removeAiKey(provider);if(!next)throw new Error("API desktop indisponível.");setKeys(next);setDrafts(current=>({...current,[provider]:""}));setNotice(`Chave de ${providerNames[provider]} removida.`);}
+  catch(error){setNotice(error instanceof Error?error.message:"Falha ao remover a chave.");}
+  finally{setBusy(null);}
+ }
+ async function testKey(provider:Provider){
+  setBusy(provider);setNotice("");
+  try{const result=await window.aige?.testAiKey(provider);if(!result)throw new Error("API desktop indisponível.");setNotice(result.message);}
+  catch(error){setNotice(error instanceof Error?error.message:"Falha ao testar a conexão.");}
+  finally{setBusy(null);}
+ }
  async function submit(){
   if(!prompt.trim())return; setStatus("Registrando tarefa…");
   try{const r=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"meu-primeiro-jogo",instruction:prompt})});const d=await r.json();setStatus(d.message||d.status);}
-  catch{setStatus("Orquestrador offline. Inicie o serviço Python.");}
+  catch{setStatus("Orquestrador offline. O Launcher ainda não está iniciando o serviço automaticamente.");}
+ }
+ function providerCard(provider:Provider){
+  const saved=keys[provider];const name=providerNames[provider];
+  return <article className="provider-card" key={provider}>
+   <div className="provider-head"><div><b>{name}</b><small>{provider==="openai"?"Modelos OpenAI para planejamento e assistência":"Modelos Gemini para criação e planejamento"}</small></div><span className={saved?"key-state ready":"key-state"}>{saved?"CHAVE SALVA":"NÃO CONFIGURADA"}</span></div>
+   <label htmlFor={`key-${provider}`}>CHAVE API</label>
+   <div className="key-input"><input id={`key-${provider}`} type={visible[provider]?"text":"password"} autoComplete="new-password" spellCheck={false} value={drafts[provider]} onChange={event=>setDrafts(current=>({...current,[provider]:event.target.value}))} placeholder={saved?"Chave salva. Digite para substituir.":"Cole sua chave API aqui"} /><button className="icon-button" type="button" aria-label={visible[provider]?"Ocultar chave":"Mostrar chave"} onClick={()=>setVisible(current=>({...current,[provider]:!current[provider]}))}>{visible[provider]?<EyeOff/>:<Eye/>}</button></div>
+   <div className="provider-actions"><button className="primary-action" disabled={busy!==null||drafts[provider].trim().length<8} onClick={()=>void saveKey(provider)}>{busy===provider?"Aguarde…":"Salvar chave"}</button><button className="secondary-action" disabled={busy!==null||!saved} onClick={()=>void testKey(provider)}><Wifi/> Testar conexão</button><button className="danger-action" disabled={busy!==null||!saved} onClick={()=>void removeKey(provider)}><Trash2/> Remover</button></div>
+  </article>;
  }
  return <main className="shell">
   <header className="top"><div className="brand"><span className="logo"><Box/></span><div><b>AIGE</b><small>AI GAME ENGINE · v0.2</small></div></div><span className="local">● LOCAL WORKSPACE</span></header>
-  <div className="body"><aside><p>WORKSPACE</p><button className="selected"><FolderOpen/> Projetos</button><button><Box/> Cena 3D</button><button><Code2/> Scripts Lua</button><button><Terminal/> Console</button><button className="settings"><Settings/> Configurações</button></aside>
-   <section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" onClick={()=>setStatus("Runtime OpenGL em implementação.")}><Play/> Executar</button></div>
-    <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>Próximo passo: renderizar a primeira malha 3D.</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
-    <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>ChatGPT</b><small>Planejamento e construção</small></div><em>ADAPTER PENDENTE</em></div><div className="agent"><span className="bubble claude">C</span><div><b>Claude</b><small>Revisão e otimização</small></div><em>ADAPTER PENDENTE</em></div><div className="status"><b>STATUS DO PROJETO</b><p>{status}</p></div><label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" onClick={submit}><Sparkles/> Enviar tarefa</button></div></div>
+  <div className="body"><aside><p>WORKSPACE</p><button className={page==="workspace"?"nav-item selected":"nav-item"} onClick={()=>setPage("workspace")}><FolderOpen/> Projetos</button><button className="nav-item disabled" disabled><Box/> Cena 3D</button><button className="nav-item disabled" disabled><Code2/> Scripts Lua</button><button className="nav-item disabled" disabled><Terminal/> Console</button><button className={page==="settings"?"nav-item selected settings":"nav-item settings"} onClick={()=>{setPage("settings");void refreshKeyStatus();}}><Settings/> Configurações</button></aside>
+   {page==="settings"?<section className="content settings-page"><div className="intro"><div><label>CONFIGURAÇÕES DO APLICATIVO</label><h1>Inteligência Artificial</h1><p>Gerencie suas conexões com os provedores de IA.</p></div></div>
+    <div className="settings-content"><div className="settings-note"><KeyRound/><div><b>Suas chaves ficam protegidas neste computador</b><p>O AIGE usa a proteção de credenciais do Windows. As chaves não são enviadas ao GitHub, nem exibidas novamente depois de salvas.</p></div></div>
+     {!keys.encryptionAvailable&&<div className="warning-note"><CircleAlert/> A proteção segura do sistema não está disponível. O AIGE não salvará chaves em texto puro.</div>}
+     {providerCard("openai")}{providerCard("gemini")}
+     <article className="provider-card local-provider"><div className="provider-head"><div><b>Ollama local</b><small>Execute modelos locais sem chave API.</small></div><span className="key-state">CONFIGURAÇÃO LOCAL</span></div><p>O Launcher poderá detectar o Ollama e os modelos instalados. Nenhuma chave é necessária.</p></article>
+     {notice&&<div className="notice" role="status"><CheckCircle2/>{notice}</div>}
+    </div>
+    <footer><span>● AIGE LOCAL</span><span>CHAVES PROTEGIDAS PELO WINDOWS</span></footer>
+   </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" onClick={()=>setStatus("Runtime nativo será iniciado pelo Launcher.")}><Play/> Executar</button></div>
+    <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>O Editor 3D nativo será aberto pelo Launcher.</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
+    <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>OpenAI</b><small>{keys.openai?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.openai?"CONFIGURADO":"PENDENTE"}</em></div><div className="agent"><span className="bubble claude">G</span><div><b>Google Gemini</b><small>{keys.gemini?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.gemini?"CONFIGURADO":"PENDENTE"}</em></div><div className="status"><b>STATUS DO PROJETO</b><p>{status}</p></div><label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
     <footer><span>● AIGE LOCAL</span><span>C++20 · LUA 5.4 · PYTHON · REACT</span></footer>
-   </section>
+   </section>}
   </div>
  </main>;
 }
