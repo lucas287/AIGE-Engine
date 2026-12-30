@@ -3255,7 +3255,7 @@ def generate_plan(task_id: str, request: GeneratePlanRequest):
         current_report = build_task_decomposition_report(
             task["instruction"], inspected["files"], current_actions
         )
-        gaps = completion_candidates(current_report, attempted_domains)
+        gaps = completion_candidates(current_report, set())
         if not gaps:
             completion_state["status"] = (
                 "covered" if current_report["status"] == "covered" else "review_required"
