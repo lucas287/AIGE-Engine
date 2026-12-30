@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld("aige", {
   removeAiKey: (provider) => ipcRenderer.invoke("aige:ai-keys:remove", provider),
   testAiKey: (provider) => ipcRenderer.invoke("aige:ai-keys:test", provider),
   getOrchestratorStatus: () => ipcRenderer.invoke("aige:orchestrator:status"),
-  startOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:start"),
+  startOrchestrator: (workspaceRoot) => ipcRenderer.invoke("aige:orchestrator:start", workspaceRoot),
   stopOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:stop"),
   getRuntimeStatus: () => ipcRenderer.invoke("aige:runtime:status"),
   startRuntime: (projectConfigPath) => ipcRenderer.invoke("aige:runtime:start", projectConfigPath),
