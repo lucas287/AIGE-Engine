@@ -30,7 +30,7 @@ function createOrchestratorManager({
   function status() {
     return {
       running: Boolean(child && !child.exited),
-      managed: Boolean(child),
+      managed: Boolean(child && !child.exited),
       message: lastError || (child && !child.exited ? "Orchestrator iniciado pelo Launcher." : "Orchestrator parado.")
     };
   }
@@ -63,8 +63,15 @@ function createOrchestratorManager({
     }
 
     const childEnv = { ...env };
-    const openaiKey = keyStore.readKey("openai");
-    const geminiKey = keyStore.readKey("gemini");
+    let openaiKey;
+    let geminiKey;
+    try {
+      openaiKey = keyStore.readKey("openai");
+      geminiKey = keyStore.readKey("gemini");
+    } catch {
+      lastError = "Não foi possível desbloquear as credenciais salvas. Abra Configurações e valide as chaves.";
+      return { running: false, managed: false, message: lastError };
+    }
     if (openaiKey) childEnv.OPENAI_API_KEY = openaiKey;
     else delete childEnv.OPENAI_API_KEY;
     if (geminiKey) childEnv.GEMINI_API_KEY = geminiKey;
@@ -79,15 +86,23 @@ function createOrchestratorManager({
         cwd: orchestratorDir,
         env: childEnv,
         windowsHide: true,
-        stdio: "ignore"
+        stdio: ["ignore", "ignore", "pipe"]
       });
     } catch {
       lastError = "Não foi possível iniciar o Python do Orchestrator. Verifique a instalação do AIGE.";
       return { running: false, managed: false, message: lastError };
     }
 
-    const record = { process: spawned, exited: false, error: false };
+    const record = { process: spawned, exited: false, error: false, portInUse: false };
     child = record;
+    if (spawned.stderr && typeof spawned.stderr.on === "function") {
+      spawned.stderr.on("data", (chunk) => {
+        const diagnostic = String(chunk).toLowerCase();
+        if (diagnostic.includes("address already in use") || diagnostic.includes("eaddrinuse")) {
+          record.portInUse = true;
+        }
+      });
+    }
     spawned.once("exit", () => { record.exited = true; });
     spawned.once("error", () => { record.error = true; record.exited = true; });
 
@@ -95,7 +110,9 @@ function createOrchestratorManager({
     while (Date.now() < deadline) {
       if (record.exited) {
         child = null;
-        lastError = "O Orchestrator encerrou antes de ficar pronto. Verifique o Python e as dependências.";
+        lastError = record.portInUse
+          ? "A porta 8765 já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta."
+          : "O Orchestrator encerrou antes de ficar pronto. Verifique o Python e as dependências.";
         return { running: false, managed: false, message: lastError };
       }
       if (await isHealthy()) {
@@ -107,7 +124,9 @@ function createOrchestratorManager({
 
     if (record.exited) {
       child = null;
-      lastError = "O Orchestrator encerrou durante a inicialização.";
+      lastError = record.portInUse
+        ? "A porta 8765 já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta."
+        : "O Orchestrator encerrou durante a inicialização.";
     } else {
       lastError = "Tempo limite ao iniciar o Orchestrator. A porta pode estar ocupada ou há erro nas dependências.";
       try { spawned.kill(); } catch { /* best-effort cleanup of the child created above */ }
