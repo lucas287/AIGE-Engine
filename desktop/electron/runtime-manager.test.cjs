@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createRuntimeManager } = require(".\\runtime-manager.cjs");
+const { createRuntimeManager } = require("./runtime-manager.cjs");
 
 function childProcess() {
   const child = new EventEmitter();
