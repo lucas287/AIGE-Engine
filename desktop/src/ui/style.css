@@ -14,3 +14,20 @@
 .provider-actions{display:flex;gap:8px;flex-wrap:wrap}.provider-actions button{display:flex;align-items:center;gap:7px;border-radius:7px;padding:9px 12px;font-size:10px;font-weight:600;cursor:pointer}.provider-actions svg{width:14px;height:14px}.primary-action{border:0;background:#7858f6;color:white}.secondary-action{border:1px solid #48415f;background:#252132;color:#d0c5ff}.danger-action{border:1px solid #56353a;background:#291b1e;color:#e6a1a8}.provider-actions button:disabled{opacity:.4;cursor:not-allowed}
 .notice{display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #315642;border-radius:8px;background:#17251d;color:#9bdfb7;font-size:11px}.notice svg{width:17px;flex:none}
 @media(max-width:700px){.provider-head{align-items:flex-start;flex-direction:column}.settings-page{padding:20px}.provider-actions{flex-direction:column}.provider-actions button{justify-content:center}}
+
+/* Launcher project selection */
+.project-manager{background:#171820;border:1px solid #2d2e39;border-radius:11px;padding:15px;margin-bottom:16px}
+.project-manager-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.project-manager-head>div:first-child{display:flex;flex-direction:column;gap:6px;min-width:0}
+.project-manager-head b{font-size:12px}
+.project-manager-head small{font-size:10px;color:#9293a0;overflow-wrap:anywhere}
+.project-actions{display:flex;gap:8px;flex:none}
+.project-actions button{display:flex;align-items:center;gap:7px;border-radius:7px;padding:9px 12px;font-size:10px;font-weight:600;cursor:pointer}
+.project-actions svg{width:14px;height:14px}
+.recent-projects{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:13px;padding-top:12px;border-top:1px solid #2d2e39}
+.recent-projects label{margin:0 5px 0 0}
+.recent-project{display:flex;flex-direction:column;gap:4px;max-width:240px;text-align:left;padding:8px 10px;border:1px solid #363744;border-radius:7px;background:#20212a;color:#d7d7e0;cursor:pointer}
+.recent-project b{font-size:10px}
+.recent-project small{font-size:9px;color:#9293a0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent-project.active{border-color:#8066ed;background:#29243b}
+@media(max-width:760px){.project-manager-head{align-items:stretch;flex-direction:column}.project-actions{flex-wrap:wrap}.project-actions button{flex:1;justify-content:center}}
