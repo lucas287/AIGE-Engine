@@ -1,11 +1,59 @@
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain, safeStorage } = require("electron");
+const path = require("node:path");
+const { createKeyStore } = require("./key-store.cjs");
+
+let keyStore;
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 700,
     backgroundColor: "#101116",
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.cjs")
+    }
   });
   win.loadURL(process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5173");
 }
-app.whenReady().then(createWindow);
+
+function registerAiKeyHandlers() {
+  keyStore = createKeyStore({
+    safeStorage,
+    filePath: path.join(app.getPath("userData"), "secure", "ai-credentials.json")
+  });
+
+  ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
+  ipcMain.handle("aige:ai-keys:save", (_event, provider, key) => keyStore.save(provider, key));
+  ipcMain.handle("aige:ai-keys:remove", (_event, provider) => keyStore.remove(provider));
+  ipcMain.handle("aige:ai-keys:test", async (_event, provider) => {
+    const key = keyStore.readKey(provider);
+    if (!key) return { ok: false, message: "Salve uma chave antes de testar a conexão." };
+    try {
+      const url = provider === "openai"
+        ? "https://api.openai.com/v1/models"
+        : provider === "gemini"
+          ? "https://generativelanguage.googleapis.com/v1beta/models"
+          : null;
+      if (!url) return { ok: false, message: "Provedor não suportado." };
+      const headers = provider === "openai"
+        ? { Authorization: `Bearer ${key}` }
+        : { "x-goog-api-key": key };
+      const response = await fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(15000) });
+      if (response.ok) return { ok: true, message: "Conexão validada com sucesso." };
+      if (response.status === 401 || response.status === 403) {
+        return { ok: false, message: "A API recusou a chave. Confira se ela está correta e habilitada." };
+      }
+      return { ok: false, message: `O provedor respondeu com HTTP ${response.status}. Verifique a conta e os limites da API.` };
+    } catch {
+      return { ok: false, message: "Não foi possível conectar ao provedor. Verifique a internet e tente novamente." };
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  registerAiKeyHandlers();
+  createWindow();
+});
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
