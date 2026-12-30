@@ -3,9 +3,11 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
 const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
+const { createRuntimeManager } = require("./runtime-manager.cjs");
 
 let keyStore;
 let orchestrator;
+let runtimeManager;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -26,11 +28,9 @@ function registerAiKeyHandlers() {
     safeStorage,
     filePath: path.join(app.getPath("userData"), "secure", "ai-credentials.json")
   });
-  orchestrator = createOrchestratorManager({
-    spawnImpl: spawn,
-    keyStore,
-    repoRoot: path.resolve(__dirname, "..", "..")
-  });
+  const repoRoot = path.resolve(__dirname, "..", "..");
+  orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot });
+  runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
 
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
   ipcMain.handle("aige:ai-keys:save", (_event, provider, key) => keyStore.save(provider, key));
@@ -62,11 +62,17 @@ function registerAiKeyHandlers() {
   ipcMain.handle("aige:orchestrator:status", () => orchestrator.status());
   ipcMain.handle("aige:orchestrator:start", () => orchestrator.start());
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
+  ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
+  ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
+  ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());
 }
 
 app.whenReady().then(() => {
   registerAiKeyHandlers();
   createWindow();
 });
-app.on("before-quit", () => { if (orchestrator) orchestrator.stop(); });
+app.on("before-quit", () => {
+  if (orchestrator) orchestrator.stop();
+  if (runtimeManager) runtimeManager.stop();
+});
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
