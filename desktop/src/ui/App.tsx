@@ -44,6 +44,7 @@ export default function App() {
  async function removeKey(provider:Provider){setBusy(provider);setNotice("");try{const next=await window.aige?.removeAiKey(provider);if(!next)throw new Error("API desktop indisponível.");setKeys(next);setDrafts(current=>({...current,[provider]:""}));setNotice(`Chave de ${providerNames[provider]} removida.`);}catch(error){setNotice(error instanceof Error?error.message:"Falha ao remover a chave.");}finally{setBusy(null);}}
  async function testKey(provider:Provider){setBusy(provider);setNotice("");try{const result=await window.aige?.testAiKey(provider);if(!result)throw new Error("API desktop indisponível.");setNotice(result.message);}catch(error){setNotice(error instanceof Error?error.message:"Falha ao testar a conexão.");}finally{setBusy(null);}}
  function workspaceForProject(project:Project){return project.workspaceRoot;}
+ async function requestOrchestrator(route:string,body:Record<string,unknown>){const result=await window.aige?.orchestratorRequest(route,body);if(!result)throw new Error("Ponte segura do Orchestrator indisponível.");if(!result.ok){const detail=result.data?.detail;throw new Error(typeof detail==="string"?detail:JSON.stringify(detail||result.data));}return result.data;}
  async function submit(){
   if(!prompt.trim()||!activeProject)return;
   if(aiProvider==="openai"&&!keys.openai){setStatus("Configure uma chave OpenAI nas Configurações antes de gerar.");return;}
@@ -53,14 +54,10 @@ export default function App() {
    const ready=await window.aige?.startOrchestrator(workspaceForProject(activeProject));
    if(!ready?.running||ready.workspaceConfigured===false){setService(ready||{running:false,managed:false,message:"Launcher indisponível."});setStatus(ready?.message||"Não foi possível iniciar o Orchestrator.");return;}
    setService(ready);
-   const created=await fetch("http://127.0.0.1:8765/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:activeProject.name,project_root:activeProject.root,instruction:prompt})});
-   const task=await created.json().catch(()=>({}));
-   if(!created.ok)throw new Error(typeof task.detail==="string"?task.detail:`Falha ao criar tarefa (HTTP ${created.status}).`);
+   const task=await requestOrchestrator("/api/tasks",{project:activeProject.name,project_root:activeProject.root,instruction:prompt});
    if(typeof task.task_id!=="string"||!task.task_id)throw new Error("O Orchestrator não retornou o identificador da tarefa.");
    setStatus("Tarefa criada. Gerando plano com "+aiProvider+"…");
-   const generated=await fetch(`http://127.0.0.1:8765/api/tasks/${encodeURIComponent(task.task_id)}/generate-plan`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:aiProvider})});
-   const result=await generated.json().catch(()=>({}));
-   if(!generated.ok){const detail=typeof result.detail==="string"?result.detail:JSON.stringify(result.detail||result);throw new Error(detail||`Falha ao gerar plano (HTTP ${generated.status}).`);}
+   const result=await requestOrchestrator(`/api/tasks/${encodeURIComponent(task.task_id)}/generate-plan`,{provider:aiProvider});
    const actions=Array.isArray(result.plan)?result.plan:[];
    setPendingTaskId(task.task_id);setPendingActions(actions);
    setStatus(`Plano gerado com ${actions.length} ações. Revise antes de aprovar.`);
@@ -70,9 +67,7 @@ export default function App() {
   if(!pendingTaskId||planApproved)return;
   setStatus("Publicando o plano aprovado…");
   try{
-   const response=await fetch(`http://127.0.0.1:8765/api/tasks/${encodeURIComponent(pendingTaskId)}/approve`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
-   const result=await response.json().catch(()=>({}));
-   if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:`Falha ao aprovar plano (HTTP ${response.status}).`);
+   await requestOrchestrator(`/api/tasks/${encodeURIComponent(pendingTaskId)}/approve`,{confirm:true});
    setPlanApproved(true);setStatus("Plano aprovado e enviado ao projeto. Abra o Editor 3D para aplicar as alterações.");
   }catch(error){setStatus(error instanceof Error?error.message:"Não foi possível aprovar o plano.");}
  }
