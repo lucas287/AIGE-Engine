@@ -20,7 +20,7 @@ function base(overrides = {}) {
     },
     fetchImpl: overrides.fetchImpl || (async () => ({ ok: false })),
     keyStore: { readKey: (provider) => keys[provider] || "" },
-    repoRoot: "C:/AIGE",
+    repoRoot: "/repo/AIGE",
     platform: "win32",
     env: { PATH: "safe-path" },
     startupTimeoutMs: overrides.startupTimeoutMs ?? 25,
@@ -38,9 +38,9 @@ test("starts uvicorn with encrypted-store keys injected only into child environm
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "C:/AIGE/orchestrator/.venv/Scripts/python.exe");
+  assert.equal(calls[0][0], "/repo/AIGE/orchestrator/.venv/Scripts/python.exe");
   assert.deepEqual(calls[0][1], ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765"]);
-  assert.equal(calls[0][2].cwd, "C:/AIGE/orchestrator");
+  assert.equal(calls[0][2].cwd, "/repo/AIGE/orchestrator");
   assert.equal(calls[0][2].env.OPENAI_API_KEY, "openai-test-secret");
   assert.equal(calls[0][2].env.GEMINI_API_KEY, "gemini-test-secret");
   assert.equal(calls[0][2].env.PATH, "safe-path");
@@ -92,7 +92,7 @@ test("does not launch when saved credentials cannot be decrypted", async () => {
     spawnImpl: (...args) => { calls.push(args); return childProcess(); },
     fetchImpl: async () => ({ ok: false }),
     keyStore: { readKey: () => { throw new Error("decrypt failed"); } },
-    repoRoot: "C:/AIGE",
+    repoRoot: "/repo/AIGE",
     platform: "win32",
     env: {},
     sleep: async () => {}
