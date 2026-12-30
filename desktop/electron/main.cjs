@@ -4,12 +4,14 @@ const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
 const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
 const { createRuntimeManager } = require("./runtime-manager.cjs");
+const { createOrchestratorApi } = require("./orchestrator-api.cjs");
 const { createProjectManager } = require("./project-manager.cjs");
 
 let keyStore;
 let orchestrator;
 let runtimeManager;
 let projectManager;
+let orchestratorApi;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -32,6 +34,7 @@ function registerAiKeyHandlers() {
   });
   const repoRoot = path.resolve(__dirname, "..", "..");
   orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot });
+  orchestratorApi = createOrchestratorApi();
   runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
 
@@ -65,6 +68,7 @@ function registerAiKeyHandlers() {
   ipcMain.handle("aige:orchestrator:status", () => orchestrator.status());
   ipcMain.handle("aige:orchestrator:start", (_event, workspaceRoot) => orchestrator.start(workspaceRoot));
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
+  ipcMain.handle("aige:orchestrator:request", (_event, route, body) => orchestratorApi.request(route, body));
   ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
   ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
   ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());
