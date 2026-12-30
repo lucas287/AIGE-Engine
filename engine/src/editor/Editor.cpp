@@ -2754,7 +2754,7 @@ void Editor::drawAssetsPanel(Scene& scene) {
             if (sortSpecs->SpecsCount > 0) {
                 const ImGuiTableColumnSortSpecs sortSpec = sortSpecs->Specs[0];
                 std::sort(visibleAssets.begin(), visibleAssets.end(),
-                          [sortSpec, &assetTypeLabel](const AssetEntry* lhs, const AssetEntry* rhs) {
+                          [sortSpec, &assetTypeLabel, &assetFormatLabel](const AssetEntry* lhs, const AssetEntry* rhs) {
                     std::string left;
                     std::string right;
                     switch (sortSpec.ColumnIndex) {
