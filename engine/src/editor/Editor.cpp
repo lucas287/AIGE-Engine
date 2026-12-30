@@ -1095,6 +1095,11 @@ bool Editor::loadPendingAiTask(const std::string& taskId) {
         return false;
     }
 
+    const std::string provider = readJsonString(response, "provider");
+    if (provider == "openai") aiProvider_ = 0;
+    else if (provider == "ollama") aiProvider_ = 1;
+    else if (provider == "gemini") aiProvider_ = 2;
+    else if (provider == "mock") aiProvider_ = 3;
     aiTaskId_ = taskId;
     aiPlanPreview_ = response;
     aiPlanApproved_ = false;
