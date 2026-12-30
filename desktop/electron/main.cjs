@@ -70,7 +70,7 @@ function registerAiKeyHandlers() {
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
   ipcMain.handle("aige:orchestrator:request", (_event, route, body) => orchestratorApi.request(route, body));
   ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
-  ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
+  ipcMain.handle("aige:runtime:start", (_event, projectConfigPath, taskId) => runtimeManager.start(projectConfigPath, taskId));
   ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());
   ipcMain.handle("aige:projects:list", () => projectManager.list());
   ipcMain.handle("aige:projects:open", () => projectManager.openExisting());
