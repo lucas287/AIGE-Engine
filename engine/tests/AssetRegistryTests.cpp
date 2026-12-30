@@ -156,6 +156,24 @@ int main() {
         std::filesystem::remove(linkedAssets, symlinkError);
     }
 
+    const auto linkedCategoryAssets = root / "LinkedCategoryAssets";
+    std::filesystem::create_directories(linkedCategoryAssets, symlinkError);
+    if (!symlinkError) {
+        std::filesystem::create_directory_symlink(
+            root / "External", linkedCategoryAssets / "Textures", symlinkError);
+        if (!symlinkError) {
+            std::filesystem::path linkedCategoryImportPath;
+            error.clear();
+            expect(!aige::AssetRegistry::importFile(
+                       organizedTexture, linkedCategoryAssets,
+                       linkedCategoryImportPath, &error, true),
+                   "organized import rejects a symlinked category directory");
+            expect(error.find("unsafe") != std::string::npos,
+                   "symlinked category directory reports a clear safety error");
+            std::filesystem::remove(linkedCategoryAssets / "Textures", symlinkError);
+        }
+    }
+
     std::filesystem::path rejectedPath;
     expect(!aige::AssetRegistry::importFile(root / "Assets" / "Notes" / "readme.txt",
            root / "Assets", rejectedPath, &error),
