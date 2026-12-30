@@ -1651,9 +1651,8 @@ void Editor::drawInspector(Scene& scene) {
     ImGui::TextDisabled("F: enquadrar objeto selecionado na camera");
     if (ImGui::Button("Enquadrar na camera", ImVec2(-1, 0))) focusRequest_ = true;
 
-    if (transform) {
+    if (transform && ImGui::CollapsingHeader("Transformacao", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Separator();
-        ImGui::Text("Transformacao");
 
         if (ImGui::Button("Redefinir transformacao")) {
             const Transform defaults{};
@@ -1704,8 +1703,8 @@ void Editor::drawInspector(Scene& scene) {
         if (ImGui::IsItemActive()) sceneDirty_ = true;
     }
 
+    if (ImGui::CollapsingHeader("Terreno procedural")) {
     ImGui::Separator();
-    ImGui::Text("Terreno procedural");
 
     if (const TerrainComponent* terrain = scene.terrain(selectedEntity_)) {
         ImGui::Text("Terreno atual: %u x %u", terrain->width, terrain->depth);
@@ -1780,9 +1779,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
     ImGui::TextDisabled("A origem e centralizada no objeto. A rotacao do terreno ainda nao e suportada pela fisica.");
+    }
 
+    if (ImGui::CollapsingHeader("Camera")) {
     ImGui::Separator();
-    ImGui::Text("Camera");
 
     bool hasCamera = scene.camera(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente de camera", &hasCamera)) {
@@ -1863,8 +1863,10 @@ void Editor::drawInspector(Scene& scene) {
         }
     }
 
+    }
+
+    if (ImGui::CollapsingHeader("Luz direcional")) {
     ImGui::Separator();
-    ImGui::Text("Luz direcional");
 
     bool hasDirectionalLight = scene.directionalLight(selectedEntity_) != nullptr;
     if (ImGui::Checkbox("Componente de luz direcional", &hasDirectionalLight)) {
