@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld("aige", {
   startOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:start"),
   stopOrchestrator: () => ipcRenderer.invoke("aige:orchestrator:stop"),
   getRuntimeStatus: () => ipcRenderer.invoke("aige:runtime:status"),
-  startRuntime: () => ipcRenderer.invoke("aige:runtime:start"),
+  startRuntime: (projectConfigPath) => ipcRenderer.invoke("aige:runtime:start", projectConfigPath),
   stopRuntime: () => ipcRenderer.invoke("aige:runtime:stop"),
   listProjects: () => ipcRenderer.invoke("aige:projects:list"),
   openProject: () => ipcRenderer.invoke("aige:projects:open"),
