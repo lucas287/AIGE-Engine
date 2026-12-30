@@ -11,6 +11,24 @@ void setError(std::string* output, const std::string& message) {
     if (output) *output = message;
 }
 
+bool ensureDirectoryIsNotSymlink(
+    const std::filesystem::path& directory,
+    const char* description,
+    std::string* error
+) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(directory, ec);
+    if (ec || std::filesystem::is_symlink(status) ||
+        !std::filesystem::is_directory(status)) {
+        const std::string reason = ec ? ec.message() :
+            (std::filesystem::is_symlink(status) ? "symbolic links are not allowed" :
+                                                   "path is not a directory");
+        setError(error, std::string(description) + ": " + reason);
+        return false;
+    }
+    return true;
+}
+
 std::string lowerExtension(const std::filesystem::path& path) {
     std::string extension = path.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
@@ -74,6 +92,9 @@ bool AssetRegistry::importFile(
         setError(error, "Could not create Assets directory: " + ec.message());
         return false;
     }
+    if (!ensureDirectoryIsNotSymlink(assetsDirectory, "Assets directory is unsafe", error)) {
+        return false;
+    }
 
     const auto filename = sourceFile.filename();
     const auto stem = filename.stem().string();
@@ -91,6 +112,10 @@ bool AssetRegistry::importFile(
         std::filesystem::create_directories(destinationDirectory, ec);
         if (ec) {
             setError(error, "Could not create asset category directory: " + ec.message());
+            return false;
+        }
+        if (!ensureDirectoryIsNotSymlink(
+                destinationDirectory, "Asset category directory is unsafe", error)) {
             return false;
         }
     }
