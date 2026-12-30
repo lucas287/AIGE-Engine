@@ -17,6 +17,8 @@ export default function App() {
  const [notice,setNotice]=useState("");
  const [service,setService]=useState<ServiceStatus>({running:false,managed:false,message:"Orchestrator ainda não iniciado."});
  const [serviceBusy,setServiceBusy]=useState(false);
+ const [runtimeMessage,setRuntimeMessage]=useState("Editor nativo pronto para iniciar.");
+ const [runtimeBusy,setRuntimeBusy]=useState(false);
 
  useEffect(()=>{ void refreshKeyStatus(); void refreshServiceStatus(); },[]);
  async function refreshKeyStatus(){
@@ -39,6 +41,12 @@ export default function App() {
   try{const next=await window.aige?.stopOrchestrator();if(!next)throw new Error("API desktop indisponível.");setService(next);setStatus(next.message);}
   catch(error){setStatus(error instanceof Error?error.message:"Falha ao encerrar o Orchestrator.");}
   finally{setServiceBusy(false);}
+ }
+ async function startRuntime(){
+  setRuntimeBusy(true);
+  try{const next=await window.aige?.startRuntime();if(!next)throw new Error("API desktop indisponível.");setRuntimeMessage(next.message);}
+  catch(error){setRuntimeMessage(error instanceof Error?error.message:"Falha ao iniciar o Editor nativo.");}
+  finally{setRuntimeBusy(false);}
  }
  async function saveKey(provider:Provider){
   setBusy(provider);setNotice("");
@@ -90,10 +98,10 @@ export default function App() {
      {notice&&<div className="notice" role="status"><CheckCircle2/>{notice}</div>}
     </div>
     <footer><span>● AIGE LOCAL</span><span>CHAVES PROTEGIDAS PELO WINDOWS</span></footer>
-   </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" onClick={()=>setStatus("O runtime nativo C++ ainda será conectado ao Launcher.")}><Play/> Executar</button></div>
+   </section>:<section className="content"><div className="intro"><div><label>ESTÚDIO DE DESENVOLVIMENTO</label><h1>Vamos construir mundos.</h1><p>Uma engine independente. Duas IAs. Um fluxo de desenvolvimento.</p></div><button className="run" disabled={runtimeBusy} onClick={()=>void startRuntime()}><Play/> {runtimeBusy?"Iniciando…":"Executar Editor"}</button></div>
     <div className="panels"><div className="viewport"><div className="bar"> <span>◈ GAME VIEWPORT</span><span>OPENGL · 3D</span></div><div className="scene"><div className="cube"><Box size={48}/></div><h2>Viewport da AIGE</h2><p>O Editor 3D nativo será aberto pelo Launcher.</p><small>C++20 · SDL3 · OPENGL 3.3</small></div></div>
     <div className="ai"><h3><Sparkles/> AI CONTROL CENTER</h3><div className="agent"><span className="bubble"><Bot/></span><div><b>OpenAI</b><small>{keys.openai?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.openai?"CONFIGURADO":"PENDENTE"}</em></div><div className="agent"><span className="bubble claude">G</span><div><b>Google Gemini</b><small>{keys.gemini?"Chave configurada":"Configure em Configurações"}</small></div><em>{keys.gemini?"CONFIGURADO":"PENDENTE"}</em></div>
-     <div className="status"><b>ORCHESTRATOR · {service.running?"ONLINE":"OFFLINE"}</b><p>{service.message}</p><div className="provider-actions"><button className="primary-action" disabled={serviceBusy||service.running} onClick={()=>void startService()}><Play/> Iniciar serviço</button><button className="secondary-action" disabled={serviceBusy||!service.running||!service.managed} onClick={()=>void stopService()}><Square/> Encerrar</button></div></div>
+     <div className="status"><b>EDITOR NATIVO</b><p>{runtimeMessage}</p><b>ORCHESTRATOR · {service.running?"ONLINE":"OFFLINE"}</b><p>{service.message}</p><div className="provider-actions"><button className="primary-action" disabled={serviceBusy||service.running} onClick={()=>void startService()}><Play/> Iniciar serviço</button><button className="secondary-action" disabled={serviceBusy||!service.running||!service.managed} onClick={()=>void stopService()}><Square/> Encerrar</button></div></div>
      <label>DESCREVA SUA IDEIA</label><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Ex.: Crie uma cena 3D com um personagem em terceira pessoa..."/><button className="send" disabled={!prompt.trim()} onClick={()=>void submit()}><Sparkles/> Enviar tarefa</button></div></div>
     <footer><span>● AIGE LOCAL</span><span>C++20 · LUA 5.4 · PYTHON · REACT</span></footer>
    </section>}
