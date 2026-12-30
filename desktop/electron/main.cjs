@@ -3,11 +3,13 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
 const { createOrchestratorManager } = require("./orchestrator-manager.cjs");
-const { createRuntimeManager } = require("./runtime-manager.cjs");\nconst { createProjectManager } = require("./project-manager.cjs");
+const { createRuntimeManager } = require("./runtime-manager.cjs");
+const { createProjectManager } = require("./project-manager.cjs");
 
 let keyStore;
 let orchestrator;
-let runtimeManager;\nlet projectManager;
+let runtimeManager;
+let projectManager;
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -30,7 +32,8 @@ function registerAiKeyHandlers() {
   });
   const repoRoot = path.resolve(__dirname, "..", "..");
   orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot });
-  runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });\n  projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
+  runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot });
+  projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
 
   ipcMain.handle("aige:ai-keys:status", () => keyStore.status());
   ipcMain.handle("aige:ai-keys:save", (_event, provider, key) => keyStore.save(provider, key));
@@ -64,7 +67,11 @@ function registerAiKeyHandlers() {
   ipcMain.handle("aige:orchestrator:stop", () => orchestrator.stop());
   ipcMain.handle("aige:runtime:status", () => runtimeManager.status());
   ipcMain.handle("aige:runtime:start", () => runtimeManager.start());
-  ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());\n  ipcMain.handle("aige:projects:list", () => projectManager.list());\n  ipcMain.handle("aige:projects:open", () => projectManager.openExisting());\n  ipcMain.handle("aige:projects:choose-create-location", () => projectManager.createNew());\n  ipcMain.handle("aige:projects:create", (_event, parentDirectory, name) => projectManager.createProject({ parentDirectory, name }));
+  ipcMain.handle("aige:runtime:stop", () => runtimeManager.stop());
+  ipcMain.handle("aige:projects:list", () => projectManager.list());
+  ipcMain.handle("aige:projects:open", () => projectManager.openExisting());
+  ipcMain.handle("aige:projects:choose-create-location", () => projectManager.createNew());
+  ipcMain.handle("aige:projects:create", (_event, parentDirectory, name) => projectManager.createProject({ parentDirectory, name }));
 }
 
 app.whenReady().then(() => {
