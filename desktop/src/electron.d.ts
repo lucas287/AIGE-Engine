@@ -13,10 +13,10 @@ declare global {
       getRuntimeStatus(): Promise<{ running: boolean; managed: boolean; message: string }>;
       startRuntime(projectConfigPath?: string): Promise<{ running: boolean; managed: boolean; message: string }>;
       stopRuntime(): Promise<{ running: boolean; managed: boolean; message: string }>;
-      listProjects(): Promise<Array<{ name: string; root: string; configPath: string; defaultScene: string }>>;
-      openProject(): Promise<{ canceled?: boolean; name?: string; root?: string; configPath?: string; defaultScene?: string }>;
+      listProjects(): Promise<Array<{ name: string; root: string; workspaceRoot: string; configPath: string; defaultScene: string }>>;
+      openProject(): Promise<{ canceled?: boolean; name?: string; root?: string; workspaceRoot?: string; configPath?: string; defaultScene?: string }>;
       chooseProjectCreateLocation(): Promise<{ canceled?: boolean; needsName?: boolean; parentDirectory?: string }>;
-      createProject(parentDirectory: string, name: string): Promise<{ name: string; root: string; configPath: string; defaultScene: string }>;
+      createProject(parentDirectory: string, name: string): Promise<{ name: string; root: string; workspaceRoot: string; configPath: string; defaultScene: string }>;
     };
   }
 }
