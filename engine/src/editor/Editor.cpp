@@ -1621,6 +1621,20 @@ void Editor::drawInspector(Scene& scene) {
             statusMessage_ = std::string("Objeto renomeado para: ") + nameBuffer;
         }
     }
+
+    std::string componentSummary = "Transformacao";
+    const auto addComponentLabel = [&componentSummary](const char* label) {
+        componentSummary += "  |  ";
+        componentSummary += label;
+    };
+    if (scene.mesh(selectedEntity_)) addComponentLabel("Malha");
+    if (scene.camera(selectedEntity_)) addComponentLabel("Camera");
+    if (scene.directionalLight(selectedEntity_)) addComponentLabel("Luz");
+    if (scene.physics(selectedEntity_)) addComponentLabel("Fisica");
+    if (scene.interactable(selectedEntity_)) addComponentLabel("Interacao");
+    if (scene.script(selectedEntity_)) addComponentLabel("Lua");
+    if (scene.terrain(selectedEntity_)) addComponentLabel("Terreno");
+    ImGui::TextDisabled("Componentes: %s", componentSummary.c_str());
     ImGui::Separator();
 
     ImGui::Text("Ferramenta de transformacao");
