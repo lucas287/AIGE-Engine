@@ -1483,7 +1483,7 @@ void Editor::duplicateSelectedEntity(Scene& scene) {
 }
 
 void Editor::drawHierarchy(Scene& scene) {
-    ImGui::Begin("Hierarquia");
+    ImGui::Begin("Hierarquia###Hierarchy");
 
     ImGui::Text("Cena atual");
     ImGui::Separator();
@@ -1591,7 +1591,7 @@ void Editor::drawHierarchy(Scene& scene) {
 }
 
 void Editor::drawInspector(Scene& scene) {
-    ImGui::Begin("Inspetor");
+    ImGui::Begin("Inspetor###Inspector");
 
     if (selectedEntity_ == InvalidEntity || !scene.exists(selectedEntity_)) {
         ImGui::Text("Nenhum objeto selecionado");
@@ -2505,7 +2505,7 @@ void Editor::drawAiPanel() {
 }
 
 void Editor::drawAssetsPanel(Scene& scene) {
-    ImGui::Begin("Recursos");
+    ImGui::Begin("Recursos###Assets");
 
     if (!hasProject_) {
         ImGui::TextDisabled("Abra ou crie um projeto para visualizar seus assets.");
@@ -3479,9 +3479,9 @@ void Editor::render(Scene& scene) {
         const ImGuiID bottomNode = ImGui::DockBuilderSplitNode(
             centerNode, ImGuiDir_Down, 0.20f, nullptr, &centerNode);
 
-        ImGui::DockBuilderDockWindow("Hierarquia", leftNode);
-        ImGui::DockBuilderDockWindow("Recursos", leftNode);
-        ImGui::DockBuilderDockWindow("Inspetor", rightNode);
+        ImGui::DockBuilderDockWindow("Hierarquia###Hierarchy", leftNode);
+        ImGui::DockBuilderDockWindow("Recursos###Assets", leftNode);
+        ImGui::DockBuilderDockWindow("Inspetor###Inspector", rightNode);
         ImGui::DockBuilderDockWindow("Criar com IA", rightNode);
         ImGui::DockBuilderDockWindow("Console", bottomNode);
         ImGui::DockBuilderFinish(dockspaceId);
