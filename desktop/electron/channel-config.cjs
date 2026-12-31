@@ -5,7 +5,7 @@ function resolveChannelConfig(appName = "", requestedChannel = "") {
   return Object.freeze({
     channel: isBeta ? "beta" : "stable",
     productName: isBeta ? "AIGE Beta" : "AIGE",
-    userDataDirectory: isBeta ? "AIGE Beta" : "AIGE",
+    userDataDirectory: isBeta ? "AIGE Beta" : null,
     orchestratorPort: isBeta ? 8766 : 8765,
     orchestratorBaseUrl: isBeta ? "http://127.0.0.1:8766" : "http://127.0.0.1:8765"
   });
