@@ -218,6 +218,7 @@ test("uses the bundled Python and Orchestrator directory when configured", async
     platform: "win32",
     fetchImpl: async () => ({ ok: ++healthChecks > 1 }),
     env: {},
+    statSync: () => ({ isDirectory: () => true }),
     startupTimeoutMs: 100
   });
   const result = await manager.start("C:\\games");
