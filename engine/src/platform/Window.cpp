@@ -31,10 +31,9 @@ bool Window::create(const std::string& title, int width, int height) {
     // The native Editor is a separate SDL process from the Electron Launcher.
     // Load the same branded ICO beside aige_runtime.exe and apply it to both
     // Windows title-bar and taskbar icon slots.
-    char* basePath = SDL_GetBasePath();
+    const char* basePath = SDL_GetBasePath();
     if (basePath) {
         const std::string iconPath = std::string(basePath) + "aige-icon.ico";
-        SDL_free(basePath);
         const int wideLength = MultiByteToWideChar(CP_UTF8, 0, iconPath.c_str(), -1, nullptr, 0);
         if (wideLength > 0) {
             std::wstring widePath(static_cast<size_t>(wideLength), L'\\0');
