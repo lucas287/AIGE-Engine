@@ -8,6 +8,10 @@ const { createOrchestratorApi } = require("./orchestrator-api.cjs");
 const { createProjectManager } = require("./project-manager.cjs");
 const { createSettingsStore } = require("./settings-store.cjs");
 const { createOllamaHealthCheck } = require("./ollama-health.cjs");
+const { resolveChannelConfig } = require("./channel-config.cjs");
+
+const channelConfig = resolveChannelConfig(app.getName(), process.env.AIGE_CHANNEL);
+app.setPath("userData", path.join(app.getPath("appData"), channelConfig.userDataDirectory));
 
 let keyStore;
 let orchestrator;
@@ -42,8 +46,8 @@ function registerAiKeyHandlers() {
   const packagedOrchestrator = app.isPackaged ? path.join(process.resourcesPath, "orchestrator") : undefined;
   const packagedPython = app.isPackaged ? path.join(process.resourcesPath, "python", "python.exe") : undefined;
   const packagedRuntime = app.isPackaged ? path.join(process.resourcesPath, "runtime", "aige_runtime.exe") : undefined;
-  orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot, orchestratorDir: packagedOrchestrator, pythonPath: packagedPython });
-  orchestratorApi = createOrchestratorApi();
+  orchestrator = createOrchestratorManager({ spawnImpl: spawn, keyStore, repoRoot, orchestratorDir: packagedOrchestrator, pythonPath: packagedPython, port: channelConfig.orchestratorPort });
+  orchestratorApi = createOrchestratorApi({ baseUrl: channelConfig.orchestratorBaseUrl });
   runtimeManager = createRuntimeManager({ spawnImpl: spawn, repoRoot, executablePath: packagedRuntime, workingDirectory: app.isPackaged ? path.join(process.resourcesPath, "runtime") : repoRoot });
   projectManager = createProjectManager({ dialog, storagePath: path.join(app.getPath("userData"), "recent-projects.json") });
   settingsStore = createSettingsStore({ filePath: path.join(app.getPath("userData"), "launcher-settings.json") });
