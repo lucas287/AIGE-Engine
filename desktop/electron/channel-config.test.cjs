@@ -6,7 +6,7 @@ test("stable AIGE keeps its existing identity, user data folder and Orchestrator
   assert.deepEqual(resolveChannelConfig("AIGE"), {
     channel: "stable",
     productName: "AIGE",
-    userDataDirectory: "AIGE",
+    userDataDirectory: null,
     orchestratorPort: 8765,
     orchestratorBaseUrl: "http://127.0.0.1:8765"
   });
