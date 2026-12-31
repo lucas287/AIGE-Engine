@@ -9,8 +9,9 @@ const { createProjectManager } = require("./project-manager.cjs");
 const { createSettingsStore } = require("./settings-store.cjs");
 const { createOllamaHealthCheck } = require("./ollama-health.cjs");
 const { resolveChannelConfig } = require("./channel-config.cjs");
+const packageMetadata = require("../package.json");
 
-const channelConfig = resolveChannelConfig(app.getName(), process.env.AIGE_CHANNEL);
+const channelConfig = resolveChannelConfig(app.getName(), packageMetadata.aigeChannel || process.env.AIGE_CHANNEL);
 app.setPath("userData", path.join(app.getPath("appData"), channelConfig.userDataDirectory));
 
 let keyStore;
