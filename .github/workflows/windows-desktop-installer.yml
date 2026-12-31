@@ -98,6 +98,35 @@ jobs:
             }
           }
 
+      - name: Validate NSIS install and uninstall
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "desktop/dist-installer" -Filter "*.exe" -File | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer executable was not produced." }
+
+          $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Silent NSIS installation failed with exit code $($setup.ExitCode)." }
+
+          $installedLauncher = Join-Path $installDir "AIGE.exe"
+          $uninstaller = Get-ChildItem $installDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
+          if (-not (Test-Path $installedLauncher -PathType Leaf)) { throw "Installed Launcher was not found at $installedLauncher." }
+          if (-not $uninstaller) { throw "Installed NSIS uninstaller was not found." }
+
+          $process = Start-Process -FilePath $installedLauncher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) { throw "Installed AIGE Launcher exited during startup with code $($process.ExitCode)." }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @("/S") -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
+          if (Test-Path $installDir) { throw "NSIS uninstall left the installation directory behind." }
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
