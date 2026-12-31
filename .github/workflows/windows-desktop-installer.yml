@@ -106,8 +106,15 @@ jobs:
 
           $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          $setup = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Silent NSIS installation failed with exit code $($setup.ExitCode)." }
+          $installLog = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke.log"
+          # Keep /D unquoted and last: NSIS parses it as the install directory.
+          # Start-Process -Wait exposes a reliable ExitCode in PowerShell.
+          $arguments = "/LOG=`"$installLog`" /S /D=$installDir"
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList $arguments -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+            if (Test-Path $installLog) { Get-Content $installLog -Tail 100 }
+            throw "Silent NSIS installation failed with exit code $($setup.ExitCode)."
+          }
 
           $installedLauncher = Join-Path $installDir "AIGE.exe"
           $uninstaller = Get-ChildItem $installDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
@@ -123,12 +130,9 @@ jobs:
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
 
-          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @("/S") -Wait -PassThru
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
 
-          # NSIS can leave its install directory briefly while the uninstaller
-          # removes itself. Verify the application payload is gone, then clean
-          # any harmless empty/temporary directory left by the runner.
           $deadline = (Get-Date).AddSeconds(15)
           while ((Test-Path $installedLauncher) -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 500

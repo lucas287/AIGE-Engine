@@ -20,6 +20,7 @@ let checkOllama;
 function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 700,
+    icon: path.join(__dirname, "..", "dist", "assets", "aige-icon.ico"),
     backgroundColor: "#101116",
     webPreferences: {
       contextIsolation: true,
