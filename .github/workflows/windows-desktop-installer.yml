@@ -63,6 +63,7 @@ jobs:
           Copy-Item -Path orchestrator/requirements.txt -Destination $orchestratorTarget -Force
           Copy-Item -Path engine/build/Release/aige_runtime.exe -Destination $runtimeTarget -Force
           Copy-Item -Path engine/build/Release/SDL3.dll -Destination $runtimeTarget -Force
+          Copy-Item -Path desktop/build/icon.ico -Destination (Join-Path $runtimeTarget "aige-icon.ico") -Force
 
       - name: Build Windows installer
         working-directory: desktop

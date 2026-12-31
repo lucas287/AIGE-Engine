@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -28,6 +27,7 @@ public:
 private:
     SDL_Window* window_{nullptr};
     SDL_GLContext context_{nullptr};
+    void* iconHandle_{nullptr};
 };
 
 }

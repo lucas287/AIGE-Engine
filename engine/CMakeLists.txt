@@ -105,6 +105,15 @@ add_custom_command(TARGET aige_runtime POST_BUILD
     "$<TARGET_FILE_DIR:aige_runtime>"
 )
 
+# O runtime nativo carrega o mesmo ICO da identidade visual do Launcher.
+# Copiá-lo ao lado do executável permite que o Windows aplique o ícone
+# tanto em builds locais quanto no pacote instalado.
+add_custom_command(TARGET aige_runtime POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${AIGE_ROOT}/desktop/build/icon.ico"
+    "$<TARGET_FILE_DIR:aige_runtime>/aige-icon.ico"
+)
+
 # Testes automatizados
 include(CTest)
 if(BUILD_TESTING)
