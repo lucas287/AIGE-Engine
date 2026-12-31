@@ -149,7 +149,7 @@ function createOrchestratorManager({
     if (record.exited) {
       child = null;
       lastError = record.portInUse
-        ? "A porta ${port} já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta."
+        ? `A porta ${port} já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta.`
         : "O Orchestrator encerrou durante a inicialização.";
     } else {
       lastError = "Tempo limite ao iniciar o Orchestrator. A porta pode estar ocupada ou há erro nas dependências.";
