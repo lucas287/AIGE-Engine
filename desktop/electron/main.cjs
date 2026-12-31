@@ -12,7 +12,9 @@ const { resolveChannelConfig } = require("./channel-config.cjs");
 const packageMetadata = require("../package.json");
 
 const channelConfig = resolveChannelConfig(app.getName(), packageMetadata.aigeChannel || process.env.AIGE_CHANNEL);
-app.setPath("userData", path.join(app.getPath("appData"), channelConfig.userDataDirectory));
+if (channelConfig.channel === "beta") {
+  app.setPath("userData", path.join(app.getPath("appData"), channelConfig.userDataDirectory));
+}
 
 let keyStore;
 let orchestrator;
