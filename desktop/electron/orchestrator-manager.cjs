@@ -80,7 +80,7 @@ function createOrchestratorManager({
     lastError = "";
     if (await isHealthy()) {
       lastError = requestedWorkspace
-        ? "Já existe um Orchestrator externo na porta 8765. O Launcher não consegue confirmar nem alterar a pasta de projetos desse processo; encerre-o e tente novamente."
+        ? `Já existe um Orchestrator externo na porta ${port}. O Launcher não consegue confirmar nem alterar a pasta de projetos desse processo; encerre-o e tente novamente.`
         : "Já existe um Orchestrator respondendo na porta configurada; o Launcher não assumiu seu processo."; 
       return { running: true, managed: false, workspaceRoot: "", workspaceConfigured: !requestedWorkspace, message: lastError };
     }
@@ -135,7 +135,7 @@ function createOrchestratorManager({
       if (record.exited) {
         child = null;
         lastError = record.portInUse
-          ? "A porta 8765 já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta."
+          ? `A porta ${port} já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta.`
           : "O Orchestrator encerrou antes de ficar pronto. Verifique o Python e as dependências.";
         return { running: false, managed: false, message: lastError };
       }
@@ -149,7 +149,7 @@ function createOrchestratorManager({
     if (record.exited) {
       child = null;
       lastError = record.portInUse
-        ? "A porta 8765 já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta."
+        ? `A porta ${port} já está ocupada por outro processo. Feche o serviço conflitante ou altere a porta.`
         : "O Orchestrator encerrou durante a inicialização.";
     } else {
       lastError = "Tempo limite ao iniciar o Orchestrator. A porta pode estar ocupada ou há erro nas dependências.";

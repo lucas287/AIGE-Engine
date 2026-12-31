@@ -1,0 +1,41 @@
+{
+  "appId": "com.aige.engine.beta",
+  "productName": "AIGE Beta",
+  "extraMetadata": {
+    "aigeChannel": "beta"
+  },
+  "directories": {
+    "output": "dist-beta-installer"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "../package/resources",
+      "to": "resources",
+      "filter": ["**/*"]
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "AIGE-Beta-Setup-${version}-${arch}.${ext}",
+    "icon": "build/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "AIGE Beta",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico"
+  }
+}

@@ -52,3 +52,18 @@ test("returns a safe error when the local Orchestrator cannot be reached", async
   assert.match(result.data.detail, /conectar ao Orchestrator local/);
   assert.equal(result.data.detail.includes("network details"), false);
 });
+
+test("routes Beta requests only to the Beta Orchestrator port", async () => {
+  const calls = [];
+  const api = createOrchestratorApi({
+    baseUrl: "http://127.0.0.1:8766",
+    fetchImpl: async (...args) => {
+      calls.push(args);
+      return { ok: true, status: 200, json: async () => ({ channel: "beta" }) };
+    }
+  });
+  const result = await api.request("/api/tasks", { project: "BetaDemo" });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.channel, "beta");
+  assert.equal(calls[0][0], "http://127.0.0.1:8766/api/tasks");
+});

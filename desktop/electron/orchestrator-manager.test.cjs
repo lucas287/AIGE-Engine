@@ -227,3 +227,27 @@ test("uses the bundled Python and Orchestrator directory when configured", async
   assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources\\orchestrator");
   manager.stop();
 });
+
+test("uses a separate configurable port for the Beta Orchestrator", async () => {
+  const calls = [];
+  let checks = 0;
+  const child = childProcess();
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => { calls.push(args); return child; },
+    fetchImpl: async (url) => {
+      assert.equal(url, "http://127.0.0.1:8766/health");
+      return { ok: ++checks > 1 };
+    },
+    keyStore: { readKey: () => "" },
+    repoRoot: "C:\\repo\\AIGE",
+    platform: "win32",
+    env: {},
+    port: 8766,
+    startupTimeoutMs: 100,
+    sleep: async () => {}
+  });
+  const result = await manager.start();
+  assert.equal(result.running, true);
+  assert.equal(calls[0][1].at(-1), "8766");
+  manager.stop();
+});
