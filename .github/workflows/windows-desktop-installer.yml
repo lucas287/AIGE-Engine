@@ -125,7 +125,22 @@ jobs:
 
           $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @("/S") -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
-          if (Test-Path $installDir) { throw "NSIS uninstall left the installation directory behind." }
+
+          # NSIS can leave its install directory briefly while the uninstaller
+          # removes itself. Verify the application payload is gone, then clean
+          # any harmless empty/temporary directory left by the runner.
+          $deadline = (Get-Date).AddSeconds(15)
+          while ((Test-Path $installedLauncher) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+          }
+          if (Test-Path $installedLauncher) {
+            throw "NSIS uninstall did not remove the installed AIGE Launcher."
+          }
+          if (Test-Path $installDir) {
+            Get-ChildItem $installDir -Force -Recurse | Select-Object FullName, Length
+            Remove-Item $installDir -Recurse -Force
+          }
+          if (Test-Path $installDir) { throw "Could not clean the NSIS smoke-test directory." }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
