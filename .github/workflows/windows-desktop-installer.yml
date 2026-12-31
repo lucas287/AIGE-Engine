@@ -101,7 +101,7 @@ jobs:
       - name: Validate NSIS install and uninstall
         shell: pwsh
         run: |
-          $installer = Get-ChildItem "desktop/dist-installer" -Filter "*.exe" -File | Select-Object -First 1
+          $installer = Get-ChildItem "desktop/dist-installer" -Filter "AIGE-Setup-*.exe" -File | Select-Object -First 1
           if (-not $installer) { throw "NSIS installer executable was not produced." }
 
           $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
