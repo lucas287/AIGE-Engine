@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, dialog } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, safeStorage, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createKeyStore } = require("./key-store.cjs");
@@ -27,8 +27,8 @@ let checkOllama;
 function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 700,
-    icon: path.join(__dirname, "..", "dist", "assets", "aige-icon.ico"),
     backgroundColor: "#101116",
+    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -100,6 +100,10 @@ function registerAiKeyHandlers() {
 }
 
 app.whenReady().then(() => {
+  // Electron's generated File/Edit/View menu is not part of the AIGE UI.
+  // The Launcher provides its own Portuguese interface and should open without
+  // an unrelated native menu bar.
+  Menu.setApplicationMenu(null);
   registerAiKeyHandlers();
   createWindow();
 });
