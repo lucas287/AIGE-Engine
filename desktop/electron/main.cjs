@@ -28,6 +28,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 700,
     backgroundColor: "#101116",
+    icon: path.join(__dirname, "..", "build", "icon.ico"),
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
