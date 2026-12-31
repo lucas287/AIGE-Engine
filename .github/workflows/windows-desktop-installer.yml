@@ -68,6 +68,36 @@ jobs:
         working-directory: desktop
         run: npm run dist:win
 
+      - name: Validate packaged resources and Launcher startup
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $PWD "desktop/dist-installer/win-unpacked"
+          $launcher = Join-Path $bundle "AIGE.exe"
+          $python = Join-Path $bundle "resources/resources/python/python.exe"
+          $orchestrator = Join-Path $bundle "resources/resources/orchestrator/app/main.py"
+          $runtime = Join-Path $bundle "resources/resources/runtime/aige_runtime.exe"
+          $sdl = Join-Path $bundle "resources/resources/runtime/SDL3.dll"
+          foreach ($required in @($launcher, $python, $orchestrator, $runtime, $sdl)) {
+            if (-not (Test-Path $required -PathType Leaf)) {
+              throw "Missing packaged file: $required"
+            }
+          }
+          & $python -c "import fastapi, uvicorn; print('Bundled Python dependencies are available.')"
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Python dependency smoke test failed." }
+
+          $process = Start-Process -FilePath $launcher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Packaged AIGE Launcher exited during startup with code $($process.ExitCode)."
+            }
+          } finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
