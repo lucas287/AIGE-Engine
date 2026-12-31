@@ -143,6 +143,24 @@ jobs:
           if (-not $stableUninstaller) { throw "Stable NSIS uninstaller was not found." }
           if (-not $betaUninstaller) { throw "Beta NSIS uninstaller was not found." }
 
+          # Verify the installer recreated the desktop shortcuts and that each
+          # shortcut targets the branded application executable (not Electron).
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $shell = New-Object -ComObject WScript.Shell
+          $shortcutChecks = @(
+            @{ Path = (Join-Path $desktop "AIGE.lnk"); Target = $stableLauncher },
+            @{ Path = (Join-Path $desktop "AIGE Beta.lnk"); Target = $betaLauncher }
+          )
+          foreach ($check in $shortcutChecks) {
+            if (-not (Test-Path $check.Path -PathType Leaf)) {
+              throw "Desktop shortcut was not created: $($check.Path)"
+            }
+            $link = $shell.CreateShortcut($check.Path)
+            if ([IO.Path]::GetFullPath($link.TargetPath) -ne [IO.Path]::GetFullPath($check.Target)) {
+              throw "Desktop shortcut points to an unexpected executable: $($check.Path) -> $($link.TargetPath)"
+            }
+          }
+
           foreach ($launcher in @($stableLauncher, $betaLauncher)) {
             $process = Start-Process -FilePath $launcher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
             try {
