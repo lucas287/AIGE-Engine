@@ -68,6 +68,10 @@ jobs:
         working-directory: desktop
         run: npm run dist:win
 
+      - name: Build AIGE Beta installer
+        working-directory: desktop
+        run: npm run dist:win:beta
+
       - name: Validate packaged resources and Launcher startup
         shell: pwsh
         run: |
@@ -98,58 +102,87 @@ jobs:
             }
           }
 
-      - name: Validate NSIS install and uninstall
+      - name: Validate stable and Beta side-by-side install and uninstall
         shell: pwsh
         run: |
-          $installer = Get-ChildItem "desktop/dist-installer" -Filter "AIGE-Setup-*.exe" -File | Select-Object -First 1
-          if (-not $installer) { throw "NSIS installer executable was not produced." }
+          $stableInstaller = Get-ChildItem "desktop/dist-installer" -Filter "AIGE-Setup-*.exe" -File | Select-Object -First 1
+          $betaInstaller = Get-ChildItem "desktop/dist-beta-installer" -Filter "AIGE-Beta-Setup-*.exe" -File | Select-Object -First 1
+          if (-not $stableInstaller) { throw "Stable NSIS installer executable was not produced." }
+          if (-not $betaInstaller) { throw "Beta NSIS installer executable was not produced." }
 
-          $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
-          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          $installLog = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke.log"
-          # Keep /D unquoted and last: NSIS parses it as the install directory.
-          # Start-Process -Wait exposes a reliable ExitCode in PowerShell.
-          $arguments = "/LOG=`"$installLog`" /S /D=$installDir"
-          $setup = Start-Process -FilePath $installer.FullName -ArgumentList $arguments -Wait -PassThru
-          if ($setup.ExitCode -ne 0) {
-            if (Test-Path $installLog) { Get-Content $installLog -Tail 100 }
-            throw "Silent NSIS installation failed with exit code $($setup.ExitCode)."
+          $stableDir = Join-Path $env:RUNNER_TEMP "AIGE-Stable-Install-Smoke"
+          $betaDir = Join-Path $env:RUNNER_TEMP "AIGE-Beta-Install-Smoke"
+          foreach ($directory in @($stableDir, $betaDir)) {
+            if (Test-Path $directory) { Remove-Item $directory -Recurse -Force }
           }
 
-          $installedLauncher = Join-Path $installDir "AIGE.exe"
-          $uninstaller = Get-ChildItem $installDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
-          if (-not (Test-Path $installedLauncher -PathType Leaf)) { throw "Installed Launcher was not found at $installedLauncher." }
-          if (-not $uninstaller) { throw "Installed NSIS uninstaller was not found." }
-
-          $process = Start-Process -FilePath $installedLauncher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
-          try {
-            Start-Sleep -Seconds 8
-            $process.Refresh()
-            if ($process.HasExited) { throw "Installed AIGE Launcher exited during startup with code $($process.ExitCode)." }
-          } finally {
-            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          $stableLog = Join-Path $env:RUNNER_TEMP "AIGE-Stable-Installer-Smoke.log"
+          $stableArgs = "/LOG=`"$stableLog`" /S /D=$stableDir"
+          $stableSetup = Start-Process -FilePath $stableInstaller.FullName -ArgumentList $stableArgs -Wait -PassThru
+          if ($stableSetup.ExitCode -ne 0) {
+            if (Test-Path $stableLog) { Get-Content $stableLog -Tail 100 }
+            throw "Stable NSIS installation failed with exit code $($stableSetup.ExitCode)."
           }
 
-          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
-          if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
+          $betaLog = Join-Path $env:RUNNER_TEMP "AIGE-Beta-Installer-Smoke.log"
+          $betaArgs = "/LOG=`"$betaLog`" /S /D=$betaDir"
+          $betaSetup = Start-Process -FilePath $betaInstaller.FullName -ArgumentList $betaArgs -Wait -PassThru
+          if ($betaSetup.ExitCode -ne 0) {
+            if (Test-Path $betaLog) { Get-Content $betaLog -Tail 100 }
+            throw "Beta NSIS installation failed with exit code $($betaSetup.ExitCode)."
+          }
 
-          $deadline = (Get-Date).AddSeconds(15)
-          while ((Test-Path $installedLauncher) -and (Get-Date) -lt $deadline) {
-            Start-Sleep -Milliseconds 500
+          $stableLauncher = Join-Path $stableDir "AIGE.exe"
+          $betaLauncher = Join-Path $betaDir "AIGE Beta.exe"
+          $stableUninstaller = Get-ChildItem $stableDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
+          $betaUninstaller = Get-ChildItem $betaDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
+          foreach ($required in @($stableLauncher, $betaLauncher)) {
+            if (-not (Test-Path $required -PathType Leaf)) { throw "Installed Launcher was not found: $required" }
           }
-          if (Test-Path $installedLauncher) {
-            throw "NSIS uninstall did not remove the installed AIGE Launcher."
+          if (-not $stableUninstaller) { throw "Stable NSIS uninstaller was not found." }
+          if (-not $betaUninstaller) { throw "Beta NSIS uninstaller was not found." }
+
+          foreach ($launcher in @($stableLauncher, $betaLauncher)) {
+            $process = Start-Process -FilePath $launcher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
+            try {
+              Start-Sleep -Seconds 5
+              $process.Refresh()
+              if ($process.HasExited) { throw "Launcher exited during startup: $launcher (code $($process.ExitCode))." }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            }
           }
-          if (Test-Path $installDir) {
-            Get-ChildItem $installDir -Force -Recurse | Select-Object FullName, Length
-            Remove-Item $installDir -Recurse -Force
+
+          # Removing Beta must leave the stable installation untouched.
+          $removeBeta = Start-Process -FilePath $betaUninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($removeBeta.ExitCode -ne 0) { throw "Beta NSIS uninstall failed with exit code $($removeBeta.ExitCode)." }
+          if (-not (Test-Path $stableLauncher -PathType Leaf)) {
+            throw "Uninstalling Beta affected the stable AIGE installation."
           }
-          if (Test-Path $installDir) { throw "Could not clean the NSIS smoke-test directory." }
+          if (Test-Path $betaLauncher) { throw "Beta NSIS uninstall did not remove the Beta Launcher." }
+
+          # Removing stable must not recreate or damage the Beta install directory.
+          $removeStable = Start-Process -FilePath $stableUninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($removeStable.ExitCode -ne 0) { throw "Stable NSIS uninstall failed with exit code $($removeStable.ExitCode)." }
+          if (Test-Path $stableLauncher) { throw "Stable NSIS uninstall did not remove the stable Launcher." }
+
+          foreach ($directory in @($stableDir, $betaDir)) {
+            if (Test-Path $directory) { Remove-Item $directory -Recurse -Force }
+            if (Test-Path $directory) { throw "Could not clean NSIS smoke-test directory: $directory" }
+          }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: AIGE-Setup-Windows-x64
           path: desktop/dist-installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Beta installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIGE-Beta-Setup-Windows-x64
+          path: desktop/dist-beta-installer/*.exe
           if-no-files-found: error
           retention-days: 14
