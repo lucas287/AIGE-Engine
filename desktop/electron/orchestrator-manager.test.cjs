@@ -20,7 +20,7 @@ function base(overrides = {}) {
     },
     fetchImpl: overrides.fetchImpl || (async () => ({ ok: false })),
     keyStore: { readKey: (provider) => keys[provider] || "" },
-    repoRoot: "/repo/AIGE",
+    repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
     env: { PATH: "safe-path" },
     startupTimeoutMs: overrides.startupTimeoutMs ?? 25,
@@ -38,9 +38,9 @@ test("starts uvicorn with encrypted-store keys injected only into child environm
   assert.equal(result.running, true);
   assert.equal(result.managed, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "/repo/AIGE/orchestrator/.venv/Scripts/python.exe");
+  assert.equal(calls[0][0], require("node:path").win32.join("C:\\repo\\AIGE", "orchestrator", ".venv", "Scripts", "python.exe"));
   assert.deepEqual(calls[0][1], ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8765"]);
-  assert.equal(calls[0][2].cwd, "/repo/AIGE/orchestrator");
+  assert.equal(calls[0][2].cwd, require("node:path").win32.join("C:\\repo\\AIGE", "orchestrator"));
   assert.equal(calls[0][2].env.OPENAI_API_KEY, "openai-test-secret");
   assert.equal(calls[0][2].env.GEMINI_API_KEY, "gemini-test-secret");
   assert.equal(calls[0][2].env.PATH, "safe-path");
@@ -92,7 +92,7 @@ test("does not launch when saved credentials cannot be decrypted", async () => {
     spawnImpl: (...args) => { calls.push(args); return childProcess(); },
     fetchImpl: async () => ({ ok: false }),
     keyStore: { readKey: () => { throw new Error("decrypt failed"); } },
-    repoRoot: "/repo/AIGE",
+    repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
     env: {},
     sleep: async () => {}
@@ -128,10 +128,10 @@ test("sets the selected projects parent as the Orchestrator workspace", async ()
     fetchImpl: async () => ({ ok: ++requests > 1 }),
     options: { statSync: () => ({ isDirectory: () => true }) }
   });
-  const result = await manager.start("/games");
+  const result = await manager.start("C:\\games");
   assert.equal(result.running, true);
-  assert.equal(result.workspaceRoot, "/games");
-  assert.equal(calls[0][2].env.AIGE_WORKSPACE, "/games");
+  assert.equal(result.workspaceRoot, "C:\\games");
+  assert.equal(calls[0][2].env.AIGE_WORKSPACE, "C:\\games");
 });
 
 test("restarts only its managed Orchestrator when the selected workspace changes", async () => {
@@ -145,7 +145,7 @@ test("restarts only its managed Orchestrator when the selected workspace changes
     },
     fetchImpl: async () => ({ ok: ++requests % 2 === 0 }),
     keyStore: { readKey: () => "" },
-    repoRoot: "/repo/AIGE",
+    repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
     env: {},
     statSync: () => ({ isDirectory: () => true }),
@@ -153,11 +153,11 @@ test("restarts only its managed Orchestrator when the selected workspace changes
     pollIntervalMs: 1,
     sleep: async () => {}
   });
-  assert.equal((await manager.start("/games/one")).running, true);
-  assert.equal((await manager.start("/games/two")).running, true);
+  assert.equal((await manager.start("C:\\games\\one")).running, true);
+  assert.equal((await manager.start("C:\\games\\two")).running, true);
   assert.equal(children.length, 2);
   assert.equal(children[0].child.killed, true);
-  assert.equal(children[1].args[2].env.AIGE_WORKSPACE, "/games/two");
+  assert.equal(children[1].args[2].env.AIGE_WORKSPACE, "C:\\games\\two");
 });
 
 test("rejects an invalid workspace before spawning Orchestrator", async () => {
@@ -166,7 +166,7 @@ test("rejects an invalid workspace before spawning Orchestrator", async () => {
     spawnImpl: () => { spawned = true; return childProcess(); },
     fetchImpl: async () => ({ ok: false }),
     keyStore: { readKey: () => "" },
-    repoRoot: "/repo/AIGE",
+    repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
     env: {},
     statSync: () => { throw new Error("not a directory"); }
@@ -191,7 +191,7 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
     },
     fetchImpl: async () => ({ ok: ++requests % 2 === 0 }),
     keyStore: { readKey: () => "" },
-    repoRoot: "/repo/AIGE",
+    repoRoot: "C:\\repo\\AIGE",
     platform: "win32",
     env: {},
     statSync: () => ({ isDirectory: () => true }),
@@ -199,8 +199,31 @@ test("waits for the managed Orchestrator to exit before spawning with a new work
     pollIntervalMs: 1,
     sleep: async () => { if (first.killed && !first.exited) first.emit("exit", 0); }
   });
-  assert.equal((await manager.start("/games/one")).running, true);
-  assert.equal((await manager.start("/games/two")).running, true);
-  assert.deepEqual(spawnOrder, ["/games/one", "/games/two"]);
+  assert.equal((await manager.start("C:\\games\\one")).running, true);
+  assert.equal((await manager.start("C:\\games\\two")).running, true);
+  assert.deepEqual(spawnOrder, ["C:\\games\\one", "C:\\games\\two"]);
   assert.equal(firstExited, true);
+});
+
+test("uses the bundled Python and Orchestrator directory when configured", async () => {
+  const calls = [];
+  const child = childProcess();
+  let healthChecks = 0;
+  const manager = createOrchestratorManager({
+    spawnImpl: (...args) => { calls.push(args); return child; },
+    keyStore: { readKey: () => null },
+    repoRoot: "C:\\opt\\AIGE\\resources",
+    orchestratorDir: "C:\\opt\\AIGE\\resources\\orchestrator",
+    pythonPath: "C:\\opt\\AIGE\\resources\\python\\python.exe",
+    platform: "win32",
+    fetchImpl: async () => ({ ok: ++healthChecks > 1 }),
+    env: {},
+    statSync: () => ({ isDirectory: () => true }),
+    startupTimeoutMs: 100
+  });
+  const result = await manager.start("C:\\games");
+  assert.equal(result.running, true);
+  assert.equal(calls[0][0], "C:\\opt\\AIGE\\resources\\python\\python.exe");
+  assert.equal(calls[0][2].cwd, "C:\\opt\\AIGE\\resources\\orchestrator");
+  manager.stop();
 });

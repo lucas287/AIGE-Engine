@@ -6,6 +6,7 @@ function createOrchestratorManager({
   fetchImpl = fetch,
   keyStore,
   repoRoot,
+  orchestratorDir: configuredOrchestratorDir,
   platform = process.platform,
   env = process.env,
   statSync = fs.statSync,
@@ -18,9 +19,10 @@ function createOrchestratorManager({
   if (typeof spawnImpl !== "function") throw new TypeError("spawnImpl is required");
   if (!keyStore || typeof keyStore.readKey !== "function") throw new TypeError("keyStore is required");
 
-  const root = path.resolve(repoRoot);
-  const orchestratorDir = path.join(root, "orchestrator");
-  const executable = pythonPath || env.AIGE_PYTHON || path.join(
+  const pathApi = platform === "win32" ? path.win32 : path;
+  const root = pathApi.resolve(repoRoot);
+  const orchestratorDir = configuredOrchestratorDir ? pathApi.resolve(configuredOrchestratorDir) : pathApi.join(root, "orchestrator");
+  const executable = pythonPath || env.AIGE_PYTHON || pathApi.join(
     orchestratorDir, ".venv", platform === "win32" ? "Scripts" : "bin",
     platform === "win32" ? "python.exe" : "python"
   );
@@ -51,8 +53,8 @@ function createOrchestratorManager({
     let requestedWorkspace = "";
     if (workspaceRoot !== undefined && workspaceRoot !== null && workspaceRoot !== "") {
       try {
-        if (typeof workspaceRoot !== "string" || !path.isAbsolute(workspaceRoot)) throw new Error("workspace must be absolute");
-        const resolved = path.resolve(workspaceRoot);
+        if (typeof workspaceRoot !== "string" || !pathApi.isAbsolute(workspaceRoot)) throw new Error("workspace must be absolute");
+        const resolved = pathApi.resolve(workspaceRoot);
         if (!statSync(resolved).isDirectory()) throw new Error("workspace must be a directory");
         requestedWorkspace = resolved;
       } catch {

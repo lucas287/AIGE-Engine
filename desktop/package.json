@@ -7,7 +7,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
     "desktop": "electron .",
-    "test": "node --test electron/*.test.cjs"
+    "test": "node --test electron/*.test.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "@vitejs/plugin-react": "4.7.0",
@@ -21,6 +22,45 @@
     "electron": "38.2.1",
     "concurrently": "9.2.1",
     "@types/react": "19.1.16",
-    "@types/react-dom": "19.1.9"
+    "@types/react-dom": "19.1.9",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "com.aige.engine",
+    "productName": "AIGE",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../package/resources",
+        "to": "resources",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "AIGE-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

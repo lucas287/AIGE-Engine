@@ -1,0 +1,151 @@
+name: Windows Desktop Installer
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "orchestrator/**"
+      - ".github/workflows/windows-desktop-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Test desktop process managers
+        working-directory: desktop
+        run: npm test
+
+      - name: Build native AIGE runtime
+        run: |
+          cmake -S engine -B engine/build -A x64
+          cmake --build engine/build --config Release --parallel 4
+          ctest --test-dir engine/build -C Release --output-on-failure
+
+      - name: Assemble bundled application resources
+        shell: pwsh
+        run: |
+          $resources = Join-Path $PWD "package/resources"
+          $pythonTarget = Join-Path $resources "python"
+          $orchestratorTarget = Join-Path $resources "orchestrator"
+          $runtimeTarget = Join-Path $resources "runtime"
+          New-Item -ItemType Directory -Force -Path $pythonTarget, $orchestratorTarget, $runtimeTarget | Out-Null
+
+          $pythonRoot = python -c "import sys; print(sys.base_prefix)"
+          Copy-Item -Path (Join-Path $pythonRoot "*") -Destination $pythonTarget -Recurse -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $pythonTarget "Lib/site-packages") | Out-Null
+          python -m pip install --disable-pip-version-check --no-warn-script-location --target (Join-Path $pythonTarget "Lib/site-packages") -r orchestrator/requirements.txt
+
+          Copy-Item -Path orchestrator/app -Destination $orchestratorTarget -Recurse -Force
+          Copy-Item -Path orchestrator/requirements.txt -Destination $orchestratorTarget -Force
+          Copy-Item -Path engine/build/Release/aige_runtime.exe -Destination $runtimeTarget -Force
+          Copy-Item -Path engine/build/Release/SDL3.dll -Destination $runtimeTarget -Force
+
+      - name: Build Windows installer
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Validate packaged resources and Launcher startup
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $PWD "desktop/dist-installer/win-unpacked"
+          $launcher = Join-Path $bundle "AIGE.exe"
+          $python = Join-Path $bundle "resources/resources/python/python.exe"
+          $orchestrator = Join-Path $bundle "resources/resources/orchestrator/app/main.py"
+          $runtime = Join-Path $bundle "resources/resources/runtime/aige_runtime.exe"
+          $sdl = Join-Path $bundle "resources/resources/runtime/SDL3.dll"
+          foreach ($required in @($launcher, $python, $orchestrator, $runtime, $sdl)) {
+            if (-not (Test-Path $required -PathType Leaf)) {
+              throw "Missing packaged file: $required"
+            }
+          }
+          & $python -c "import fastapi, uvicorn; print('Bundled Python dependencies are available.')"
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Python dependency smoke test failed." }
+
+          $process = Start-Process -FilePath $launcher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Packaged AIGE Launcher exited during startup with code $($process.ExitCode)."
+            }
+          } finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
+      - name: Validate NSIS install and uninstall
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "desktop/dist-installer" -Filter "AIGE-Setup-*.exe" -File | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer executable was not produced." }
+
+          $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Silent NSIS installation failed with exit code $($setup.ExitCode)." }
+
+          $installedLauncher = Join-Path $installDir "AIGE.exe"
+          $uninstaller = Get-ChildItem $installDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
+          if (-not (Test-Path $installedLauncher -PathType Leaf)) { throw "Installed Launcher was not found at $installedLauncher." }
+          if (-not $uninstaller) { throw "Installed NSIS uninstaller was not found." }
+
+          $process = Start-Process -FilePath $installedLauncher -ArgumentList @("--disable-gpu", "--no-sandbox") -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) { throw "Installed AIGE Launcher exited during startup with code $($process.ExitCode)." }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @("/S") -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
+
+          # NSIS can leave its install directory briefly while the uninstaller
+          # removes itself. Verify the application payload is gone, then clean
+          # any harmless empty/temporary directory left by the runner.
+          $deadline = (Get-Date).AddSeconds(15)
+          while ((Test-Path $installedLauncher) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+          }
+          if (Test-Path $installedLauncher) {
+            throw "NSIS uninstall did not remove the installed AIGE Launcher."
+          }
+          if (Test-Path $installDir) {
+            Get-ChildItem $installDir -Force -Recurse | Select-Object FullName, Length
+            Remove-Item $installDir -Recurse -Force
+          }
+          if (Test-Path $installDir) { throw "Could not clean the NSIS smoke-test directory." }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIGE-Setup-Windows-x64
+          path: desktop/dist-installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
