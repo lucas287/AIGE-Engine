@@ -65,10 +65,9 @@ TEMPLATES = {
   ("PostD","cube",(2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True)],
  "tent": [
   ("Floor","cube",(0,.08,0),(3.2,.16,4.2),(.34,.25,.15),.96,0,True),
-  ("CanvasLeft","cube",(-.78,1.05,0),(1.9,.12,4.0),(.48,.28,.16),.88,0,False),
-  ("CanvasRight","cube",(.78,1.05,0),(1.9,.12,4.0),(.48,.28,.16),.88,0,False),
-  ("RidgePole","cylinder",(0,1.85,0),(.10,3.7,.10),(.30,.18,.08),.9,0,True),
-  ("BackFlap","cube",(0,.9,-1.9),(1.5,1.6,.12),(.40,.22,.12),.9,0,False)],
+  ("Canvas","cone",(0,1.45,0),(3.5,2.9,4.5),(.22,.34,.17),.88,0,False),
+  ("EntranceFlap","cube",(0,.72,1.92),(.95,1.35,.10),(.16,.25,.13),.9,0,False),
+  ("RidgePole","cylinder",(0,1.85,0),(.10,3.7,.10),(.30,.18,.08),.9,0,True)],
  "well": [
   ("StoneBase","cylinder",(0,.45,0),(1.8,.9,1.8),(.42,.43,.40),.98,0,True),
   ("Water","cylinder",(0,.88,0),(1.25,.08,1.25),(.08,.20,.28),.35,0,False),
@@ -95,9 +94,9 @@ TEMPLATES = {
   ("SideRight","cube",(0,1.35,.62),(2.2,.85,.12),(.40,.22,.09),.9,0,True),
   ("Front","cube",(-1.04,1.35,0),(.12,.85,1.25),(.40,.22,.09),.9,0,True),
   ("Back","cube",(1.04,1.35,0),(.12,.85,1.25),(.40,.22,.09),.9,0,True),
-  ("Axle","cylinder",(0,.55,0),(.12,1.8,.12),(.22,.16,.06),.8,.1,True),
-  ("WheelLeft","cylinder",(0,.55,-.92),(.9,.22,.9),(.18,.12,.05),.85,0,True),
-  ("WheelRight","cylinder",(0,.55,.92),(.9,.22,.9),(.18,.12,.05),.85,0,True)],
+  ("Axle","cylinder",(0,.55,0),(.12,1.8,.12),(.22,.16,.06),.8,.1,True,(1.5708,0,0)),
+  ("WheelLeft","cylinder",(0,.55,-.92),(.9,.22,.9),(.18,.12,.05),.85,0,True,(1.5708,0,0)),
+  ("WheelRight","cylinder",(0,.55,.92),(.9,.22,.9),(.18,.12,.05),.85,0,True,(1.5708,0,0))],
  "wall": [
   ("Core","cube",(0,1,0),(4,2,.35),(.48,.34,.22),.94,0,True),
   ("Cap","cube",(0,2.08,0),(4.2,.18,.48),(.36,.25,.16),.9,0,True)],
@@ -114,11 +113,16 @@ def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> li
         raise ValueError("Prefab scale must contain three finite values between 0.1 and 50")
     # Normalize floating-point artifacts so serialized scene values are stable.
     scaled = lambda values: [round(values[i] * factors[i], 6) for i in range(3)]
-    return [{
-        "name": name, "primitive": primitive,
-        "position": scaled(position),
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": scaled(size),
-        "base_color": list(color), "roughness": roughness,
-        "metallic": metallic, "collision": collision,
-    } for name, primitive, position, size, color, roughness, metallic, collision in TEMPLATES[prefab_type]]
+    parts = []
+    for template in TEMPLATES[prefab_type]:
+        name, primitive, position, size, color, roughness, metallic, collision, *extra = template
+        rotation = extra[0] if extra else (0.0, 0.0, 0.0)
+        parts.append({
+            "name": name, "primitive": primitive,
+            "position": scaled(position),
+            "rotation": list(rotation),
+            "scale": scaled(size),
+            "base_color": list(color), "roughness": roughness,
+            "metallic": metallic, "collision": collision,
+        })
+    return parts
