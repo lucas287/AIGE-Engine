@@ -73,6 +73,34 @@ jobs:
         working-directory: desktop
         run: npm run dist:win:beta
 
+      - name: Validate Windows icon resource before packaging
+        shell: pwsh
+        run: |
+          $iconPath = Join-Path $PWD "desktop/build/icon.ico"
+          $bytes = [IO.File]::ReadAllBytes($iconPath)
+          if ($bytes.Length -lt 30) { throw "AIGE ICO is unexpectedly small." }
+          if ($bytes[0] -ne 0 -or $bytes[1] -ne 0 -or $bytes[2] -ne 1 -or $bytes[3] -ne 0) {
+            throw "AIGE icon does not have a valid ICO header."
+          }
+          $imageOffset = [BitConverter]::ToUInt32($bytes, 18)
+          $imageSize = [BitConverter]::ToUInt32($bytes, 14)
+          if ($imageOffset -lt 22 -or ($imageOffset + $imageSize) -gt $bytes.Length) {
+            throw "AIGE ICO image entry points outside the file."
+          }
+          $pngSignature = @(137, 80, 78, 71, 13, 10, 26, 10)
+          for ($i = 0; $i -lt $pngSignature.Length; $i++) {
+            if ($bytes[$imageOffset + $i] -ne $pngSignature[$i]) {
+              throw "AIGE ICO contains a truncated or invalid PNG payload."
+            }
+          }
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::new($iconPath)
+          if ($icon.Width -lt 16 -or $icon.Height -lt 16) {
+            throw "AIGE ICO could not be decoded at a usable size."
+          }
+          Write-Host "AIGE ICO validated: $($icon.Width)x$($icon.Height), $($bytes.Length) bytes."
+          $icon.Dispose()
+
       - name: Validate packaged resources and Launcher startup
         shell: pwsh
         run: |
@@ -159,6 +187,18 @@ jobs:
             if ([IO.Path]::GetFullPath($link.TargetPath) -ne [IO.Path]::GetFullPath($check.Target)) {
               throw "Desktop shortcut points to an unexpected executable: $($check.Path) -> $($link.TargetPath)"
             }
+            # A blank IconLocation means Windows uses the target EXE's embedded icon.
+            if (-not [string]::IsNullOrWhiteSpace($link.IconLocation)) {
+              $iconFile = $link.IconLocation.Split(',')[0].Trim('"')
+              if (-not (Test-Path $iconFile -PathType Leaf)) {
+                throw "Desktop shortcut references a missing icon file: $($link.IconLocation)"
+              }
+            }
+            $embeddedIcon = [System.Drawing.Icon]::ExtractAssociatedIcon($check.Target)
+            if ($null -eq $embeddedIcon -or $embeddedIcon.Width -lt 16 -or $embeddedIcon.Height -lt 16) {
+              throw "Installed Launcher has no usable embedded Windows icon: $($check.Target)"
+            }
+            $embeddedIcon.Dispose()
           }
 
           foreach ($launcher in @($stableLauncher, $betaLauncher)) {
