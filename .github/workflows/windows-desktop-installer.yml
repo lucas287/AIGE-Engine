@@ -107,13 +107,13 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke"
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
           $installLog = Join-Path $env:RUNNER_TEMP "AIGE-Installer-Smoke.log"
-          # NSIS requires /D to be the final argument and does not accept quotes
-          # around its value. Invoke the executable directly to preserve that form.
-          & $installer.FullName "/LOG=$installLog" "/S" "/D=$installDir"
-          $setupExitCode = $LASTEXITCODE
-          if ($setupExitCode -ne 0) {
+          # Keep /D unquoted and last: NSIS parses it as the install directory.
+          # Start-Process -Wait exposes a reliable ExitCode in PowerShell.
+          $arguments = "/LOG=`"$installLog`" /S /D=$installDir"
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList $arguments -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
             if (Test-Path $installLog) { Get-Content $installLog -Tail 100 }
-            throw "Silent NSIS installation failed with exit code $setupExitCode."
+            throw "Silent NSIS installation failed with exit code $($setup.ExitCode)."
           }
 
           $installedLauncher = Join-Path $installDir "AIGE.exe"
@@ -130,12 +130,9 @@ jobs:
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
 
-          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList @("/S") -Wait -PassThru
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Silent NSIS uninstall failed with exit code $($remove.ExitCode)." }
 
-          # NSIS can leave its install directory briefly while the uninstaller
-          # removes itself. Verify the application payload is gone, then clean
-          # any harmless empty/temporary directory left by the runner.
           $deadline = (Get-Date).AddSeconds(15)
           while ((Test-Path $installedLauncher) -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 500
