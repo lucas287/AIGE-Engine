@@ -1,6 +1,9 @@
 {
   "appId": "com.aige.engine.beta",
   "productName": "AIGE Beta",
+  "extraMetadata": {
+    "aigeChannel": "beta"
+  },
   "directories": {
     "output": "dist-beta-installer"
   },
