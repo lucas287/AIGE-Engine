@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "desktop": "electron .",
     "test": "node --test electron/*.test.cjs",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "npm run build && electron-builder --win nsis",
+    "dist:win:beta": "npm run build && electron-builder --win nsis --config electron-builder.beta.json"
   },
   "dependencies": {
     "@vitejs/plugin-react": "4.7.0",
