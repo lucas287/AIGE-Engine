@@ -2985,7 +2985,15 @@ def build_execution_plan(actions: list[dict]) -> dict:
         if action_type in {"create_entity", "create_terrain"}:
             name = action.get("name")
             if isinstance(name, str) and name:
-                entity_creators.setdefault(name, index)
+                entity_creators.setdefault(name.casefold(), index)
+        elif action_type == "create_composite":
+            composite_name = action.get("name")
+            parts = action.get("parts", [])
+            if isinstance(composite_name, str) and composite_name and isinstance(parts, list):
+                for part in parts:
+                    if isinstance(part, dict) and isinstance(part.get("name"), str) and part["name"]:
+                        entity_name = f"{composite_name}_{part['name']}"
+                        entity_creators.setdefault(entity_name.casefold(), index)
         if action_type == "create_lua_script":
             path = action.get("script_path")
             if isinstance(path, str) and path:
@@ -3000,7 +3008,7 @@ def build_execution_plan(actions: list[dict]) -> dict:
             prerequisites.append(scene_creator)
             reasons.append("target_scene_created")
         target = action.get("entity_id")
-        creator = entity_creators.get(target) if isinstance(target, str) else None
+        creator = entity_creators.get(target.casefold()) if isinstance(target, str) else None
         if creator is not None and creator < index and creator not in prerequisites:
             prerequisites.append(creator)
             reasons.append("target_entity_created")
