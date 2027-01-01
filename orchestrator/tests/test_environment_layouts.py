@@ -57,6 +57,20 @@ def test_dense_small_natural_layout_still_returns_requested_count():
     assert all(math.hypot(item["position"][0], item["position"][2]) <= 5.0 for item in items)
 
 
+def test_dense_natural_layout_never_places_props_in_reserved_areas():
+    for seed in range(20):
+        radius = 5.0
+        items = build_environment_prefabs(
+            "forest", "Dense", [3.0, 0.0, -2.0],
+            radius=radius, density=30, seed=seed,
+        )
+        for item in items:
+            x, _, z = item["position"]
+            dx, dz = x - 3.0, z + 2.0
+            assert math.hypot(dx, dz) >= radius * 0.16
+            assert abs(dz - 0.12 * dx) >= max(1.0, radius * 0.055)
+
+
 def test_camp_and_ruins_keep_their_existing_layout_contracts():
     camp = build_environment_prefabs("camp", "Camp", [0.0, 0.0, 0.0], density=5, seed=3)
     ruins = build_environment_prefabs("ruins", "Ruins", [0.0, 0.0, 0.0], density=5, seed=3)
