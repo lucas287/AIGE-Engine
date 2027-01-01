@@ -3012,6 +3012,15 @@ def build_execution_plan(actions: list[dict]) -> dict:
         if creator is not None and creator < index and creator not in prerequisites:
             prerequisites.append(creator)
             reasons.append("target_entity_created")
+        terrain_target = action.get("terrain_entity_id")
+        terrain_creator = (
+            entity_creators.get(terrain_target.casefold())
+            if isinstance(terrain_target, str) else None
+        )
+        if terrain_creator is not None and terrain_creator < index:
+            if terrain_creator not in prerequisites:
+                prerequisites.append(terrain_creator)
+            reasons.append("target_terrain_created")
         script_path = action.get("script_path")
         script_creator = script_creators.get(script_path) if isinstance(script_path, str) else None
         if action_type == "attach_lua_script" and script_creator is not None and script_creator < index:
