@@ -55,9 +55,29 @@ def _sample_natural_position(
     if best is not None:
         return best
 
-    # At the extreme allowed density/radius combinations the reserved areas
-    # can consume the available disk; fall back to a bounded disk sample.
-    return candidate()
+    # If random sampling misses every valid point, use a deterministic grid
+    # fallback. Never sacrifice the clearing or trail to satisfy the count.
+    grid_best: tuple[float, float] | None = None
+    grid_best_spacing = -1.0
+    grid_step = radius / 20.0
+    for grid_x in range(-20, 21):
+        for grid_z in range(-20, 21):
+            dx, dz = grid_x * grid_step, grid_z * grid_step
+            if dx * dx + dz * dz > radius * radius:
+                continue
+            x, z = origin[0] + dx, origin[2] + dz
+            if reserved(x, z):
+                continue
+            nearest = min(
+                (math.hypot(x - px, z - pz) for px, pz in placed),
+                default=minimum_spacing,
+            )
+            if nearest > grid_best_spacing:
+                grid_best, grid_best_spacing = (x, z), nearest
+
+    if grid_best is None:
+        raise RuntimeError("Unable to place environment prop without blocking reserved areas")
+    return grid_best
 
 
 def build_environment_prefabs(
