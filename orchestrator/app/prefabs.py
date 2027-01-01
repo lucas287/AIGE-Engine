@@ -109,7 +109,10 @@ def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> li
     if prefab_type not in TEMPLATES:
         raise ValueError(f"Unsupported prefab type: {prefab_type}")
     factors = scale if scale is not None else [1.0, 1.0, 1.0]
-    if len(factors) != 3 or any(not math.isfinite(v) or not 0.1 <= v <= 50.0 for v in factors):
+    if (not isinstance(factors, (list, tuple)) or len(factors) != 3
+            or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                   or not math.isfinite(value) or not 0.1 <= value <= 50.0
+                   for value in factors)):
         raise ValueError("Prefab scale must contain three finite values between 0.1 and 50")
     # Normalize floating-point artifacts so serialized scene values are stable.
     scaled = lambda values: [round(values[i] * factors[i], 6) for i in range(3)]
