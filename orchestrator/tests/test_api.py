@@ -6911,3 +6911,45 @@ def test_generate_plan_accepts_more_than_one_handoff_batch(tmp_path, monkeypatch
     assert preview["max_actions_per_batch"] == 100
     assert preview["batch_count"] == 2
     assert [batch["action_count"] for batch in preview["batches"]] == [100, 1]
+
+
+
+def test_execution_plan_tracks_composite_part_dependencies_case_insensitively():
+    plan = main.build_execution_plan([
+        {
+            "type": "create_composite",
+            "name": "Campfire",
+            "parts": [
+                {"name": "Flame"},
+                {"name": "StoneRing"},
+            ],
+        },
+        {
+            "type": "set_interactable",
+            "entity_id": "campfire_Flame",
+            "interactable_enabled": True,
+            "interaction_prompt": "Coletar",
+            "interaction_max_distance": 2.5,
+        },
+        {
+            "type": "create_lua_script",
+            "entity_id": "CAMPFIRE_StoneRing",
+            "script_path": "Scripts/campfire.lua",
+            "script_content": "function OnInteract() end",
+        },
+        {
+            "type": "attach_lua_script",
+            "entity_id": "Campfire_Flame",
+            "script_path": "Scripts/campfire.lua",
+        },
+    ])
+
+    dependencies = {
+        item["action_index"]: item["depends_on_action_indices"]
+        for item in plan["action_dependencies"]
+    }
+    assert dependencies[1] == [0]
+    assert dependencies[2] == [0]
+    assert dependencies[3] == [0, 2]
+    assert plan["dependency_count"] == 3
+    assert plan["execution_waves"] == [["step_1"], ["step_2"], ["step_3"]]
