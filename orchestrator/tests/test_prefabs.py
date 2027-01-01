@@ -36,7 +36,20 @@ def test_survival_prefabs_apply_non_uniform_scale_to_positions_and_dimensions():
     assert wheel["rotation"] == [1.5708, 0, 0]
 
 
-@pytest.mark.parametrize("invalid_scale", [[1.0, 1.0], [0.0, 1.0, 1.0], [51.0, 1.0, 1.0]])
+@pytest.mark.parametrize(
+    "invalid_scale",
+    [
+        [1.0, 1.0],
+        [0.0, 1.0, 1.0],
+        [51.0, 1.0, 1.0],
+        [True, 1.0, 1.0],
+        ["2", 1.0, 1.0],
+        [float("nan"), 1.0, 1.0],
+        [None, 1.0, 1.0],
+        "123",
+        None,
+    ],
+)
 def test_prefab_scale_rejects_invalid_dimensions(invalid_scale):
     with pytest.raises(ValueError):
         build_prefab_parts("tent", invalid_scale)
