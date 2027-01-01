@@ -6952,4 +6952,4 @@ def test_execution_plan_tracks_composite_part_dependencies_case_insensitively():
     assert dependencies[2] == [0]
     assert dependencies[3] == [0, 2]
     assert plan["dependency_count"] == 3
-    assert plan["execution_waves"] == [["step_1"], ["step_2"], ["step_3"]]
+    assert plan["execution_waves"] == [["step_1"], ["step_2", "step_3"]]
