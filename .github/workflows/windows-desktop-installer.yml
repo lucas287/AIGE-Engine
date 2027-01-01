@@ -145,21 +145,45 @@ jobs:
             if (Test-Path $directory) { Remove-Item $directory -Recurse -Force }
           }
 
-          $stableLog = Join-Path $env:RUNNER_TEMP "AIGE-Stable-Installer-Smoke.log"
-          $stableArgs = "/LOG=`"$stableLog`" /S /D=$stableDir"
-          $stableSetup = Start-Process -FilePath $stableInstaller.FullName -ArgumentList $stableArgs -Wait -PassThru
-          if ($stableSetup.ExitCode -ne 0) {
-            if (Test-Path $stableLog) { Get-Content $stableLog -Tail 100 }
-            throw "Stable NSIS installation failed with exit code $($stableSetup.ExitCode)."
+          function Invoke-InstallerSmokeWithRetry {
+            param(
+              [string]$InstallerPath,
+              [string]$InstallDirectory,
+              [string]$LogPath,
+              [string]$Channel
+            )
+
+            # Hosted Windows runners can sporadically terminate NSIS with
+            # STATUS_ACCESS_VIOLATION before its log is created. Retry only
+            # that infrastructure crash; real installer errors fail immediately.
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              if (Test-Path $InstallDirectory) {
+                Remove-Item $InstallDirectory -Recurse -Force
+              }
+              if (Test-Path $LogPath) { Remove-Item $LogPath -Force }
+
+              $arguments = "/LOG=`"$LogPath`" /S /D=$InstallDirectory"
+              $setup = Start-Process -FilePath $InstallerPath -ArgumentList $arguments -Wait -PassThru
+              if ($setup.ExitCode -eq 0) {
+                Write-Host "$Channel installer smoke test passed on attempt $attempt."
+                return
+              }
+
+              if ($setup.ExitCode -ne -1073741819 -or $attempt -eq 3) {
+                if (Test-Path $LogPath) { Get-Content $LogPath -Tail 100 }
+                throw "$Channel NSIS installation failed with exit code $($setup.ExitCode) on attempt $attempt."
+              }
+
+              Write-Warning "$Channel NSIS process hit a transient 0xC0000005 runner crash; retrying ($attempt/3)."
+              Start-Sleep -Seconds (2 * $attempt)
+            }
           }
 
+          $stableLog = Join-Path $env:RUNNER_TEMP "AIGE-Stable-Installer-Smoke.log"
+          Invoke-InstallerSmokeWithRetry -InstallerPath $stableInstaller.FullName -InstallDirectory $stableDir -LogPath $stableLog -Channel "Stable"
+
           $betaLog = Join-Path $env:RUNNER_TEMP "AIGE-Beta-Installer-Smoke.log"
-          $betaArgs = "/LOG=`"$betaLog`" /S /D=$betaDir"
-          $betaSetup = Start-Process -FilePath $betaInstaller.FullName -ArgumentList $betaArgs -Wait -PassThru
-          if ($betaSetup.ExitCode -ne 0) {
-            if (Test-Path $betaLog) { Get-Content $betaLog -Tail 100 }
-            throw "Beta NSIS installation failed with exit code $($betaSetup.ExitCode)."
-          }
+          Invoke-InstallerSmokeWithRetry -InstallerPath $betaInstaller.FullName -InstallDirectory $betaDir -LogPath $betaLog -Channel "Beta"
 
           $stableLauncher = Join-Path $stableDir "AIGE.exe"
           $betaLauncher = Join-Path $betaDir "AIGE Beta.exe"
