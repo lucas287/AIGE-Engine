@@ -63,6 +63,40 @@ TEMPLATES = {
   ("PostB","cube",(2.7,.65,-1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True),
   ("PostC","cube",(-2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True),
   ("PostD","cube",(2.7,.65,1.05),(.16,.8,.16),(.28,.16,.06),.9,0,True)],
+ "tent": [
+  ("Floor","cube",(0,.08,0),(3.2,.16,4.2),(.34,.25,.15),.96,0,True),
+  ("Canvas","cone",(0,1.45,0),(3.5,2.9,4.5),(.22,.34,.17),.88,0,False),
+  ("EntranceFlap","cube",(0,.72,1.92),(.95,1.35,.10),(.16,.25,.13),.9,0,False),
+  ("RidgePole","cylinder",(0,1.85,0),(.10,3.7,.10),(.30,.18,.08),.9,0,True)],
+ "well": [
+  ("StoneBase","cylinder",(0,.45,0),(1.8,.9,1.8),(.42,.43,.40),.98,0,True),
+  ("Water","cylinder",(0,.88,0),(1.25,.08,1.25),(.08,.20,.28),.35,0,False),
+  ("PostLeft","cube",(-.85,1.7,0),(.16,2.4,.16),(.30,.18,.08),.9,0,True),
+  ("PostRight","cube",(.85,1.7,0),(.16,2.4,.16),(.30,.18,.08),.9,0,True),
+  ("CrossBeam","cube",(0,2.85,0),(2.0,.18,.2),(.28,.16,.07),.9,0,True),
+  ("Roof","cone",(0,3.25,0),(2.3,.8,2.3),(.34,.18,.08),.9,0,False)],
+ "forge": [
+  ("StoneBase","cube",(0,.35,0),(2.4,.7,2.0),(.30,.30,.29),.98,0,True),
+  ("Hearth","cube",(0,.82,.35),(1.3,.28,1.0),(.16,.15,.13),.95,0,True),
+  ("Chimney","cube",(0,1.75,-.65),(.8,2.0,.8),(.28,.27,.25),.96,0,True),
+  ("AnvilBase","cube",(1.0,.95,.45),(.55,.65,.55),(.20,.21,.23),.65,.55,True),
+  ("AnvilTop","cube",(1.0,1.32,.45),(.9,.16,.42),(.34,.35,.37),.5,.7,True),
+  ("CoalGlow","sphere",(0,1.02,.35),(.55,.18,.55),(.95,.22,.035),.45,0,False)],
+ "gate": [
+  ("PostLeft","cube",(-2,1.5,0),(.45,3,.5),(.30,.18,.08),.9,0,True),
+  ("PostRight","cube",(2,1.5,0),(.45,3,.5),(.30,.18,.08),.9,0,True),
+  ("Header","cube",(0,3.0,0),(4.5,.5,.65),(.26,.15,.06),.9,0,True),
+  ("GateLeaf","cube",(0,1.35,.12),(3.5,2.3,.18),(.38,.22,.09),.9,0,True),
+  ("Brace","cube",(0,1.35,.0),(.18,2.0,.24),(.25,.14,.05),.9,0,False)],
+ "wooden_cart": [
+  ("Bed","cube",(0,.85,0),(2.2,.25,1.35),(.34,.18,.07),.9,0,True),
+  ("SideLeft","cube",(0,1.35,-.62),(2.2,.85,.12),(.40,.22,.09),.9,0,True),
+  ("SideRight","cube",(0,1.35,.62),(2.2,.85,.12),(.40,.22,.09),.9,0,True),
+  ("Front","cube",(-1.04,1.35,0),(.12,.85,1.25),(.40,.22,.09),.9,0,True),
+  ("Back","cube",(1.04,1.35,0),(.12,.85,1.25),(.40,.22,.09),.9,0,True),
+  ("Axle","cylinder",(0,.55,0),(.12,1.8,.12),(.22,.16,.06),.8,.1,True,(1.5708,0,0)),
+  ("WheelLeft","cylinder",(0,.55,-.92),(.9,.22,.9),(.18,.12,.05),.85,0,True,(1.5708,0,0)),
+  ("WheelRight","cylinder",(0,.55,.92),(.9,.22,.9),(.18,.12,.05),.85,0,True,(1.5708,0,0))],
  "wall": [
   ("Core","cube",(0,1,0),(4,2,.35),(.48,.34,.22),.94,0,True),
   ("Cap","cube",(0,2.08,0),(4.2,.18,.48),(.36,.25,.16),.9,0,True)],
@@ -79,11 +113,16 @@ def build_prefab_parts(prefab_type: str, scale: list[float] | None = None) -> li
         raise ValueError("Prefab scale must contain three finite values between 0.1 and 50")
     # Normalize floating-point artifacts so serialized scene values are stable.
     scaled = lambda values: [round(values[i] * factors[i], 6) for i in range(3)]
-    return [{
-        "name": name, "primitive": primitive,
-        "position": scaled(position),
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": scaled(size),
-        "base_color": list(color), "roughness": roughness,
-        "metallic": metallic, "collision": collision,
-    } for name, primitive, position, size, color, roughness, metallic, collision in TEMPLATES[prefab_type]]
+    parts = []
+    for template in TEMPLATES[prefab_type]:
+        name, primitive, position, size, color, roughness, metallic, collision, *extra = template
+        rotation = extra[0] if extra else (0.0, 0.0, 0.0)
+        parts.append({
+            "name": name, "primitive": primitive,
+            "position": scaled(position),
+            "rotation": list(rotation),
+            "scale": scaled(size),
+            "base_color": list(color), "roughness": roughness,
+            "metallic": metallic, "collision": collision,
+        })
+    return parts
