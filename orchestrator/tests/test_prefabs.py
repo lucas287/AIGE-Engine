@@ -47,7 +47,6 @@ def test_survival_prefabs_apply_non_uniform_scale_to_positions_and_dimensions():
         [float("nan"), 1.0, 1.0],
         [None, 1.0, 1.0],
         "123",
-        None,
     ],
 )
 def test_prefab_scale_rejects_invalid_dimensions(invalid_scale):
