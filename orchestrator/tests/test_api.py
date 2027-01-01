@@ -6914,6 +6914,40 @@ def test_generate_plan_accepts_more_than_one_handoff_batch(tmp_path, monkeypatch
 
 
 
+def test_execution_plan_tracks_terrain_dependencies_for_generated_composites():
+    plan = main.build_execution_plan([
+        {
+            "type": "create_terrain",
+            "name": "WorldTerrain",
+        },
+        {
+            "type": "create_composite",
+            "name": "ForestTree",
+            "parts": [{"name": "Trunk"}],
+        },
+        {
+            "type": "create_composite",
+            "name": "ForestRock",
+            "parts": [{"name": "Core"}],
+            "terrain_entity_id": "worldterrain",
+        },
+        {
+            "type": "set_physics",
+            "entity_id": "ForestRock_Core",
+            "is_static": True,
+        },
+    ])
+
+    dependencies = {
+        item["action_index"]: item
+        for item in plan["action_dependencies"]
+    }
+    assert dependencies[2]["depends_on_action_indices"] == [0]
+    assert "target_terrain_created" in dependencies[2]["reasons"]
+    assert dependencies[3]["depends_on_action_indices"] == [2]
+    assert plan["dependency_count"] == 2
+
+
 def test_execution_plan_tracks_composite_part_dependencies_case_insensitively():
     plan = main.build_execution_plan([
         {
