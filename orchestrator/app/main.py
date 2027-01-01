@@ -117,21 +117,32 @@ def validate_plan_reference_order(actions: list[PlannedAction]) -> None:
     References not declared by this plan are left to the native editor, which
     validates them against the currently open scene and component types.
     """
-    creators: dict[str, tuple[int, str]] = {}
-    for index, action in enumerate(actions):
-        if action.type not in {"create_entity", "create_terrain"}:
-            continue
-        name = action.name
+    creators: dict[str, tuple[int, str, str]] = {}
+
+    def register_creator(name: object, index: int, creator_type: str) -> None:
         if not isinstance(name, str) or not name.strip():
-            continue
-        if name in creators:
+            return
+        key = name.casefold()
+        if key in creators:
             raise ValueError(f"Plan contains duplicate entity name: {name}")
-        creators[name] = (index, action.type)
+        creators[key] = (index, creator_type, name)
+
+    for index, action in enumerate(actions):
+        if action.type in {"create_entity", "create_terrain"}:
+            register_creator(action.name, index, action.type)
+        elif action.type == "create_composite":
+            for part in action.parts or []:
+                part_name = part.name if hasattr(part, "name") else (
+                    part.get("name") if isinstance(part, dict) else None
+                )
+                if isinstance(action.name, str) and isinstance(part_name, str):
+                    register_creator(f"{action.name}_{part_name}", index, "create_composite_part")
 
     for index, action in enumerate(actions):
         target = action.entity_id
-        if isinstance(target, str) and target in creators:
-            creator_index, _ = creators[target]
+        target_creator = creators.get(target.casefold()) if isinstance(target, str) else None
+        if target_creator is not None:
+            creator_index, _, _ = target_creator
             if creator_index >= index:
                 raise ValueError(
                     f"Action {index} ({action.type}) references entity '{target}' "
@@ -139,12 +150,16 @@ def validate_plan_reference_order(actions: list[PlannedAction]) -> None:
                 )
 
         terrain_target = action.terrain_entity_id
-        if isinstance(terrain_target, str) and terrain_target in creators:
-            creator_index, creator_type = creators[terrain_target]
+        terrain_creator = (
+            creators.get(terrain_target.casefold())
+            if isinstance(terrain_target, str) else None
+        )
+        if terrain_creator is not None:
+            creator_index, creator_type, _ = terrain_creator
             if creator_type != "create_terrain":
                 raise ValueError(
                     f"Action {index} ({action.type}) references '{terrain_target}' "
-                    "as terrain, but the plan creates it as a regular entity"
+                    "as terrain, but the plan creates it as a regular entity or composite part"
                 )
             if creator_index >= index:
                 raise ValueError(

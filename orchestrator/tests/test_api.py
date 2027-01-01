@@ -783,6 +783,46 @@ def test_plan_rejects_forward_and_non_terrain_references(tmp_path, monkeypatch):
     assert "regular entity" in wrong_type.json()["detail"]
 
 
+def test_plan_reference_validation_is_case_insensitive_for_entities_and_terrain():
+    actions = [
+        main.PlannedAction(type="create_terrain", name="WorldTerrain"),
+        main.PlannedAction(type="create_entity", name="Player"),
+        main.PlannedAction(
+            type="set_transform", entity_id="player", position=[0.0, 1.0, 0.0],
+            terrain_entity_id="worldterrain",
+        ),
+    ]
+
+    main.validate_plan_reference_order(actions)
+
+
+def test_plan_rejects_forward_references_to_composite_parts():
+    actions = [
+        main.PlannedAction(
+            type="set_physics", entity_id="campfire_flame",
+            half_extents=[0.2, 0.2, 0.2], mass=1.0,
+            restitution=0.0, use_gravity=False, is_static=True,
+        ),
+        main.PlannedAction(
+            type="create_composite", name="Campfire",
+            parts=[main.CompositePart(name="Flame", primitive="sphere")],
+        ),
+    ]
+
+    with pytest.raises(ValueError, match="before it is created"):
+        main.validate_plan_reference_order(actions)
+
+
+def test_plan_rejects_case_insensitive_duplicate_entity_names():
+    actions = [
+        main.PlannedAction(type="create_entity", name="Player"),
+        main.PlannedAction(type="create_terrain", name="player"),
+    ]
+
+    with pytest.raises(ValueError, match="duplicate entity name"):
+        main.validate_plan_reference_order(actions)
+
+
 def test_plan_rejects_path_traversal_and_unknown_fields(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     (workspace / "demo").mkdir(parents=True)
