@@ -60,7 +60,7 @@ CAPABILITY_REGISTRY = {
     },
     "assets": {
         "label": "Models and materials", "support": "native",
-        "request_terms": ("modelo", "model", "textura", "texture", "malha", "mesh", "asset", "recurso"),
+        "request_terms": ("modelo", "model", "textura", "texture", "malha", "mesh", "asset"),
         "action_groups": ({"set_mesh", "create_primitive", "set_material"},),
         "api_groups": (),
         "note": "OBJ meshes, generated primitives, and material configuration are supported.",
@@ -81,7 +81,7 @@ CAPABILITY_REGISTRY = {
     },
     "gathering": {
         "label": "Gathering and resources", "support": "lua_composition",
-        "request_terms": ("coleta", "coletar", "mineração", "mineracao", "minerar", "gathering", "gather", "mining", "resource"),
+        "request_terms": ("coleta", "coletar", "coletável", "coletavel", "colheita", "colher", "recursos", "recurso", "madeira", "minério", "minerio", "mineração", "mineracao", "minerar", "gathering", "gather", "mining", "resource"),
         "action_groups": ({"set_interactable"}, {"create_lua_script", "attach_lua_script", "update_lua_script"}),
         "api_groups": (r"function\s+OnInteract\s*\(", r"entity\.add_item_to\s*\("),
         "note": "Interactable components and item-transfer callbacks can implement resource harvesting.",
