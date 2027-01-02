@@ -78,6 +78,7 @@ def test_task_decomposition_report_surfaces_requested_gameplay_systems_without_r
         }],
         [
             {"type": "create_entity", "name": "Player"},
+            {"type": "set_interactable", "entity_id": "Player"},
             {"type": "create_lua_script", "entity_id": "Player",
              "script_path": "Scripts/player.lua"},
         ],
@@ -168,7 +169,7 @@ def test_task_decomposition_report_requires_real_inline_lua_evidence_for_compose
         [
             {"type": "set_health", "entity_id": "Player"},
             {"type": "set_interactable", "entity_id": "Wood"},
-            {"type": "create_lua_script", "entity_id": "Player",
+            {"type": "create_lua_script", "entity_id": "Wood",
              "script_content": (
                  "function OnInteract(id) entity.add_item_to(id, 'wood', 1) end\n"
                  "entity.remove_item('wood', 1); entity.add_item('axe', 1)\n"
