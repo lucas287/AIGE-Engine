@@ -51,7 +51,7 @@ function createKeyStore({ safeStorage, filePath }) {
     save(provider, value) {
       if (!PROVIDERS.has(provider)) throw new Error("Provedor de IA inválido.");
       const key = typeof value === "string" ? value.trim() : "";
-      if (key.length < 8 || key.length > 4096 || /[\\r\\n\\0]/.test(key)) {
+      if (key.length < 8 || key.length > 4096 || /[\r\n\0]/.test(key)) {
         throw new Error("Informe uma chave API válida.");
       }
       const keys = { openai: readKey("openai"), gemini: readKey("gemini") };
