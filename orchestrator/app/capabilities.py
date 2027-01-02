@@ -171,6 +171,15 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
     request = str(instruction or "").casefold()
     action_types = [item.get("type") for item in actions if isinstance(item, dict)]
     script_sources = []
+    gathering_scripts_by_entity: dict[str, list[str]] = {}
+    gathering_interactable_entities = {
+        action["entity_id"].casefold()
+        for action in actions
+        if isinstance(action, dict)
+        and action.get("type") == "set_interactable"
+        and isinstance(action.get("entity_id"), str)
+        and action["entity_id"].strip()
+    }
     for action in actions:
         if not isinstance(action, dict):
             continue
@@ -178,6 +187,9 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             source = action.get("script_content")
             if isinstance(source, str):
                 script_sources.append(source)
+                entity_id = action.get("entity_id")
+                if isinstance(entity_id, str) and entity_id.strip():
+                    gathering_scripts_by_entity.setdefault(entity_id.casefold(), []).append(source)
     for item in files:
         if isinstance(item, dict) and item.get("category") == "script":
             source = item.get("content")
@@ -207,6 +219,20 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             bool(re.search(pattern, script_source, re.IGNORECASE))
             for pattern in spec["api_groups"]
         ]
+        if domain == "gathering":
+            linked_sources = [
+                source
+                for entity_id in gathering_interactable_entities
+                for source in gathering_scripts_by_entity.get(entity_id, [])
+            ]
+            linked = bool(linked_sources)
+            action_evidence = [linked, linked]
+            api_evidence = [
+                any(
+                    all(re.search(pattern, source, re.IGNORECASE) for pattern in spec["api_groups"])
+                    for source in linked_sources
+                )
+            ] if spec["api_groups"] else []
         evidence_paths = [
             path for path, evidence in file_evidence
             if any(term in evidence for term in spec["request_terms"])
