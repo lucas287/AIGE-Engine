@@ -24,6 +24,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Check Electron main-process syntax
+        run: node --check electron/main.cjs
       - name: Test encrypted credential store
         run: npm test
       - name: Build desktop renderer
