@@ -146,6 +146,77 @@ CAPABILITY_REGISTRY = {
 }
 
 
+def _mask_lua_comments_and_strings(source: str) -> str:
+    """Replace Lua comments and string literals with spaces, preserving newlines.
+
+    Capability evidence must come from executable-looking Lua tokens, not from
+    comments, documentation strings, or quoted text embedded in a script.
+    """
+    chars = list(source)
+    length = len(chars)
+    index = 0
+
+    def mask(start: int, end: int) -> None:
+        for position in range(start, min(end, length)):
+            if chars[position] != "\\n":
+                chars[position] = " "
+
+    def long_bracket_end(start: int) -> tuple[int, int] | None:
+        if start >= length or chars[start] != "[":
+            return None
+        cursor = start + 1
+        while cursor < length and chars[cursor] == "=":
+            cursor += 1
+        if cursor < length and chars[cursor] == "[":
+            return cursor - start - 1, cursor + 1
+        return None
+
+    while index < length:
+        current = chars[index]
+        if current in {"'", '"'}:
+            quote = current
+            end = index + 1
+            while end < length:
+                if chars[end] == "\\\\":
+                    end += 2
+                    continue
+                if chars[end] == quote:
+                    end += 1
+                    break
+                end += 1
+            mask(index, end)
+            index = end
+            continue
+
+        if current == "-" and index + 1 < length and chars[index + 1] == "-":
+            bracket = long_bracket_end(index + 2)
+            if bracket:
+                equals, body_start = bracket
+                closing = "]" + ("=" * equals) + "]"
+                close_start = source.find(closing, body_start)
+                end = length if close_start < 0 else close_start + len(closing)
+            else:
+                newline = source.find("\\n", index + 2)
+                end = length if newline < 0 else newline
+            mask(index, end)
+            index = end
+            continue
+
+        bracket = long_bracket_end(index)
+        if bracket:
+            equals, body_start = bracket
+            closing = "]" + ("=" * equals) + "]"
+            close_start = source.find(closing, body_start)
+            end = length if close_start < 0 else close_start + len(closing)
+            mask(index, end)
+            index = end
+            continue
+
+        index += 1
+
+    return "".join(chars)
+
+
 def capability_catalog() -> dict:
     """Return the public, machine-readable capability contract."""
     return {
@@ -229,7 +300,10 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             action_evidence = [bool(gathering_interactable_entities), bool(linked_sources)]
             api_evidence = [
                 any(
-                    all(re.search(pattern, source, re.IGNORECASE) for pattern in spec["api_groups"])
+                    all(
+                        re.search(pattern, _mask_lua_comments_and_strings(source), re.IGNORECASE)
+                        for pattern in spec["api_groups"]
+                    )
                     for source in linked_sources
                 )
             ] if spec["api_groups"] else []
