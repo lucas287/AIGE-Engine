@@ -59,8 +59,8 @@ test("rejects unknown providers and malformed keys", () => {
   assert.throws(() => store.save("ollama", "not-a-key"), /inválido/);
   assert.throws(() => store.save("openai", "short"), /chave API válida/);
   assert.doesNotThrow(() => store.save("openai", "sk-green-0123456789"));
-  assert.throws(() => store.save("openai", "sk-valid-12345678\n"), /chave API válida/);
-  assert.throws(() => store.save("openai", "sk-valid-12345678\r"), /chave API válida/);
-  assert.throws(() => store.save("openai", "sk-valid-12345678\0"), /chave API válida/);
+  assert.throws(() => store.save("openai", "sk-valid-12\n345678"), /chave API válida/);
+  assert.throws(() => store.save("openai", "sk-valid-12\r345678"), /chave API válida/);
+  assert.throws(() => store.save("openai", "sk-valid-12\0345678"), /chave API válida/);
   fs.rmSync(directory, { recursive: true, force: true });
 });
