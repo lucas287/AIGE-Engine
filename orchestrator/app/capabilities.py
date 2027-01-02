@@ -226,7 +226,7 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
                 for source in gathering_scripts_by_entity.get(entity_id, [])
             ]
             linked = bool(linked_sources)
-            action_evidence = [linked, linked]
+            action_evidence = [bool(gathering_interactable_entities), bool(linked_sources)]
             api_evidence = [
                 any(
                     all(re.search(pattern, source, re.IGNORECASE) for pattern in spec["api_groups"])
