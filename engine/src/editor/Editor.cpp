@@ -2127,7 +2127,7 @@ void Editor::drawAiPanel() {
         ImGui::TextDisabled("Abra ou crie um projeto antes de usar a IA.");
     } else {
         ImGui::Text("Projeto: %s", currentProject_.name().c_str());
-        ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Ollama local\0Mock (teste)\0");
+        ImGui::Combo("Provedor", &aiProvider_, "OpenAI\0Ollama local\0Gemini\0Mock (teste)\0");
         ImGui::InputTextMultiline("##ai_instruction", aiInstruction_, sizeof(aiInstruction_),
             ImVec2(-1.0f, 125.0f), ImGuiInputTextFlags_AllowTabInput);
 
@@ -2246,7 +2246,7 @@ void Editor::drawAiPanel() {
             const std::string project = currentProject_.name();
             const std::string projectRoot = currentProject_.rootPath().string();
             const std::string instruction = aiInstruction_;
-            const std::string provider = aiProvider_ == 0 ? "openai" : (aiProvider_ == 1 ? "ollama" : "mock");
+            const std::string provider = aiProvider_ == 0 ? "openai" : (aiProvider_ == 1 ? "ollama" : (aiProvider_ == 2 ? "gemini" : "mock"));
             aiJobStatus_ = "Gerando plano em segundo plano...";
             aiPlanPreview_.clear(); aiTaskId_.clear(); aiPlanApproved_ = false; aiJobKind_ = 1;
             aiJob_ = std::async(std::launch::async, [project, projectRoot, instruction, provider]() {
