@@ -286,8 +286,9 @@ def build_task_decomposition_report(instruction: str, files: list[dict],
             any(action_type in group for action_type in action_types)
             for group in spec["action_groups"]
         ]
+        executable_script_source = _mask_lua_comments_and_strings(script_source)
         api_evidence = [
-            bool(re.search(pattern, script_source, re.IGNORECASE))
+            bool(re.search(pattern, executable_script_source, re.IGNORECASE))
             for pattern in spec["api_groups"]
         ]
         if domain == "gathering":
