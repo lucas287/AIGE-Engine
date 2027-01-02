@@ -130,3 +130,36 @@ def test_gathering_ignores_comments_and_strings_as_lua_evidence(script_content):
     gathering = next(item for item in report["domains"] if item["domain"] == "gathering")
     assert gathering["status"] == "partial"
     assert report["status"] == "review_required"
+
+
+@pytest.mark.parametrize(
+    "instruction, actions, fake_source",
+    [
+        (
+            "Adicionar inventário ao jogador",
+            [{"type": "create_lua_script", "entity_id": "Player"}],
+            "-- entity.add_item(playerId, 'wood', 2)\\nlocal docs = \"entity.add_item(playerId, 'wood', 2)\"",
+        ),
+        (
+            "Criar sistema de crafting",
+            [{"type": "create_lua_script", "entity_id": "Player"}],
+            "-- entity.remove_item(playerId, 'wood', 2)\\n-- entity.add_item(playerId, 'plank', 1)",
+        ),
+        (
+            "Implementar combate e dano",
+            [
+                {"type": "set_health", "entity_id": "Enemy"},
+                {"type": "create_lua_script", "entity_id": "Enemy"},
+            ],
+            "-- entity.damage_entity(targetId, 10)",
+        ),
+    ],
+)
+def test_all_lua_capability_evidence_ignores_comments_and_strings(instruction, actions, fake_source):
+    actions[-1]["script_content"] = fake_source
+    report = build_task_decomposition_report(instruction, [], actions)
+
+    requested = [item for item in report["domains"] if item["domain"] in {"inventory", "crafting", "combat"}]
+    assert len(requested) == 1
+    assert requested[0]["status"] == "partial"
+    assert report["status"] == "review_required"
